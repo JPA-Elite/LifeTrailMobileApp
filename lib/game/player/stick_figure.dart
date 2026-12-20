@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../models/outfit.dart';
 
+/// Key-art jacket color worn by the player and the seated / mirror figures.
+const Color kPlayerJacketColor = Color(0xFF2E5EA8);
+
 /// Draws a chibi anime character into the local box
 /// `[0,0] - [width,height]`, with the feet on the bottom edge.
 ///
@@ -27,6 +30,11 @@ void drawStickFigure(
   required double facing,
   double idle = 0,
   bool running = false,
+
+  /// Seated pose: thighs angle out to the knees and the shins drop to the
+  /// floor, with both hands resting on the lap. Used for sofas, benches and
+  /// the bicycle rider.
+  bool sitting = false,
   Color shirt = const Color(0xFFE06666),
   Color? shirtAccent,
   OutfitPattern shirtPattern = OutfitPattern.solid,
@@ -122,28 +130,37 @@ void drawStickFigure(
 
   // ---- Legs and sneakers (back leg first) --------------------------------
   for (final side in const [-1.0, 1.0]) {
-    final t = phase + (side < 0 ? 0.0 : math.pi);
-    final swing = math.sin(t) * stride;
-    final thighAngle = swing * (running ? 0.72 : 0.52);
-    final lift = math.max(0.0, math.cos(t));
-    final bend =
-        ((0.06 +
-                    (running ? 1.05 : 0.85) * lift +
-                    0.16 * math.max(0.0, -swing)) *
-                stride)
-            .clamp(0.0, 1.35);
-    final shinAngle = thighAngle - bend;
     final hip = Offset(lcx + side * 4.7 * s, hipY);
-    final l1 = 11.5 * s;
-    final l2 = 12.5 * s;
-    final knee = Offset(
-      hip.dx + math.sin(thighAngle) * l1,
-      hip.dy + math.cos(thighAngle) * l1,
-    );
-    final ankle = Offset(
-      knee.dx + math.sin(shinAngle) * l2,
-      knee.dy + math.cos(shinAngle) * l2,
-    );
+    late final Offset knee;
+    late final Offset ankle;
+    late final double shinAngle;
+    if (sitting) {
+      knee = Offset(lcx + side * 8.6 * s, hipY + 5.4 * s);
+      ankle = Offset(lcx + side * 7.2 * s, 88.0 * s + bob * 0.3);
+      shinAngle = side * 0.04;
+    } else {
+      final t = phase + (side < 0 ? 0.0 : math.pi);
+      final swing = math.sin(t) * stride;
+      final thighAngle = swing * (running ? 0.72 : 0.52);
+      final lift = math.max(0.0, math.cos(t));
+      final bend =
+          ((0.06 +
+                      (running ? 1.05 : 0.85) * lift +
+                      0.16 * math.max(0.0, -swing)) *
+                  stride)
+              .clamp(0.0, 1.35);
+      shinAngle = thighAngle - bend;
+      final l1 = 11.5 * s;
+      final l2 = 12.5 * s;
+      knee = Offset(
+        hip.dx + math.sin(thighAngle) * l1,
+        hip.dy + math.cos(thighAngle) * l1,
+      );
+      ankle = Offset(
+        knee.dx + math.sin(shinAngle) * l2,
+        knee.dy + math.cos(shinAngle) * l2,
+      );
+    }
 
     // Trouser leg: dark outline then fill.
     final legPath = Path()
@@ -219,7 +236,8 @@ void drawStickFigure(
     // Sneaker rotated with the shin so the foot rolls naturally.
     canvas.save();
     canvas.translate(ankle.dx, ankle.dy);
-    canvas.rotate(shinAngle * 0.55 + (running ? 0.12 : 0.0));
+    if (sitting && side < 0) canvas.scale(-1, 1);
+    canvas.rotate(sitting ? 0.1 : shinAngle * 0.55 + (running ? 0.12 : 0.0));
     _drawSneaker(canvas, s, accent, ink);
     canvas.restore();
   }
@@ -399,8 +417,13 @@ void drawStickFigure(
       elbow.dx + math.sin(foreAngle) * l2,
       elbow.dy + math.cos(foreAngle) * l2,
     );
+    if (sitting) {
+      // Hands rest on the lap while seated.
+      elbow = Offset(lcx + side * 11.2 * s, shoulderY + 8.4 * s);
+      hand = Offset(lcx + side * 6.0 * s, hipY - 1.6 * s);
+    }
     var holdingStrap = 0.0;
-    if (backpack && side > 0) {
+    if (backpack && side > 0 && !sitting) {
       holdingStrap = (1.0 - stride / 0.35).clamp(0.0, 1.0);
       if (holdingStrap > 0) {
         final holdElbow = Offset(lcx + 11.8 * s, torsoTop + 10.5 * s);

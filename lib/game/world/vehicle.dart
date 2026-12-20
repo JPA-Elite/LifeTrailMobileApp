@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 
+import '../player/stick_figure.dart';
 import 'map_data.dart';
 
 /// Signal phase at one highway × cross-street junction.
@@ -82,9 +83,7 @@ class VehicleComponent extends PositionComponent {
     required this.color,
   }) : super(
          position: spawn.clone(),
-         size: kind == VehicleKind.car
-             ? Vector2(120, 52)
-             : Vector2(76, 22),
+         size: kind == VehicleKind.car ? Vector2(120, 52) : Vector2(76, 22),
          anchor: Anchor.center,
          priority: 50,
        ) {
@@ -222,34 +221,399 @@ class VehicleComponent extends PositionComponent {
 
   void _renderBicycle(Canvas canvas, double w, double h) {
     final cy = h / 2;
+    const ink = Color(0xFF1F1A17);
+
+    // Key points of the bike (side view, front wheel on the right).
+    final rearHub = Offset(13, cy);
+    final frontHub = Offset(w - 13, cy);
+    final bb = Offset(w * 0.45, cy + 3.0);
+    final seatJoint = Offset(w * 0.35, cy - 12.0);
+    final headTop = Offset(w * 0.76, cy - 9.0);
+    final headBottom = Offset(w * 0.78, cy - 3.0);
+    final barTop = Offset(w * 0.75, cy - 16.0);
+    final grip = Offset(w * 0.87, cy - 16.0);
+    final hip = Offset(w * 0.36, cy - 15.5);
+    final shoulder = Offset(w * 0.53, cy - 34.0);
+    final headC = Offset(w * 0.60, cy - 43.5);
+
+    void limb(List<Offset> pts, Color c, double width) {
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (final p in pts.skip(1)) {
+        path.lineTo(p.dx, p.dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width + 2.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = c
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
+    void sneaker(Offset at, Color sole, Color upper) {
+      final body = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: at, width: 8.4, height: 4.4),
+        const Radius.circular(2.0),
+      );
+      canvas.drawRRect(
+        body,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.3,
+      );
+      canvas.drawRRect(body, Paint()..color = upper);
+      canvas.drawLine(
+        Offset(at.dx - 3.4, at.dy + 1.4),
+        Offset(at.dx + 3.4, at.dy + 1.4),
+        Paint()
+          ..color = sole
+          ..strokeWidth = 1.2
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    final jacket = kPlayerJacketColor;
+    final jacketDark = Color.lerp(jacket, ink, 0.32)!;
+    final pants = const Color(0xFF3B5B80);
+    final pantsDark = Color.lerp(pants, ink, 0.3)!;
+    const hoodie = Color(0xFFF4EFE6);
+    const skin = Color(0xFFF7CDAE);
+    const hair = Color(0xFF3A2A23);
+
+    // ---- Far arm (behind the frame and torso) ------------------------------
+    final farElbow = Offset(w * 0.64, cy - 26.0);
+    limb(
+      [shoulder, farElbow, Offset(grip.dx - 3, grip.dy + 2)],
+      jacketDark,
+      4.0,
+    );
+    canvas.drawCircle(
+      Offset(grip.dx - 3, grip.dy + 2),
+      2.0,
+      Paint()..color = skin,
+    );
+
+    // ---- Far leg (darker jeans, foot on the high pedal) ---------------------
+    final farKnee = Offset(w * 0.52, cy - 11.0);
+    final farAnkle = Offset(bb.dx - 4.0, bb.dy - 4.0);
+    limb([hip, farKnee, farAnkle], pantsDark, 5.6);
+    sneaker(farAnkle + const Offset(1.0, 1.4), hoodie, pantsDark);
+
+    // ---- Wheels ------------------------------------------------------------
     final wheel = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..color = const Color(0xFF1F1A17);
-    canvas.drawCircle(Offset(13, cy), 9, wheel);
-    canvas.drawCircle(Offset(w - 13, cy), 9, wheel);
+      ..strokeWidth = 2.4
+      ..color = ink;
+    final spoke = Paint()
+      ..color = ink.withValues(alpha: 0.35)
+      ..strokeWidth = 1.0;
+    for (final hub in [rearHub, frontHub]) {
+      canvas.drawCircle(hub, 8.6, wheel);
+      canvas.drawLine(
+        hub - const Offset(5.6, 0),
+        hub + const Offset(5.6, 0),
+        spoke,
+      );
+      canvas.drawLine(
+        hub - const Offset(0, 5.6),
+        hub + const Offset(0, 5.6),
+        spoke,
+      );
+      canvas.drawCircle(hub, 2.0, Paint()..color = ink);
+    }
+
+    // ---- Frame -------------------------------------------------------------
     final frame = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round
       ..color = color;
-    canvas.drawLine(Offset(13, cy), Offset(w / 2, cy - 4), frame);
-    canvas.drawLine(Offset(w / 2, cy - 4), Offset(w - 13, cy), frame);
-    canvas.drawLine(Offset(w / 2, cy - 4), Offset(w / 2 - 4, cy - 12), frame);
-    // Rider.
+    final frameInk = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.2
+      ..strokeCap = StrokeCap.round
+      ..color = ink;
+    for (final seg in [
+      [rearHub, seatJoint],
+      [rearHub, bb],
+      [bb, seatJoint],
+      [seatJoint, headTop],
+      [bb, headTop],
+      [headBottom, frontHub],
+    ]) {
+      canvas.drawLine(seg[0], seg[1], frameInk);
+    }
+    for (final seg in [
+      [rearHub, seatJoint],
+      [rearHub, bb],
+      [bb, seatJoint],
+      [seatJoint, headTop],
+      [bb, headTop],
+      [headBottom, frontHub],
+    ]) {
+      canvas.drawLine(seg[0], seg[1], frame);
+    }
+    // Stem, handlebar and saddle.
+    canvas.drawLine(headTop, barTop, frameInk);
+    canvas.drawLine(headTop, barTop, frame);
+    canvas.drawLine(
+      barTop,
+      grip,
+      Paint()
+        ..color = ink
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(grip, 1.6, Paint()..color = ink);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: seatJoint + const Offset(-0.5, -1.6),
+          width: 12.0,
+          height: 3.6,
+        ),
+        const Radius.circular(1.8),
+      ),
+      Paint()..color = ink,
+    );
+    // Chainring and pedals.
     canvas.drawCircle(
-      Offset(w / 2 - 2, cy - 18),
-      6,
-      Paint()..color = const Color(0xFFF2C9A4),
+      bb,
+      2.8,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3,
+    );
+    final nearPedal = Offset(bb.dx + 3.0, bb.dy + 4.2);
+    final farPedal = Offset(bb.dx - 4.0, bb.dy - 4.2);
+    canvas.drawLine(
+      bb,
+      nearPedal,
+      Paint()
+        ..color = ink
+        ..strokeWidth = 1.4,
     );
     canvas.drawLine(
-      Offset(w / 2 - 2, cy - 12),
-      Offset(w / 2 + 2, cy - 3),
+      bb,
+      farPedal,
       Paint()
+        ..color = ink
+        ..strokeWidth = 1.4,
+    );
+
+    // ---- Near leg (bright jeans, foot on the low pedal) ---------------------
+    final nearKnee = Offset(w * 0.56, cy - 8.0);
+    final nearAnkle = Offset(nearPedal.dx, nearPedal.dy - 1.4);
+    limb([hip, nearKnee, nearAnkle], pants, 5.8);
+    // Rolled cuff and sneaker.
+    canvas.drawLine(
+      Offset(nearAnkle.dx - 2.4, nearAnkle.dy - 2.0),
+      Offset(nearAnkle.dx + 2.4, nearAnkle.dy - 2.0),
+      Paint()
+        ..color = Color.lerp(pants, Colors.white, 0.4)!
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round,
+    );
+    sneaker(
+      nearAnkle + const Offset(1.4, 2.0),
+      hoodie,
+      const Color(0xFF2E5EA8),
+    );
+
+    // ---- Backpack on the rider's back ---------------------------------------
+    final torsoAngle = atan2(shoulder.dx - hip.dx, hip.dy - shoulder.dy);
+    canvas.save();
+    canvas.translate(hip.dx, hip.dy);
+    canvas.rotate(torsoAngle);
+    final bag = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(-5.6, -10.5), width: 9.6, height: 15.0),
+      const Radius.circular(3.0),
+    );
+    canvas.drawRRect(bag, Paint()..color = const Color(0xFF2C2826));
+    canvas.drawRRect(
+      bag,
+      Paint()
+        ..color = ink
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
-        ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFF4A86E8),
+        ..strokeWidth = 1.3,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: const Offset(-5.2, -7.5),
+          width: 5.6,
+          height: 5.6,
+        ),
+        const Radius.circular(1.6),
+      ),
+      Paint()..color = const Color(0xFF3E3833),
+    );
+    canvas.restore();
+
+    // ---- Torso leaning forward over the frame -------------------------------
+    limb([hip, shoulder], jacket, 8.2);
+    // Hoodie collar at the chest.
+    canvas.save();
+    canvas.translate(shoulder.dx - 1.0, shoulder.dy + 3.2);
+    canvas.rotate(torsoAngle);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: 6.0, height: 4.2),
+        const Radius.circular(2.0),
+      ),
+      Paint()..color = hoodie,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: 6.0, height: 4.2),
+        const Radius.circular(2.0),
+      ),
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+    canvas.restore();
+
+    // ---- Head (chibi side profile, facing forward) --------------------------
+    // Hair mass behind the face.
+    canvas.drawCircle(headC, 8.8, Paint()..color = hair);
+    canvas.drawCircle(
+      headC,
+      8.8,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3,
+    );
+    // Spiky fringe along the top.
+    final fringe = Path()
+      ..moveTo(headC.dx - 7.8, headC.dy - 2.4)
+      ..lineTo(headC.dx - 6.4, headC.dy - 7.0)
+      ..lineTo(headC.dx - 3.4, headC.dy - 5.6)
+      ..lineTo(headC.dx - 2.4, headC.dy - 9.4)
+      ..lineTo(headC.dx + 0.6, headC.dy - 6.6)
+      ..lineTo(headC.dx + 2.6, headC.dy - 9.0)
+      ..lineTo(headC.dx + 4.0, headC.dy - 5.2)
+      ..lineTo(headC.dx + 6.8, headC.dy - 6.0)
+      ..lineTo(headC.dx + 6.4, headC.dy - 1.4)
+      ..close();
+    canvas.drawPath(fringe, Paint()..color = hair);
+    // Face in front (lower-right) of the head.
+    final face = headC + const Offset(1.8, 1.9);
+    canvas.drawCircle(face, 6.4, Paint()..color = skin);
+    canvas.drawCircle(
+      face,
+      6.4,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1,
+    );
+    // Bangs over the forehead.
+    final bangs = Path()
+      ..moveTo(headC.dx - 5.2, headC.dy - 3.0)
+      ..quadraticBezierTo(
+        headC.dx - 1.0,
+        headC.dy - 1.2,
+        headC.dx + 5.6,
+        headC.dy - 3.6,
+      )
+      ..quadraticBezierTo(
+        headC.dx + 4.0,
+        headC.dy + 0.4,
+        headC.dx + 2.8,
+        headC.dy - 0.4,
+      )
+      ..quadraticBezierTo(
+        headC.dx + 0.8,
+        headC.dy + 1.0,
+        headC.dx - 1.6,
+        headC.dy - 0.6,
+      )
+      ..quadraticBezierTo(
+        headC.dx - 4.0,
+        headC.dy + 0.6,
+        headC.dx - 5.2,
+        headC.dy - 3.0,
+      )
+      ..close();
+    canvas.drawPath(bangs, Paint()..color = hair);
+    canvas.drawPath(
+      bangs,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9,
+    );
+    // Eye, brow and smile.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: headC + const Offset(4.4, 2.2),
+        width: 2.8,
+        height: 3.6,
+      ),
+      Paint()..color = const Color(0xFF5C3722),
+    );
+    canvas.drawCircle(
+      headC + const Offset(5.0, 1.3),
+      0.8,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawLine(
+      headC + const Offset(2.6, -0.2),
+      headC + const Offset(6.0, -0.6),
+      Paint()
+        ..color = hair
+        ..strokeWidth = 1.0
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawArc(
+      Rect.fromCenter(
+        center: headC + const Offset(4.6, 4.0),
+        width: 3.6,
+        height: 2.8,
+      ),
+      0.12,
+      2.2,
+      false,
+      Paint()
+        ..color = const Color(0xFF7A3E2E)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      headC + const Offset(1.6, 3.8),
+      1.3,
+      Paint()..color = const Color(0x55FF6B6B),
+    );
+
+    // ---- Near arm (front jacket sleeve) reaching the handlebar --------------
+    final nearElbow = Offset(w * 0.66, cy - 23.0);
+    final nearHand = Offset(grip.dx - 1.0, grip.dy + 1.0);
+    limb([shoulder, nearElbow, nearHand], jacket, 4.4);
+    canvas.drawCircle(nearHand, 2.2, Paint()..color = skin);
+    canvas.drawCircle(
+      nearHand,
+      2.2,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9,
     );
   }
 }
@@ -285,9 +649,7 @@ class CrossStreetVehicle extends VehicleComponent {
     // Highway fields are unused on a vertical vehicle, but the shared
     // kind/speed/collision plumbing lives on the base class.
   }) : super(highwayTop: -1, junction: 0) {
-    size = kind == VehicleKind.car
-        ? Vector2(52, 120)
-        : Vector2(22, 76);
+    size = kind == VehicleKind.car ? Vector2(52, 120) : Vector2(22, 76);
   }
 
   @override

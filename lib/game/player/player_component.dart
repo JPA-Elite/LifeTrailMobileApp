@@ -109,7 +109,7 @@ class PlayerComponent extends PositionComponent {
 
   /// Key-art jacket color: the player always wears the blue jacket from
   /// the cover, over a hoodie colored by the chosen top.
-  static const Color jacketColor = Color(0xFF2E5EA8);
+  static const Color jacketColor = kPlayerJacketColor;
 
   @override
   void render(Canvas canvas) {

@@ -23,6 +23,27 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ambient;
 
+  static const double _minZoom = 1.0;
+  static const double _maxZoom = 3.2;
+
+  /// Current zoom of the telescope view and the normalised world point at
+  /// the centre of the glass. Both drive drag-pan and pinch-zoom.
+  double _zoom = _minZoom;
+  Offset _center = const Offset(0.5, 0.5);
+  Size _viewSize = Size.zero;
+
+  double _gestureStartZoom = _minZoom;
+  Offset _gestureStartCenter = const Offset(0.5, 0.5);
+  Offset _gestureStartFocal = Offset.zero;
+  bool _gestureActive = false;
+
+  static const List<String> _placeNames = [
+    'Rooftop garden',
+    'Maple Apartments',
+    'Corner Bakery',
+    'Night Owl Laundromat',
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -38,6 +59,83 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
     super.dispose();
   }
 
+  Offset _clampCenter(Offset center, double zoom) {
+    final size = _viewSize;
+    if (size.isEmpty) return center;
+    final glass = _WindowGeometry.glass(size);
+    if (glass.width <= 0 || glass.height <= 0) return center;
+    final worldW = glass.width * _WindowViewPainter.panoramaW;
+    final worldH = glass.height * _WindowViewPainter.panoramaH;
+    final halfX = glass.width / zoom / 2 / worldW;
+    final halfY = glass.height / zoom / 2 / worldH;
+    return Offset(
+      center.dx.clamp(halfX, 1 - halfX).toDouble(),
+      center.dy.clamp(halfY, 1 - halfY).toDouble(),
+    );
+  }
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _gestureActive = true;
+    _gestureStartZoom = _zoom;
+    _gestureStartCenter = _center;
+    _gestureStartFocal = details.localFocalPoint;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details, Size size) {
+    if (!_gestureActive) return;
+    final glass = _WindowGeometry.glass(size);
+    if (glass.width <= 0 || glass.height <= 0) return;
+    final worldW = glass.width * _WindowViewPainter.panoramaW;
+    final worldH = glass.height * _WindowViewPainter.panoramaH;
+    final newZoom = (_gestureStartZoom * details.scale)
+        .clamp(_minZoom, _maxZoom)
+        .toDouble();
+
+    // Pin the world point under the starting focal point while zooming,
+    // then move it with the finger so one-finger drags pan the view.
+    final startLocal = _gestureStartFocal - glass.topLeft;
+    final focalLocal = details.localFocalPoint - glass.topLeft;
+    final worldX =
+        _gestureStartCenter.dx * worldW +
+        (startLocal.dx - glass.width / 2) / _gestureStartZoom;
+    final worldY =
+        _gestureStartCenter.dy * worldH +
+        (startLocal.dy - glass.height / 2) / _gestureStartZoom;
+    final cx = (worldX - (focalLocal.dx - glass.width / 2) / newZoom) / worldW;
+    final cy = (worldY - (focalLocal.dy - glass.height / 2) / newZoom) / worldH;
+    setState(() {
+      _zoom = newZoom;
+      _center = _clampCenter(Offset(cx, cy), newZoom);
+    });
+  }
+
+  void _onScaleEnd(ScaleEndDetails details) {
+    _gestureActive = false;
+  }
+
+  void _zoomBy(double factor) {
+    final next = (_zoom * factor).clamp(_minZoom, _maxZoom).toDouble();
+    setState(() {
+      _zoom = next;
+      _center = _clampCenter(_center, next);
+    });
+  }
+
+  void _resetView() {
+    setState(() {
+      _zoom = _minZoom;
+      _center = const Offset(0.5, 0.5);
+    });
+  }
+
+  int _activePlaceIndex() {
+    final worldX = _center.dx * _WindowViewPainter.panoramaW;
+    if (worldX < 0.65) return 0;
+    if (worldX < 1.05) return 1;
+    if (worldX < 1.5) return 2;
+    return 3;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(gameStateProvider);
@@ -46,30 +144,77 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
 
     return Scaffold(
       backgroundColor: const Color(0xFF0D0A08),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedBuilder(
-            animation: _ambient,
-            builder: (context, _) => CustomPaint(
-              painter: _WindowViewPainter(
-                t: _ambient.value,
-                period: period,
-                weather: weather,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = Size(constraints.maxWidth, constraints.maxHeight);
+          _viewSize = size;
+          final zoomLabel = '${_zoom.toStringAsFixed(1)}×';
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onScaleStart: _onScaleStart,
+                onScaleUpdate: (details) => _onScaleUpdate(details, size),
+                onScaleEnd: _onScaleEnd,
+                child: AnimatedBuilder(
+                  animation: _ambient,
+                  builder: (context, _) => CustomPaint(
+                    painter: _WindowViewPainter(
+                      t: _ambient.value,
+                      period: period,
+                      weather: weather,
+                      center: _center,
+                      zoom: _zoom,
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-          SafeArea(
-            minimum: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-            child: Column(
-              children: [
-                _topBar(state),
-                const Spacer(),
-                _bottomCard(state, period, weather),
-              ],
-            ),
-          ),
-        ],
+              SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  children: [
+                    _topBar(state),
+                    const Spacer(),
+                    _bottomCard(state, period, weather, _activePlaceIndex()),
+                  ],
+                ),
+              ),
+              Positioned(
+                right: 22,
+                top: 0,
+                bottom: 0,
+                child: SafeArea(
+                  child: Center(
+                    child: _ZoomControls(
+                      zoomLabel: zoomLabel,
+                      canZoomIn: _zoom < _maxZoom - 0.01,
+                      canZoomOut: _zoom > _minZoom + 0.01,
+                      onZoomIn: () => _zoomBy(1.35),
+                      onZoomOut: () => _zoomBy(1 / 1.35),
+                      onReset: _resetView,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 56,
+                child: IgnorePointer(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Center(
+                      child: _TelescopeHint(
+                        place: _placeNames[_activePlaceIndex()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -155,7 +300,12 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
     );
   }
 
-  Widget _bottomCard(GameState state, DayPeriod period, String weather) {
+  Widget _bottomCard(
+    GameState state,
+    DayPeriod period,
+    String weather,
+    int activePlace,
+  ) {
     return Align(
       alignment: Alignment.bottomLeft,
       child: Container(
@@ -229,11 +379,9 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
             Wrap(
               spacing: 5,
               runSpacing: 4,
-              children: const [
-                _PlaceChip(label: 'Maple Apartments'),
-                _PlaceChip(label: 'Corner Bakery'),
-                _PlaceChip(label: 'Night Owl Laundromat'),
-                _PlaceChip(label: 'Rooftop garden'),
+              children: [
+                for (var i = 0; i < _placeNames.length; i++)
+                  _PlaceChip(label: _placeNames[i], active: i == activePlace),
               ],
             ),
           ],
@@ -376,29 +524,186 @@ class _Pill extends StatelessWidget {
 }
 
 class _PlaceChip extends StatelessWidget {
-  const _PlaceChip({required this.label});
+  const _PlaceChip({required this.label, this.active = false});
 
   final String label;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.white.withAlpha(13),
+        color: active
+            ? const Color(0xFFFFD27A).withAlpha(42)
+            : Colors.white.withAlpha(13),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withAlpha(18)),
+        border: Border.all(
+          color: active
+              ? const Color(0xFFFFD27A).withAlpha(150)
+              : Colors.white.withAlpha(18),
+        ),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFFD7C9B8),
+        style: TextStyle(
+          color: active ? const Color(0xFFFFF6E3) : const Color(0xFFD7C9B8),
           fontSize: 8.2,
-          fontWeight: FontWeight.w600,
+          fontWeight: active ? FontWeight.w700 : FontWeight.w600,
         ),
       ),
     );
   }
+}
+
+/// Small floating hint that makes pan and zoom discoverable.
+class _TelescopeHint extends StatelessWidget {
+  const _TelescopeHint({required this.place});
+
+  final String place;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withAlpha(135),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.visibility_rounded,
+            size: 12,
+            color: Color(0xFFFFD27A),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              '$place  ·  drag to look around  ·  pinch or +/− to zoom',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFEADFF2),
+                fontSize: 8.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Vertical zoom pill over the right side of the window.
+class _ZoomControls extends StatelessWidget {
+  const _ZoomControls({
+    required this.zoomLabel,
+    required this.canZoomIn,
+    required this.canZoomOut,
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onReset,
+  });
+
+  final String zoomLabel;
+  final bool canZoomIn;
+  final bool canZoomOut;
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button(
+      IconData icon,
+      String label,
+      VoidCallback? onTap, {
+      bool highlight = false,
+    }) {
+      return Tooltip(
+        message: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(999),
+            child: Padding(
+              padding: const EdgeInsets.all(7),
+              child: Icon(
+                icon,
+                size: 19,
+                color: onTap == null
+                    ? const Color(0xFF7E756C)
+                    : highlight
+                    ? const Color(0xFFFFD27A)
+                    : const Color(0xFFFFF6E3),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withAlpha(145),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button(
+            Icons.zoom_in_rounded,
+            'Zoom in',
+            canZoomIn ? onZoomIn : null,
+            highlight: true,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            child: Text(
+              zoomLabel,
+              style: const TextStyle(
+                color: Color(0xFFFFF6E3),
+                fontSize: 8.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          button(
+            Icons.zoom_out_rounded,
+            'Zoom out',
+            canZoomOut ? onZoomOut : null,
+          ),
+          Container(width: 16, height: 1, color: Colors.white24),
+          button(
+            Icons.center_focus_strong_rounded,
+            'Reset view',
+            onReset,
+            highlight: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WindowGeometry {
+  /// Wooden frame around the window glass, in screen coordinates.
+  static Rect window(Size size) => Rect.fromLTWH(
+    size.width * 0.075,
+    size.height * 0.095,
+    size.width * 0.85,
+    size.height * 0.78,
+  );
+
+  /// The glass pane the view is clipped to.
+  static Rect glass(Size size) => window(size).deflate(24);
 }
 
 class _WindowViewPainter extends CustomPainter {
@@ -406,11 +711,22 @@ class _WindowViewPainter extends CustomPainter {
     required this.t,
     required this.period,
     required this.weather,
+    required this.center,
+    required this.zoom,
   });
 
   final double t;
   final DayPeriod period;
   final String weather;
+
+  /// Normalised world point at the centre of the glass (0..1 per axis).
+  final Offset center;
+  final double zoom;
+
+  /// Panorama size in glass widths / glass heights. At zoom 1 the glass
+  /// shows the middle of a wide street; dragging reveals the rest.
+  static const double panoramaW = 2.2;
+  static const double panoramaH = 1.6;
 
   bool get _night => period == DayPeriod.night;
   bool get _evening => period == DayPeriod.evening;
@@ -420,12 +736,10 @@ class _WindowViewPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
     _room(canvas, size);
 
-    final window = Rect.fromLTWH(w * 0.075, h * 0.095, w * 0.85, h * 0.78);
-    final glass = window.deflate(24);
+    final window = _WindowGeometry.window(size);
+    final glass = _WindowGeometry.glass(size);
 
     // Casing shadow.
     canvas.drawRRect(
@@ -450,9 +764,24 @@ class _WindowViewPainter extends CustomPainter {
       Paint()..color = const Color(0xFF25160E),
     );
 
+    // The outside panorama moves and zooms inside the clipped glass.
+    final worldW = glass.width * panoramaW;
+    final worldH = glass.height * panoramaH;
+    final viewW = glass.width / zoom;
+    final viewH = glass.height / zoom;
+    final halfX = viewW / 2 / worldW;
+    final halfY = viewH / 2 / worldH;
+    final cx = center.dx.clamp(halfX, 1 - halfX) * worldW;
+    final cy = center.dy.clamp(halfY, 1 - halfY) * worldH;
+
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(glass, const Radius.circular(8)));
-    _outside(canvas, glass, size);
+    canvas.save();
+    canvas.translate(glass.left, glass.top);
+    canvas.scale(zoom);
+    canvas.translate(-(cx - viewW / 2), -(cy - viewH / 2));
+    _outside(canvas, Rect.fromLTWH(0, 0, worldW, worldH), glass.size);
+    canvas.restore();
     _glass(canvas, glass);
     canvas.restore();
 
@@ -542,7 +871,10 @@ class _WindowViewPainter extends CustomPainter {
     );
   }
 
-  void _outside(Canvas canvas, Rect r, Size size) {
+  /// Paints the wide neighbourhood panorama. [r] is the full world rect in
+  /// base glass pixels; [base] is the glass size (sizes of objects use it,
+  /// so the art keeps the same apparent scale at zoom 1).
+  void _outside(Canvas canvas, Rect r, Size base) {
     final skyColors = _storm
         ? (_night
               ? const [Color(0xFF05070F), Color(0xFF111827), Color(0xFF1D2637)]
@@ -566,19 +898,22 @@ class _WindowViewPainter extends CustomPainter {
         ).createShader(r),
     );
 
-    _sunAndMoon(canvas, r);
+    _sunAndMoon(canvas, r, base);
     if (_night) _stars(canvas, r);
-    _clouds(canvas, r);
-    _skyline(canvas, r);
-    _street(canvas, r);
+    _clouds(canvas, r, base);
+    _skyline(canvas, r, base);
+    _street(canvas, r, base);
     if (_rainy) _rain(canvas, r);
-    if (!_night && !_rainy) _birds(canvas, r);
+    if (!_night && !_rainy) _birds(canvas, r, base);
   }
 
-  void _sunAndMoon(Canvas canvas, Rect r) {
+  void _sunAndMoon(Canvas canvas, Rect r, Size base) {
     if (_night) {
-      final moon = Offset(r.left + r.width * 0.72, r.top + r.height * 0.2);
-      final mr = r.height * 0.075;
+      final moon = Offset(
+        r.left + base.width * 1.34,
+        r.top + base.height * 0.54,
+      );
+      final mr = base.height * 0.075;
       canvas.drawCircle(
         moon,
         mr * 1.9,
@@ -596,12 +931,12 @@ class _WindowViewPainter extends CustomPainter {
       return;
     }
     final sun = _evening
-        ? Offset(r.left + r.width * 0.78, r.top + r.height * 0.62)
+        ? Offset(r.left + base.width * 1.38, r.top + base.height * 0.9)
         : Offset(
-            r.left + r.width * (period == DayPeriod.morning ? 0.22 : 0.76),
-            r.top + r.height * (period == DayPeriod.morning ? 0.44 : 0.19),
+            r.left + base.width * (period == DayPeriod.morning ? 0.82 : 1.36),
+            r.top + base.height * (period == DayPeriod.morning ? 0.74 : 0.5),
           );
-    final sr = r.height * (_evening ? 0.11 : 0.075);
+    final sr = base.height * (_evening ? 0.11 : 0.075);
     canvas.drawCircle(
       sun,
       sr * 2.4,
@@ -633,9 +968,9 @@ class _WindowViewPainter extends CustomPainter {
   }
 
   void _stars(Canvas canvas, Rect r) {
-    for (var i = 0; i < 44; i++) {
+    for (var i = 0; i < 130; i++) {
       final x = r.left + ((i * 97) % 1000) / 1000 * r.width;
-      final y = r.top + ((i * 53) % 1000) / 1000 * r.height * 0.6;
+      final y = r.top + ((i * 53) % 1000) / 1000 * r.height * 0.55;
       final twinkle = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * math.pi * 2 + i));
       canvas.drawCircle(
         Offset(x, y),
@@ -645,12 +980,12 @@ class _WindowViewPainter extends CustomPainter {
     }
   }
 
-  void _clouds(Canvas canvas, Rect r) {
-    final count = _cloudy ? 8 : 4;
+  void _clouds(Canvas canvas, Rect r, Size base) {
+    final count = _cloudy ? 22 : 12;
     for (var i = 0; i < count; i++) {
-      final drift = (t * (8 + i * 1.3) + i * 173) % (r.width + 260) - 130;
+      final drift = (t * (8 + (i % 6) * 1.3) + i * 173) % (r.width + 260) - 130;
       final cx = r.left + drift;
-      final cy = r.top + r.height * (0.1 + (i % 4) * 0.1);
+      final cy = r.top + base.height * (0.16 + (i % 5) * 0.17);
       final s = 0.8 + (i % 3) * 0.25;
       final color = _storm
           ? const Color(0xFF9AA7B5)
@@ -681,8 +1016,8 @@ class _WindowViewPainter extends CustomPainter {
     }
   }
 
-  void _skyline(Canvas canvas, Rect r) {
-    final ground = r.top + r.height * 0.75;
+  void _skyline(Canvas canvas, Rect r, Size base) {
+    final ground = r.top + base.height * 1.02;
     // Far haze layer.
     final far = Paint()
       ..color = _night
@@ -690,33 +1025,39 @@ class _WindowViewPainter extends CustomPainter {
           : _evening
           ? const Color(0xFF6B3B5A).withAlpha(190)
           : const Color(0xFF6B8FA5).withAlpha(170);
-    for (var i = 0; i < 12; i++) {
-      final bw = r.width * (0.05 + (i % 4) * 0.018);
-      final bh = r.height * (0.12 + (i % 5) * 0.05);
-      final x = r.left + i * r.width * 0.085;
+    for (var i = 0; i < 40; i++) {
+      final bw = base.width * (0.05 + (i % 4) * 0.018);
+      final bh = base.height * (0.12 + (i % 5) * 0.05);
+      final x = r.left + i * base.width * 0.057;
       canvas.drawRect(Rect.fromLTWH(x, ground - bh, bw, bh), far);
     }
 
-    // Mid buildings.
+    // Mid buildings spread across the whole street.
     final midColors = _night
         ? const [Color(0xFF141B31), Color(0xFF1C253D), Color(0xFF202A44)]
         : _evening
         ? const [Color(0xFF4A2C3A), Color(0xFF5C3440), Color(0xFF3C2732)]
         : const [Color(0xFF8A6B5B), Color(0xFFA17C63), Color(0xFF78695D)];
-    final buildings = [
-      _BuildingSpec(x: 0.02, w: 0.19, h: 0.38, color: 0, roof: 0),
-      _BuildingSpec(x: 0.22, w: 0.15, h: 0.29, color: 1, roof: 1),
-      _BuildingSpec(x: 0.39, w: 0.2, h: 0.45, color: 2, roof: 0),
-      _BuildingSpec(x: 0.6, w: 0.17, h: 0.33, color: 1, roof: 2),
-      _BuildingSpec(x: 0.78, w: 0.2, h: 0.41, color: 0, roof: 0),
+    const buildings = [
+      _BuildingSpec(x: 0.04, w: 0.17, h: 0.34, color: 0, roof: 0),
+      _BuildingSpec(x: 0.23, w: 0.15, h: 0.28, color: 1, roof: 1),
+      _BuildingSpec(x: 0.40, w: 0.18, h: 0.42, color: 2, roof: 0),
+      _BuildingSpec(x: 0.60, w: 0.16, h: 0.30, color: 1, roof: 2),
+      _BuildingSpec(x: 0.78, w: 0.19, h: 0.40, color: 0, roof: 0),
+      _BuildingSpec(x: 0.98, w: 0.17, h: 0.34, color: 2, roof: 0),
+      _BuildingSpec(x: 1.16, w: 0.20, h: 0.46, color: 1, roof: 0),
+      _BuildingSpec(x: 1.38, w: 0.16, h: 0.32, color: 0, roof: 2),
+      _BuildingSpec(x: 1.56, w: 0.18, h: 0.38, color: 2, roof: 1),
+      _BuildingSpec(x: 1.76, w: 0.16, h: 0.30, color: 1, roof: 0),
+      _BuildingSpec(x: 1.94, w: 0.19, h: 0.42, color: 0, roof: 0),
     ];
     for (var b = 0; b < buildings.length; b++) {
       final spec = buildings[b];
       final rect = Rect.fromLTWH(
-        r.left + r.width * spec.x,
-        ground - r.height * spec.h,
-        r.width * spec.w,
-        r.height * spec.h,
+        r.left + base.width * spec.x,
+        ground - base.height * spec.h,
+        base.width * spec.w,
+        base.height * spec.h,
       );
       canvas.drawRect(rect, Paint()..color = midColors[spec.color]);
       // Roof line.
@@ -761,6 +1102,25 @@ class _WindowViewPainter extends CustomPainter {
           );
           break;
       }
+      if (b == 0) {
+        // Rooftop garden planters and little trees.
+        final roofY = rect.top - 7;
+        for (var p = 0; p < 3; p++) {
+          final px = rect.left + rect.width * (0.18 + p * 0.3);
+          canvas.drawRect(
+            Rect.fromLTWH(px, roofY, base.width * 0.028, 8),
+            Paint()..color = const Color(0xFF6B4A32),
+          );
+          canvas.drawCircle(
+            Offset(px + base.width * 0.014, roofY - 5),
+            base.width * 0.018,
+            Paint()
+              ..color = _night
+                  ? const Color(0xFF254A35)
+                  : const Color(0xFF4E7D51),
+          );
+        }
+      }
       // Windows.
       final cols = 3 + b % 2;
       final rows = 4;
@@ -793,12 +1153,12 @@ class _WindowViewPainter extends CustomPainter {
       }
     }
 
-    // Fire escape on the tallest building.
+    // Fire escape on the tallest central building.
     final fire = Rect.fromLTWH(
-      r.left + r.width * 0.46,
-      ground - r.height * 0.34,
-      r.width * 0.05,
-      r.height * 0.28,
+      r.left + base.width * 1.27,
+      ground - base.height * 0.34,
+      base.width * 0.05,
+      base.height * 0.28,
     );
     final rail = Paint()
       ..color = const Color(0xFF1D242C).withAlpha(180)
@@ -810,15 +1170,26 @@ class _WindowViewPainter extends CustomPainter {
     canvas.drawLine(fire.topLeft, fire.bottomLeft, rail);
     canvas.drawLine(fire.topRight, fire.bottomRight, rail);
 
-    // Building signs.
+    // Building signs mark the four neighbourhood spots.
     _sign(
       canvas,
       r,
       Rect.fromLTWH(
-        r.left + r.width * 0.045,
-        ground - r.height * 0.25,
-        r.width * 0.13,
-        r.height * 0.06,
+        r.left + base.width * 0.07,
+        ground - base.height * 0.24,
+        base.width * 0.115,
+        base.height * 0.055,
+      ),
+      'ROOFTOP',
+    );
+    _sign(
+      canvas,
+      r,
+      Rect.fromLTWH(
+        r.left + base.width * 0.81,
+        ground - base.height * 0.25,
+        base.width * 0.13,
+        base.height * 0.06,
       ),
       'MAPLE',
     );
@@ -826,10 +1197,10 @@ class _WindowViewPainter extends CustomPainter {
       canvas,
       r,
       Rect.fromLTWH(
-        r.left + r.width * 0.63,
-        ground - r.height * 0.19,
-        r.width * 0.12,
-        r.height * 0.055,
+        r.left + base.width * 1.21,
+        ground - base.height * 0.26,
+        base.width * 0.12,
+        base.height * 0.055,
       ),
       'BAKERY',
     );
@@ -837,19 +1208,31 @@ class _WindowViewPainter extends CustomPainter {
       canvas,
       r,
       Rect.fromLTWH(
-        r.left + r.width * 0.81,
-        ground - r.height * 0.27,
-        r.width * 0.14,
-        r.height * 0.055,
+        r.left + base.width * 1.97,
+        ground - base.height * 0.27,
+        base.width * 0.14,
+        base.height * 0.055,
       ),
       'LAUNDRY',
     );
 
     // Trees between buildings.
-    for (var i = 0; i < 3; i++) {
-      final tx = r.left + r.width * (0.34 + i * 0.22);
+    const treeSpots = [
+      0.36,
+      0.57,
+      0.75,
+      0.95,
+      1.12,
+      1.35,
+      1.53,
+      1.73,
+      1.9,
+      2.12,
+    ];
+    for (var i = 0; i < treeSpots.length; i++) {
+      final tx = r.left + base.width * treeSpots[i];
       final ty = ground + 2;
-      _tree(canvas, Offset(tx, ty), 0.7 + i * 0.15);
+      _tree(canvas, Offset(tx, ty), 0.7 + (i % 3) * 0.12);
     }
   }
 
@@ -893,10 +1276,16 @@ class _WindowViewPainter extends CustomPainter {
     canvas.drawCircle(base + Offset(11 * s, 34 * s), 12 * s, leaf);
   }
 
-  void _street(Canvas canvas, Rect r) {
-    final ground = r.top + r.height * 0.75;
+  void _street(Canvas canvas, Rect r, Size base) {
+    final ground = r.top + base.height * 1.02;
+    final streetRect = Rect.fromLTWH(
+      r.left,
+      ground,
+      r.width,
+      r.bottom - ground,
+    );
     canvas.drawRect(
-      Rect.fromLTWH(r.left, ground, r.width, r.height * 0.25),
+      streetRect,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
@@ -904,11 +1293,11 @@ class _WindowViewPainter extends CustomPainter {
           colors: _night
               ? const [Color(0xFF121622), Color(0xFF080A10)]
               : const [Color(0xFF5B5D5C), Color(0xFF353633)],
-        ).createShader(Rect.fromLTWH(r.left, ground, r.width, r.height * 0.25)),
+        ).createShader(streetRect),
     );
     // Sidewalk.
     canvas.drawRect(
-      Rect.fromLTWH(r.left, ground, r.width, r.height * 0.055),
+      Rect.fromLTWH(r.left, ground, r.width, base.height * 0.055),
       Paint()
         ..color = _night
             ? const Color(0xFF242A38)
@@ -918,30 +1307,53 @@ class _WindowViewPainter extends CustomPainter {
     for (var i = 0; i < 5; i++) {
       canvas.drawRect(
         Rect.fromLTWH(
-          r.left + r.width * (0.08 + i * 0.09),
-          ground + r.height * 0.1,
-          r.width * 0.045,
-          r.height * 0.08,
+          r.left + base.width * (1.28 + i * 0.09),
+          ground + base.height * 0.1,
+          base.width * 0.045,
+          base.height * 0.08,
         ),
         Paint()..color = Colors.white.withAlpha(_night ? 35 : 80),
       );
     }
+    // Dashed centre line for depth when looking down.
+    final lane = Paint()..color = Colors.white.withAlpha(_night ? 30 : 70);
+    for (
+      var x = r.left + base.width * 0.1;
+      x < r.right;
+      x += base.width * 0.16
+    ) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            x,
+            ground + base.height * 0.32,
+            base.width * 0.08,
+            base.height * 0.014,
+          ),
+          const Radius.circular(3),
+        ),
+        lane,
+      );
+    }
     // Street lamps.
-    for (final x in [0.16, 0.48, 0.78]) {
-      final base = Offset(r.left + r.width * x, ground + r.height * 0.04);
+    for (final x in const [0.38, 0.72, 1.06, 1.42, 1.78, 2.08]) {
+      final basePt = Offset(
+        r.left + base.width * x,
+        ground + base.height * 0.04,
+      );
       canvas.drawLine(
-        base,
-        base - Offset(0, r.height * 0.2),
+        basePt,
+        basePt - Offset(0, base.height * 0.2),
         Paint()
           ..color = const Color(0xFF2B2B2B)
           ..strokeWidth = 3,
       );
-      final lamp = base - Offset(0, r.height * 0.2);
+      final lamp = basePt - Offset(0, base.height * 0.2);
       final glow = _night || _evening;
       if (glow) {
         canvas.drawCircle(
           lamp,
-          r.height * 0.055,
+          base.height * 0.055,
           Paint()
             ..shader =
                 RadialGradient(
@@ -950,7 +1362,7 @@ class _WindowViewPainter extends CustomPainter {
                     Colors.transparent,
                   ],
                 ).createShader(
-                  Rect.fromCircle(center: lamp, radius: r.height * 0.055),
+                  Rect.fromCircle(center: lamp, radius: base.height * 0.055),
                 ),
         );
       }
@@ -961,46 +1373,47 @@ class _WindowViewPainter extends CustomPainter {
           ..color = glow ? const Color(0xFFFFE7A3) : const Color(0xFF8C8C8C),
       );
     }
-    // A little parked car.
-    final carRect = Rect.fromLTWH(
-      r.left + r.width * 0.24,
-      ground + r.height * 0.1,
-      r.width * 0.17,
-      r.height * 0.08,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(carRect, Radius.circular(r.height * 0.025)),
-      Paint()
-        ..color = _night ? const Color(0xFF2C3A4A) : const Color(0xFF3D6E7A),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          carRect.left + carRect.width * 0.18,
-          carRect.top - carRect.height * 0.38,
-          carRect.width * 0.55,
-          carRect.height * 0.5,
-        ),
-        const Radius.circular(6),
-      ),
-      Paint()..color = const Color(0xFF26313C),
-    );
-    canvas.drawCircle(
-      Offset(carRect.left + carRect.width * 0.22, carRect.bottom),
-      5,
-      Paint()..color = const Color(0xFF0A0A0A),
-    );
-    canvas.drawCircle(
-      Offset(carRect.right - carRect.width * 0.22, carRect.bottom),
-      5,
-      Paint()..color = const Color(0xFF0A0A0A),
-    );
-    if (_night || _evening) {
-      canvas.drawCircle(
-        Offset(carRect.right - 2, carRect.top + carRect.height * 0.45),
-        3,
-        Paint()..color = const Color(0xFFFFE7A3),
+    // Parked cars along the street.
+    for (final car in const [(0.68, 0xFF3D6E7A), (1.62, 0xFF9A5A4A)]) {
+      final carRect = Rect.fromLTWH(
+        r.left + base.width * car.$1,
+        ground + base.height * 0.1,
+        base.width * 0.17,
+        base.height * 0.08,
       );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(carRect, Radius.circular(base.height * 0.025)),
+        Paint()..color = _night ? const Color(0xFF2C3A4A) : Color(car.$2),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            carRect.left + carRect.width * 0.18,
+            carRect.top - carRect.height * 0.38,
+            carRect.width * 0.55,
+            carRect.height * 0.5,
+          ),
+          const Radius.circular(6),
+        ),
+        Paint()..color = const Color(0xFF26313C),
+      );
+      canvas.drawCircle(
+        Offset(carRect.left + carRect.width * 0.22, carRect.bottom),
+        5,
+        Paint()..color = const Color(0xFF0A0A0A),
+      );
+      canvas.drawCircle(
+        Offset(carRect.right - carRect.width * 0.22, carRect.bottom),
+        5,
+        Paint()..color = const Color(0xFF0A0A0A),
+      );
+      if (_night || _evening) {
+        canvas.drawCircle(
+          Offset(carRect.right - 2, carRect.top + carRect.height * 0.45),
+          3,
+          Paint()..color = const Color(0xFFFFE7A3),
+        );
+      }
     }
   }
 
@@ -1008,21 +1421,21 @@ class _WindowViewPainter extends CustomPainter {
     final paint = Paint()
       ..color = const Color(0xFFB7D7FF).withAlpha(_storm ? 90 : 55)
       ..strokeWidth = 1.1;
-    for (var i = 0; i < 80; i++) {
+    for (var i = 0; i < 160; i++) {
       final x = r.left + ((i * 83 + t * 180) % r.width);
       final y = r.top + ((i * 47 + t * 520) % r.height);
       canvas.drawLine(Offset(x, y), Offset(x - 4, y + 15), paint);
     }
   }
 
-  void _birds(Canvas canvas, Rect r) {
+  void _birds(Canvas canvas, Rect r, Size base) {
     final paint = Paint()
       ..color = const Color(0xFF2A2A2A).withAlpha(130)
       ..strokeWidth = 1.4
       ..style = PaintingStyle.stroke;
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 14; i++) {
       final x = r.left + ((i * 137 + t * 60) % r.width);
-      final y = r.top + r.height * (0.14 + (i % 3) * 0.06);
+      final y = r.top + base.height * (0.32 + (i % 4) * 0.14);
       final flap = math.sin(t * math.pi * 8 + i) * 3;
       canvas.drawLine(Offset(x - 5, y), Offset(x, y - 3 - flap), paint);
       canvas.drawLine(Offset(x, y - 3 - flap), Offset(x + 5, y), paint);
@@ -1200,7 +1613,9 @@ class _WindowViewPainter extends CustomPainter {
   bool shouldRepaint(covariant _WindowViewPainter oldDelegate) =>
       oldDelegate.t != t ||
       oldDelegate.period != period ||
-      oldDelegate.weather != weather;
+      oldDelegate.weather != weather ||
+      oldDelegate.center != center ||
+      oldDelegate.zoom != zoom;
 }
 
 class _BuildingSpec {

@@ -504,9 +504,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       barrierLabel: isBench ? 'Relax on the bench' : 'Relax on the sofa',
       barrierColor: Colors.black.withAlpha(190),
       transitionDuration: const Duration(milliseconds: 380),
-      pageBuilder: (_, animation, second) => isBench
-          ? const BenchRelaxScreen()
-          : const SofaRelaxScreen(),
+      pageBuilder: (_, animation, second) =>
+          isBench ? const BenchRelaxScreen() : const SofaRelaxScreen(),
       transitionBuilder: (_, animation, second, child) {
         final curved = CurvedAnimation(
           parent: animation,
@@ -961,29 +960,22 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                 child: const Center(child: CircularProgressIndicator()),
               ),
             ),
-          GameHud(onSave: _quickSave),
-          // Map of the town. Hidden inside buildings: the room is small
+          // The town map hangs under the HUD cards, using the same 6px gap
+          // as the three cards. Hidden inside buildings: the room is small
           // enough to read at a glance, and the HUD stays out of the way.
           // (The full map is still one tap away via Phone > Map.)
-          if (game != null && !game.isInsideBuilding)
-            Align(
-              alignment: Alignment.topRight,
-              child: SafeArea(
-                bottom: false,
-                left: false,
-                right: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 78, right: 10),
-                  child: GestureDetector(
+          GameHud(
+            onSave: _quickSave,
+            belowRight: (game != null && !game.isInsideBuilding)
+                ? GestureDetector(
                     onTap: _openTownMap,
                     child: MiniMap(
                       position: game.playerMapPosition,
                       scene: game.miniMapScene,
                     ),
-                  ),
-                ),
-              ),
-            ),
+                  )
+                : null,
+          ),
           ActionButtons(
             interactLabel: _nearest?.interactLabel,
             isSeat: _nearest?.isSeat ?? false,
@@ -1634,18 +1626,14 @@ class _LocationPanel extends ConsumerWidget {
           gs.applyActivity('rest');
           onMessage('You rested a bit.');
         }),
-        btn(
-          'Socialize with family (+Charm 2, 45m)',
-          () {
-            if (!gs.canDoActivity('socialize')) {
-              onMessage('Need energy.');
-              return;
-            }
-            gs.socialize();
-            onMessage('Family chat. Charm +2.');
-          },
-          enabled: gs.canDoActivity('socialize'),
-        ),
+        btn('Socialize with family (+Charm 2, 45m)', () {
+          if (!gs.canDoActivity('socialize')) {
+            onMessage('Need energy.');
+            return;
+          }
+          gs.socialize();
+          onMessage('Family chat. Charm +2.');
+        }, enabled: gs.canDoActivity('socialize')),
         btn('Sleep → morning 07:00 (saves)', () async {
           final ok = await showSleepConfirmDialog(context);
           if (!ok) return;
@@ -1738,9 +1726,7 @@ class _LocationPanel extends ConsumerWidget {
 
     for (final action in venue.actions) {
       final reason = venueUnavailableReason(gs, action, venue: venue);
-      final chips = action.costChips
-          .where((c) => !c.contains('min'))
-          .toList();
+      final chips = action.costChips.where((c) => !c.contains('min')).toList();
       children.add(
         btn(
           chips.isEmpty
@@ -1995,7 +1981,9 @@ class _PhoneSheet extends ConsumerWidget {
                               'Quests',
                               const Color(0xFFCC4125),
                               () => _openApp(context, const QuestsApp()),
-                              badge: gs.quests.values.where((q) => q.status == QuestStatus.active).length,
+                              badge: gs.quests.values
+                                  .where((q) => q.status == QuestStatus.active)
+                                  .length,
                             ),
                             _phoneTile(
                               Icons.school_rounded,
@@ -2110,9 +2098,7 @@ class _PhoneSheet extends ConsumerWidget {
 
   /// Opens one of the full-screen phone apps on top of the phone sheet.
   void _openApp(BuildContext context, Widget app) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => app));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => app));
   }
 
   void _phoneFullMap(BuildContext context) {
@@ -2273,10 +2259,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                 children: [
                   Text(
                     'Question ${_index + 1} of ${questions.length}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.black54,
-                    ),
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
                   ),
                   const SizedBox(height: 6),
                   Text(

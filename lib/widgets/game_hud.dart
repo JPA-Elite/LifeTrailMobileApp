@@ -6,7 +6,12 @@ import 'stat_bar.dart';
 
 class GameHud extends ConsumerWidget {
   final VoidCallback? onSave;
-  const GameHud({super.key, this.onSave});
+
+  /// Optional widget tucked under the cards and aligned to the right,
+  /// separated by the same 6px gap used between the three cards.
+  final Widget? belowRight;
+
+  const GameHud({super.key, this.onSave, this.belowRight});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -25,26 +30,40 @@ class GameHud extends ConsumerWidget {
         right: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: IntrinsicHeight(
-            // Stretch + intrinsic height so all three cards are exactly
-            // as tall as the tallest one. Previously the short left card
-            // (date + money) left a big empty gap under it, which read as
-            // "the left side is too spacious".
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Width is split with equal sides: left clock/money and
-                // right skills share the same flex, center vitals
-                // (HP/Energy/Happy) gets slightly more for its fixed bars.
-                Expanded(flex: 3, child: _clockCard(state)),
-                const SizedBox(width: 6),
-                Expanded(flex: 4, child: _vitalsCard(state)),
-                const SizedBox(width: 6),
-                Expanded(flex: 3, child: _skillsCard(state)),
-              ],
-            ),
-          ),
+          child: belowRight == null
+              ? _cardsRow(state)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _cardsRow(state),
+                    const SizedBox(height: 6),
+                    Align(alignment: Alignment.topRight, child: belowRight!),
+                  ],
+                ),
         ),
+      ),
+    );
+  }
+
+  Widget _cardsRow(GameState state) {
+    return IntrinsicHeight(
+      // Stretch + intrinsic height so all three cards are exactly
+      // as tall as the tallest one. Previously the short left card
+      // (date + money) left a big empty gap under it, which read as
+      // "the left side is too spacious".
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Width is split with equal sides: left clock/money and
+          // right skills share the same flex, center vitals
+          // (HP/Energy/Happy) gets slightly more for its fixed bars.
+          Expanded(flex: 3, child: _clockCard(state)),
+          const SizedBox(width: 6),
+          Expanded(flex: 4, child: _vitalsCard(state)),
+          const SizedBox(width: 6),
+          Expanded(flex: 3, child: _skillsCard(state)),
+        ],
       ),
     );
   }

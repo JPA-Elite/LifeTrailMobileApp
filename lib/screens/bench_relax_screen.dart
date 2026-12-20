@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../game/player/stick_figure.dart';
 import '../game/world/interactable.dart' show RelaxSpot;
 import 'relax_scene_screen.dart';
 
@@ -863,13 +864,7 @@ class _ParkPainter extends CustomPainter {
   }
 
   void _paintFigure(Canvas canvas) {
-    final bob = (breath - 0.5) * 3.4;
-    const skin = Color(0xFFF2C9A4);
-    const ink = Color(0xFF3A2C26);
-    const shirt = Color(0xFFE07856);
-    const jeans = Color(0xFF3B5570);
-
-    // Warm halo so the figure reads against the green.
+    // Warm halo so the chibi character reads against the green.
     canvas.drawCircle(
       const Offset(500, 430),
       126,
@@ -885,175 +880,27 @@ class _ParkPainter extends CustomPainter {
             ),
     );
 
-    // Legs hang over the bench front; feet rest on the path.
-    final legPaint = Paint()
-      ..color = jeans
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 16
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    for (final spec in const [
-      (hip: Offset(482, 504), knee: Offset(458, 542), foot: Offset(472, 574)),
-      (hip: Offset(518, 504), knee: Offset(542, 542), foot: Offset(528, 574)),
-    ]) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(spec.hip.dx, spec.hip.dy)
-          ..lineTo(spec.knee.dx, spec.knee.dy)
-          ..lineTo(spec.foot.dx, spec.foot.dy),
-        legPaint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(
-              spec.foot.dx + (spec.foot.dx < 500 ? -8 : 8),
-              spec.foot.dy + 3,
-            ),
-            width: 35,
-            height: 15,
-          ),
-          const Radius.circular(7),
-        ),
-        Paint()..color = const Color(0xFF2B2119),
-      );
-    }
-
+    // The same chibi character as the town player, seated on the bench.
+    const figureW = 150.0;
+    const figureH = 240.0;
     canvas.save();
-    canvas.translate(0, bob);
-
-    // Torso.
-    final torso = Path()
-      ..moveTo(468, 424)
-      ..quadraticBezierTo(500, 406, 532, 424)
-      ..lineTo(540, 494)
-      ..quadraticBezierTo(500, 508, 460, 494)
-      ..close();
-    canvas.drawPath(torso, Paint()..color = shirt);
-    canvas.drawPath(
-      torso,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4,
+    canvas.translate(500 - figureW / 2, 576 - figureH);
+    drawStickFigure(
+      canvas,
+      width: figureW,
+      height: figureH,
+      phase: 0,
+      stride: 0,
+      facing: 1,
+      idle: breath * math.pi * 2,
+      shirt: const Color(0xFFE07856),
+      shorts: const Color(0xFF3B5570),
+      jacket: kPlayerJacketColor,
+      hoodie: const Color(0xFFF4EFE6),
+      variant: 0,
+      sitting: true,
+      shadow: false,
     );
-
-    // Collar.
-    canvas.drawArc(
-      Rect.fromCenter(center: const Offset(500, 420), width: 30, height: 18),
-      0.15,
-      math.pi - 0.3,
-      false,
-      Paint()
-        ..color = const Color(0xFFB9573B)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // One arm stretched along the backrest, one hand resting on the knee.
-    final arm = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(471, 434)
-        ..lineTo(438, 450)
-        ..lineTo(414, 458),
-      arm,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(529, 434)
-        ..lineTo(550, 470)
-        ..lineTo(540, 502),
-      arm,
-    );
-    for (final hand in const [Offset(412, 459), Offset(540, 503)]) {
-      canvas.drawCircle(hand, 6.5, Paint()..color = skin);
-    }
-
-    // Head.
-    const head = Offset(500, 384);
-    canvas.drawCircle(head, 25, Paint()..color = skin);
-    canvas.drawCircle(
-      head,
-      25,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.5,
-    );
-    // Hair, with a lazy strand moving in the breeze.
-    canvas.drawArc(
-      Rect.fromCircle(center: head, radius: 25),
-      math.pi * 1.03,
-      math.pi * 0.94,
-      false,
-      Paint()
-        ..color = const Color(0xFF4A3B32)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 12
-        ..strokeCap = StrokeCap.round,
-    );
-    final strand = math.sin(breath * math.pi * 2) * 2.5;
-    canvas.drawPath(
-      Path()
-        ..moveTo(520, 370)
-        ..quadraticBezierTo(534 + strand, 376, 537 + strand, 388),
-      Paint()
-        ..color = const Color(0xFF4A3B32)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round,
-    );
-    // Closed, happy eyes.
-    final eye = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(491, 386), radius: 4.5),
-      0.15,
-      math.pi - 0.3,
-      false,
-      eye,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(509, 386), radius: 4.5),
-      0.15,
-      math.pi - 0.3,
-      false,
-      eye,
-    );
-    // Smile.
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(500, 392), radius: 8),
-      0.25,
-      math.pi - 0.5,
-      false,
-      Paint()
-        ..color = const Color(0xFF8C4A4A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
-    // Blush.
-    canvas.drawCircle(
-      const Offset(482, 395),
-      5,
-      Paint()..color = const Color(0x66E88A8A),
-    );
-    canvas.drawCircle(
-      const Offset(518, 395),
-      5,
-      Paint()..color = const Color(0x66E88A8A),
-    );
-
     canvas.restore();
   }
 

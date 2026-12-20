@@ -56,9 +56,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
         .where((d) => d.solid)
         // Safety: lamps never spawn centered on asphalt or junctions —
         // grass/sidewalk edge only, so they never block the way.
-        .where(
-          (d) => (d.kind != 'lamp') || !isOnAnyAsphalt(d.x, d.y),
-        )
+        .where((d) => (d.kind != 'lamp') || !isOnAnyAsphalt(d.x, d.y))
         .map((d) => StreetProp(decoration: d))
         .toList();
   }
@@ -138,6 +136,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     _loadLotSprite('fishing.png', 'fishing', labelColor: Colors.white);
     _loadLotSprite('hotel.png', 'hotel', labelColor: Colors.white);
     _loadTreeSprite();
+    _loadStreetSprites();
   }
 
   void _loadLotSprite(
@@ -145,29 +144,61 @@ class TownWorld extends LifeWorld implements TrafficHost {
     String locationId, {
     Color labelColor = Colors.black87,
   }) {
-    Sprite.load(file).then((sprite) {
-      for (final b in buildings) {
-        if (b.location.id == locationId) {
-          b.setSprite(sprite, labelColor: labelColor);
-        }
-      }
-    }).catchError((_) {});
+    Sprite.load(file)
+        .then((sprite) {
+          for (final b in buildings) {
+            if (b.location.id == locationId) {
+              b.setSprite(sprite, labelColor: labelColor);
+            }
+          }
+        })
+        .catchError((_) {});
   }
 
   /// Loads tree.png in the background and hands it to every tree prop.
   /// Gameplay / collision never waits for the decode; trees render the
   /// procedural canopy until the art arrives.
   void _loadTreeSprite() {
-    Sprite.load('tree.png').then((sprite) {
-      for (final prop in streetProps) {
-        if (prop.decoration.kind == 'tree') prop.setTreeSprite(sprite);
-      }
-    }).catchError((_) {});
+    Sprite.load('tree.png')
+        .then((sprite) {
+          for (final prop in streetProps) {
+            if (prop.decoration.kind == 'tree') prop.setTreeSprite(sprite);
+          }
+        })
+        .catchError((_) {});
   }
 
   /// Loads atm.png in the background for the standalone cash machine.
   void _loadAtmSprite(AtmProp atm) {
     Sprite.load('atm.png').then(atm.setBoothSprite).catchError((_) {});
+  }
+
+  /// Loads the street-prop sprites in the background. Props render their
+  /// procedural fallback until the art arrives.
+  void _loadStreetSprites() {
+    const files = {
+      'bench': 'street_bench.png',
+      'lamp': 'street_lamp.png',
+      'hydrant': 'street_hydrant.png',
+    };
+    files.forEach((kind, file) {
+      Sprite.load(file)
+          .then((sprite) {
+            for (final prop in streetProps) {
+              if (prop.decoration.kind == kind) prop.setStreetSprite(sprite);
+            }
+          })
+          .catchError((_) {});
+    });
+    Sprite.load('street_bench_north.png')
+        .then((sprite) {
+          for (final prop in streetProps) {
+            if (prop.decoration.kind == 'bench') {
+              prop.setNorthBenchSprite(sprite);
+            }
+          }
+        })
+        .catchError((_) {});
   }
 
   /// A handful of townspeople wandering the sidewalks on their own routes.
@@ -242,11 +273,14 @@ class TownWorld extends LifeWorld implements TrafficHost {
     _separateTraffic();
 
     final bands = _walkBands;
+    // Townspeople obey the same solids as the player: scenery, buildings,
+    // cars and bicycles. Includes traffic once it has spawned.
+    final walkerSolids = _playerSolids.isEmpty ? _solids : _playerSolids;
     for (final walker in pedestrians) {
       final blocked = resolveFeetCollision(
         position: walker.position,
         previous: walker.previousPosition,
-        solids: _solids,
+        solids: walkerSolids,
         body: const FeetBody(halfWidth: 15, halfHeight: 15),
       );
       // Blocked or arrived: pick a new route instead of grinding against a
@@ -343,8 +377,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
       // sidewalk walkers (44px+ from center) flowing while anything
       // actually on the asphalt yields.
       if ((p.y - self.position.y).abs() > 30) return;
-      final d =
-          (p.x - self.position.x) * self.dir - self.halfLen;
+      final d = (p.x - self.position.x) * self.dir - self.halfLen;
       if (d > -6 && d < 300 && (best == null || d < best!)) best = d;
     }
 
@@ -364,21 +397,26 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final top in kHighwayTops) {
       for (final dir in const [1, -1]) {
         // Front of the lane first: largest x eastbound, smallest west.
-        final lane = [
-          for (final v in vehicles)
-            if (v.highwayTop == top && v.dir == dir) v,
-        ]..sort((a, b) => dir > 0
-            ? b.position.x.compareTo(a.position.x)
-            : a.position.x.compareTo(b.position.x));
+        final lane =
+            [
+              for (final v in vehicles)
+                if (v.highwayTop == top && v.dir == dir) v,
+            ]..sort(
+              (a, b) => dir > 0
+                  ? b.position.x.compareTo(a.position.x)
+                  : a.position.x.compareTo(b.position.x),
+            );
         for (var i = 1; i < lane.length; i++) {
           final front = lane[i - 1];
           final rear = lane[i];
-          final gap = (front.position.x - rear.position.x) * dir -
+          final gap =
+              (front.position.x - rear.position.x) * dir -
               front.halfLen -
               rear.halfLen;
           if (gap < minGap) {
             rear.position.x =
-                front.position.x - dir * (front.halfLen + rear.halfLen + minGap);
+                front.position.x -
+                dir * (front.halfLen + rear.halfLen + minGap);
             if (rear.speed > front.speed) rear.speed = front.speed;
           }
         }
@@ -418,7 +456,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
         // Deterministic slots spread down the lane: nobody spawns
         // piled up or overlapping, whatever the seed.
         for (var k = 0; k < 2; k++) {
-          final x = kWorldWidth * (0.18 + 0.42 * k) +
+          final x =
+              kWorldWidth * (0.18 + 0.42 * k) +
               (random.nextDouble() - 0.5) * 240;
           vehicles.add(
             VehicleComponent(
@@ -432,8 +471,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
                 laneCenterY(top, dir),
               ),
               cruiseSpeed: 170 + random.nextDouble() * 50,
-              color: carColors[(j * 2 + (dir > 0 ? k : k + 1)) %
-                  carColors.length],
+              color:
+                  carColors[(j * 2 + (dir > 0 ? k : k + 1)) % carColors.length],
             ),
           );
         }
@@ -446,8 +485,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
               junction: j,
               dir: dir,
               spawn: Vector2(
-                (kWorldWidth * 0.82 + (random.nextDouble() - 0.5) * 200)
-                    .clamp(120.0, kWorldWidth - 120),
+                (kWorldWidth * 0.82 + (random.nextDouble() - 0.5) * 200).clamp(
+                  120.0,
+                  kWorldWidth - 120,
+                ),
                 laneCenterY(top, dir) + (dir > 0 ? 22 : -22),
               ),
               cruiseSpeed: 90 + random.nextDouble() * 30,
@@ -550,14 +591,26 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return vehicles.any((v) => v.toRect().overlaps(area));
   }
 
-  /// Distance from a vertical vehicle's front bumper to the player when
-  /// they are standing in its lane ahead (null when clear).
+  /// Distance from a vertical vehicle's front bumper to the player or a
+  /// pedestrian standing in its lane ahead (null when clear).
   double? _playerAheadOfCross(CrossStreetVehicle self) {
+    double? best;
+    void consider(Vector2 p) {
+      if ((p.x - self.position.x).abs() > 30) return;
+      final distance = (p.y - self.position.y) * self.dir - self.halfLen;
+      if (distance > -6 &&
+          distance < 300 &&
+          (best == null || distance < best!)) {
+        best = distance;
+      }
+    }
+
     final p = playerPosition;
-    if (p == null) return null;
-    if ((p.x - self.position.x).abs() > 30) return null;
-    final distance = (p.y - self.position.y) * self.dir - self.halfLen;
-    return distance > -6 && distance < 300 ? distance : null;
+    if (p != null) consider(p);
+    for (final w in pedestrians) {
+      consider(w.position);
+    }
+    return best;
   }
 }
 
@@ -591,9 +644,7 @@ class TownBackdrop extends PositionComponent {
         x: r.nextDouble() * kWorldWidth,
         y: r.nextDouble() * kWorldHeight,
         radius: 140 + r.nextDouble() * 320,
-        color: r.nextBool()
-            ? const Color(0xFF5E7F43)
-            : const Color(0xFF8FAE6B),
+        color: r.nextBool() ? const Color(0xFF5E7F43) : const Color(0xFF8FAE6B),
         opacity: 0.06 + r.nextDouble() * 0.07,
       );
     });
@@ -632,16 +683,25 @@ class TownBackdrop extends PositionComponent {
           ui.TileMode.repeated,
           ui.TileMode.repeated,
           Float64List.fromList(const [
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, 0, 0, 1,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
           ]),
         );
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.x, size.y),
-        shaderPaint,
-      );
+      canvas.drawRect(Rect.fromLTWH(0, 0, size.x, size.y), shaderPaint);
       // Large soft patches kill the visible tiling grid.
       for (final p in _patches) {
         canvas.drawCircle(
@@ -687,7 +747,12 @@ class TownBackdrop extends PositionComponent {
       final doorX = lot.x + lot.w / 2;
       final rect = lot.doorOnTop
           ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
-          : Rect.fromLTWH(doorX - width / 2, lot.y + lot.h - 6, width, reach + 6);
+          : Rect.fromLTWH(
+              doorX - width / 2,
+              lot.y + lot.h - 6,
+              width,
+              reach + 6,
+            );
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, const Radius.circular(8)),
         fill,
@@ -761,7 +826,9 @@ class TownBackdrop extends PositionComponent {
     // highway.
     for (final left in kVerticalStreetLefts) {
       for (var y = 40.0; y < kWorldHeight - dashLength; y += dashLength + gap) {
-        if (kHighwayTops.any((t) => y > t - 40 && y < t + kHighwayHeight + 40)) {
+        if (kHighwayTops.any(
+          (t) => y > t - 40 && y < t + kHighwayHeight + 40,
+        )) {
           continue;
         }
         canvas.drawRRect(
@@ -847,8 +914,62 @@ class StreetProp extends PositionComponent
   /// Falls back to the procedural canopy until it arrives.
   Sprite? _treeSprite;
 
+  /// Custom bench / lamp / hydrant art, assigned in the background.
+  Sprite? _benchSprite;
+
+  /// Bench seen from behind, for benches south of the highway that face
+  /// north toward the road above them.
+  Sprite? _benchNorthSprite;
+  Sprite? _lampSprite;
+  Sprite? _hydrantSprite;
+
   void setTreeSprite(Sprite sprite) {
     _treeSprite = sprite;
+  }
+
+  void setStreetSprite(Sprite sprite) {
+    switch (decoration.kind) {
+      case 'bench':
+        _benchSprite = sprite;
+        break;
+      case 'lamp':
+        _lampSprite = sprite;
+        break;
+      case 'hydrant':
+        _hydrantSprite = sprite;
+        break;
+    }
+  }
+
+  void setNorthBenchSprite(Sprite sprite) {
+    _benchNorthSprite = sprite;
+  }
+
+  /// True when the bench sits south of the highway it serves, so its seat
+  /// faces north toward the road. North-side benches face south instead.
+  bool get _facesNorth {
+    var best = double.infinity;
+    var north = false;
+    for (final top in kHighwayTops) {
+      final center = top + kHighwayHeight / 2;
+      final d = (center - decoration.y).abs();
+      if (d < best) {
+        best = d;
+        north = center < decoration.y;
+      }
+    }
+    return north;
+  }
+
+  /// Draws a prop sprite bottom-centre anchored at the ground contact point.
+  void _drawBottomSprite(Canvas canvas, Sprite sprite, double drawW) {
+    final src = sprite.srcSize;
+    final drawH = drawW * src.y / src.x;
+    sprite.render(
+      canvas,
+      position: Vector2((size.x - drawW) / 2, size.y - drawH),
+      size: Vector2(drawW, drawH),
+    );
   }
 
   StreetProp({required this.decoration})
@@ -918,6 +1039,13 @@ class StreetProp extends PositionComponent
         );
         break;
       case 'bench':
+        final benchSprite = _facesNorth
+            ? (_benchNorthSprite ?? _benchSprite)
+            : _benchSprite;
+        if (benchSprite != null) {
+          _drawBottomSprite(canvas, benchSprite, s * 1.12);
+          break;
+        }
         final wood = Paint()..color = const Color(0xFF8C6239);
         final metal = Paint()..color = const Color(0xFF5A5A5A);
         canvas.drawRect(
@@ -939,6 +1067,11 @@ class StreetProp extends PositionComponent
         );
         break;
       case 'lamp':
+        final lampSprite = _lampSprite;
+        if (lampSprite != null) {
+          _drawBottomSprite(canvas, lampSprite, s * 0.30);
+          break;
+        }
         canvas.drawRect(
           Rect.fromLTWH(size.x / 2 - 3, -size.y * 4, 6, size.y * 5),
           Paint()..color = const Color(0xFF4A4A4A),
@@ -950,6 +1083,11 @@ class StreetProp extends PositionComponent
         );
         break;
       case 'hydrant':
+        final hydrantSprite = _hydrantSprite;
+        if (hydrantSprite != null) {
+          _drawBottomSprite(canvas, hydrantSprite, s * 0.75);
+          break;
+        }
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(size.x * 0.2, 0, size.x * 0.6, size.y),
@@ -990,10 +1128,7 @@ class StreetProp extends PositionComponent
   RelaxSpot get relaxSpot => RelaxSpot.bench;
 
   @override
-  Vector2 get interactPosition => Vector2(
-    decoration.x,
-    decoration.y,
-  );
+  Vector2 get interactPosition => Vector2(decoration.x, decoration.y);
 
   /// Body contact: the bench's footprint plus a small margin (the player's
   /// feet box is stopped just outside the solid by collision, so the margin
@@ -1016,8 +1151,7 @@ class StreetProp extends PositionComponent
 /// it so it reads upright from the top-down camera.
 class AtmProp extends PositionComponent implements Interactable {
   /// Ground contact point (centre of the base).
-  AtmProp({required Vector2 at})
-    : super(priority: 40, anchor: Anchor.topLeft) {
+  AtmProp({required Vector2 at}) : super(priority: 40, anchor: Anchor.topLeft) {
     size = Vector2(56, 48);
     position = Vector2(at.x - size.x / 2, at.y - size.y / 2);
   }
@@ -1127,7 +1261,8 @@ class AtmProp extends PositionComponent implements Interactable {
   }
 }
 
-class BuildingBlock extends RectangleComponent implements Interactable {  final LocationModel location;
+class BuildingBlock extends RectangleComponent implements Interactable {
+  final LocationModel location;
   @override
   final String interactId;
   @override

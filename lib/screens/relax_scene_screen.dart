@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../game/player/stick_figure.dart';
 import '../game/state/game_state.dart';
 import '../game/world/interactable.dart' show RelaxSpot;
 import '../models/player_model.dart';
@@ -283,11 +284,7 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
                       end: Alignment.bottomRight,
                     ),
                   ),
-                  child: Icon(
-                    style.icon,
-                    color: style.iconTint,
-                    size: 21,
-                  ),
+                  child: Icon(style.icon, color: style.iconTint, size: 21),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -306,10 +303,7 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
                       const SizedBox(height: 1),
                       Text(
                         style.tagline,
-                        style: TextStyle(
-                          color: style.subtitle,
-                          fontSize: 11,
-                        ),
+                        style: TextStyle(color: style.subtitle, fontSize: 11),
                       ),
                     ],
                   ),
@@ -457,9 +451,7 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
               child: FilledButton.icon(
                 onPressed: _standUp,
                 icon: const Icon(Icons.directions_walk, size: 19),
-                label: Text(
-                  _celebrating ? 'Stand up' : style.leaveLabel,
-                ),
+                label: Text(_celebrating ? 'Stand up' : style.leaveLabel),
                 style: FilledButton.styleFrom(
                   backgroundColor: _celebrating
                       ? const Color(0xFFFFD27A)
@@ -1699,13 +1691,7 @@ class _CozyRoomPainter extends CustomPainter {
   }
 
   void _paintFigure(Canvas canvas) {
-    final bob = (breath - 0.5) * 4;
-    const skin = Color(0xFFF2C9A4);
-    const ink = Color(0xFF3A2C26);
-    const shirt = Color(0xFFE06666);
-    const jeans = Color(0xFF27344D);
-
-    // A warm halo behind the player so they read against the blue sofa.
+    // Warm halo so the chibi character reads against the blue sofa.
     canvas.drawCircle(
       const Offset(396, 392),
       120,
@@ -1721,208 +1707,27 @@ class _CozyRoomPainter extends CustomPainter {
             ),
     );
 
-    // Legs hang over the sofa's front. Drawn without the breathing bob so
-    // the feet stay planted.
-    final legPaint = Paint()
-      ..color = jeans
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 15
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    for (final spec in const [
-      [374.0, 452.0, 350.0, 502.0, 366.0, 558.0],
-      [418.0, 452.0, 442.0, 502.0, 426.0, 558.0],
-    ]) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(spec[0], spec[1])
-          ..lineTo(spec[2], spec[3])
-          ..lineTo(spec[4], spec[5]),
-        legPaint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(spec[4] + (spec[4] < 396 ? -8 : 8), spec[5] + 4),
-            width: 34,
-            height: 15,
-          ),
-          const Radius.circular(7),
-        ),
-        Paint()..color = const Color(0xFF241A16),
-      );
-    }
-
+    // The same chibi character as the town player, seated on the sofa.
+    const figureW = 150.0;
+    const figureH = 242.0;
     canvas.save();
-    canvas.translate(0, bob);
-
-    // Torso.
-    final torso = Path()
-      ..moveTo(365, 384)
-      ..quadraticBezierTo(396, 366, 427, 384)
-      ..lineTo(435, 450)
-      ..quadraticBezierTo(396, 462, 357, 450)
-      ..close();
-    canvas.drawPath(torso, Paint()..color = shirt);
-    canvas.drawPath(
-      torso,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4,
+    canvas.translate(396 - figureW / 2, 566 - figureH);
+    drawStickFigure(
+      canvas,
+      width: figureW,
+      height: figureH,
+      phase: 0,
+      stride: 0,
+      facing: 1,
+      idle: breath * math.pi * 2,
+      shirt: const Color(0xFFE06666),
+      shorts: const Color(0xFF27344D),
+      jacket: kPlayerJacketColor,
+      hoodie: const Color(0xFFF4EFE6),
+      variant: 0,
+      sitting: true,
+      shadow: false,
     );
-
-    // Collar.
-    canvas.drawArc(
-      Rect.fromCenter(center: const Offset(396, 381), width: 30, height: 18),
-      0.15,
-      math.pi - 0.3,
-      false,
-      Paint()
-        ..color = const Color(0xFFB84C4C)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // Arms resting on the lap, with a mug in the right hand.
-    final arm = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(369, 394)
-        ..lineTo(348, 430)
-        ..lineTo(360, 464),
-      arm,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(423, 394)
-        ..lineTo(444, 432)
-        ..lineTo(433, 450),
-      arm,
-    );
-    for (final hand in const [Offset(360, 465), Offset(433, 451)]) {
-      canvas.drawCircle(hand, 6.5, Paint()..color = skin);
-    }
-
-    // Mug resting in the right hand.
-    final mug = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: const Offset(426, 438), width: 26, height: 26),
-      const Radius.circular(6),
-    );
-    canvas.drawRRect(mug, Paint()..color = const Color(0xFFF0DCB8));
-    canvas.drawRRect(
-      mug,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(441, 438), radius: 7),
-      -1.4,
-      2.8,
-      false,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.4,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(426, 427), width: 20, height: 6),
-      Paint()..color = const Color(0xFF6B3A2A),
-    );
-    final steamSway = math.sin(breath * math.pi * 2) * 2.5;
-    final steam = Paint()
-      ..color = const Color(0x55FFE3C2)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(422, 419)
-        ..quadraticBezierTo(418 + steamSway, 409, 424, 399),
-      steam,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(432, 417)
-        ..quadraticBezierTo(436 - steamSway, 407, 430, 397),
-      steam,
-    );
-
-    // Head.
-    const head = Offset(396, 346);
-    canvas.drawCircle(head, 25, Paint()..color = skin);
-    canvas.drawCircle(
-      head,
-      25,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.5,
-    );
-    // Hair.
-    canvas.drawArc(
-      Rect.fromCircle(center: head, radius: 25),
-      math.pi * 1.05,
-      math.pi * 0.9,
-      false,
-      Paint()
-        ..color = const Color(0xFF4A3B32)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 12
-        ..strokeCap = StrokeCap.round,
-    );
-    // Closed, happy eyes.
-    final eye = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(387, 348), radius: 4.5),
-      0.15,
-      math.pi - 0.3,
-      false,
-      eye,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(405, 348), radius: 4.5),
-      0.15,
-      math.pi - 0.3,
-      false,
-      eye,
-    );
-    // Smile.
-    canvas.drawArc(
-      Rect.fromCircle(center: const Offset(396, 354), radius: 8),
-      0.25,
-      math.pi - 0.5,
-      false,
-      Paint()
-        ..color = const Color(0xFF8C4A4A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
-    // Blush.
-    canvas.drawCircle(
-      const Offset(378, 357),
-      5,
-      Paint()..color = const Color(0x66E88A8A),
-    );
-    canvas.drawCircle(
-      const Offset(414, 357),
-      5,
-      Paint()..color = const Color(0x66E88A8A),
-    );
-
     canvas.restore();
   }
 
