@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui' show Rect;
 
 import '../../models/location_dialogue.dart';
@@ -22,9 +23,8 @@ bool overlapsHighway(double top, double bottom) =>
 
 /// True when [y] sits on highway asphalt itself (not sidewalks/grass).
 /// Lamps use this: sidewalk edge is fine, middle of the road is not.
-bool isOnAsphalt(double y) => kHighwayTops.any(
-  (t) => y >= t && y <= t + kHighwayHeight,
-);
+bool isOnAsphalt(double y) =>
+    kHighwayTops.any((t) => y >= t && y <= t + kHighwayHeight);
 
 /// True when the point is on any road asphalt: horizontal highways or
 /// either vertical street. This is what must stay clear so props never
@@ -57,10 +57,8 @@ const double kVerticalSidewalkWidth = 30;
 const List<double> kVerticalStreetLefts = [kWestStreetLeft, kCrossStreetLeft];
 
 /// True when [x] sits on one of the north-south streets' asphalt.
-bool isOnVerticalStreet(double x, {double margin = 0}) =>
-    kVerticalStreetLefts.any(
-      (l) => x >= l - margin && x <= l + kCrossStreetWidth + margin,
-    );
+bool isOnVerticalStreet(double x, {double margin = 0}) => kVerticalStreetLefts
+    .any((l) => x >= l - margin && x <= l + kCrossStreetWidth + margin);
 
 // --- Traffic lanes ----------------------------------------------------------
 
@@ -394,15 +392,16 @@ List<TownDecoration> buildTownDecorations() {
       }
       if (clearOfDoors(x)) {
         out.add(TownDecoration('tree', x, top - kSidewalkHeight - 12, 132));
-        out.add(TownDecoration('tree', x + 150, bottom + kSidewalkHeight + 12, 132));
+        out.add(
+          TownDecoration('tree', x + 150, bottom + kSidewalkHeight + 12, 132),
+        );
       }
     }
 
     // Benches and lamps along the sidewalks, clear of the doorways so no
     // entrance is blocked.
     for (var x = 420.0; x < kWorldWidth - 220; x += 420) {
-      if (!isOnVerticalStreet(x, margin: 180) &&
-          clearOfDoors(x, margin: 130)) {
+      if (!isOnVerticalStreet(x, margin: 180) && clearOfDoors(x, margin: 130)) {
         out.add(TownDecoration('bench', x, top - kSidewalkHeight + 24, 84));
       }
       if (!isOnVerticalStreet(x + 210, margin: 180) &&
@@ -443,8 +442,7 @@ List<TownDecoration> buildTownDecorations() {
         if (!decorationOnRoad(bushY) && !isOnAnyAsphalt(x, bushY)) {
           out.add(TownDecoration('bush', x, bushY, 96));
         }
-        if (!decorationOnRoad(flowerY) &&
-            !isOnAnyAsphalt(flowerX, flowerY)) {
+        if (!decorationOnRoad(flowerY) && !isOnAnyAsphalt(flowerX, flowerY)) {
           out.add(TownDecoration('flowers', flowerX, flowerY, 70));
         }
       }
@@ -452,6 +450,26 @@ List<TownDecoration> buildTownDecorations() {
   }
   out.add(const TownDecoration('hydrant', 920, 1216, 44));
   out.add(const TownDecoration('hydrant', 3300, 1564, 44));
+
+  // A few trash bins along the sidewalks. Deterministic so every run matches,
+  // sparse so they stay eye-catching rather than crowded. Each one is a
+  // working bin the player can use to throw garbage away.
+  final binRnd = Random(97);
+  var placedBins = 0;
+  for (var attempt = 0; attempt < 90 && placedBins < 7; attempt++) {
+    final top = kHighwayTops[binRnd.nextInt(kHighwayTops.length)];
+    final north = binRnd.nextBool();
+    final x = 220 + binRnd.nextDouble() * (kWorldWidth - 440);
+    final y = north ? top - kSidewalkHeight + 26 : top + kHighwayHeight + 28;
+    if (isOnVerticalStreet(x, margin: 170)) continue;
+    if (!clearOfDoors(x, margin: 160)) continue;
+    final tooClose = out.any(
+      (d) => d.solid && (d.x - x).abs() < 125 && (d.y - y).abs() < 110,
+    );
+    if (tooClose) continue;
+    out.add(TownDecoration('trashbin', x, y, 64));
+    placedBins++;
+  }
 
   return out;
 }

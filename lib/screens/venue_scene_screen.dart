@@ -38,9 +38,21 @@ class VenueSceneResult {
 /// [applyVenueAction] so a tap costs real money, energy and time. The control
 /// panel sits on the right in landscape and along the bottom in portrait.
 class VenueSceneScreen extends ConsumerStatefulWidget {
-  const VenueSceneScreen({super.key, required this.venue});
+  const VenueSceneScreen({
+    super.key,
+    required this.venue,
+    this.showFullMenu = true,
+    this.leaveLabel = 'Leave',
+  });
 
   final Venue venue;
+
+  /// Main-counter scenes offer the building's classic activity list. Prop
+  /// feature scenes skip it and just return to the room.
+  final bool showFullMenu;
+
+  /// Label on the close/leave button.
+  final String leaveLabel;
 
   @override
   ConsumerState<VenueSceneScreen> createState() => _VenueSceneScreenState();
@@ -96,10 +108,7 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
     });
   }
 
-  void _pop({
-    bool openMenu = false,
-    bool leaveBuilding = false,
-  }) {
+  void _pop({bool openMenu = false, bool leaveBuilding = false}) {
     HapticFeedback.selectionClick();
     Navigator.of(context).pop(
       VenueSceneResult(
@@ -121,7 +130,9 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 700;
-            return wide ? _wide(state, constraints) : _compact(state, constraints);
+            return wide
+                ? _wide(state, constraints)
+                : _compact(state, constraints);
           },
         ),
       ),
@@ -135,10 +146,7 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
         _art(),
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: _badge(state),
-          ),
+          child: Align(alignment: Alignment.topLeft, child: _badge(state)),
         ),
         Padding(
           padding: const EdgeInsets.all(16),
@@ -174,10 +182,7 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
             ],
           ),
         ),
-        Expanded(
-          flex: 6,
-          child: _panel(state, wide: false),
-        ),
+        Expanded(flex: 6, child: _panel(state, wide: false)),
       ],
     );
   }
@@ -225,7 +230,11 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
                 end: Alignment.bottomRight,
               ),
             ),
-            child: Icon(venue.icon, size: compact ? 15 : 17, color: venue.accentInk),
+            child: Icon(
+              venue.icon,
+              size: compact ? 15 : 17,
+              color: venue.accentInk,
+            ),
           ),
           const SizedBox(width: 8),
           Flexible(
@@ -361,35 +370,42 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
               const SizedBox(height: 5),
               Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pop(openMenu: true),
-                      icon: const Icon(Icons.list_alt_rounded, size: 17),
-                      label: const Text(
-                        'Full menu',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                  if (widget.showFullMenu) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _pop(openMenu: true),
+                        icon: const Icon(Icons.list_alt_rounded, size: 17),
+                        label: const Text(
+                          'Full menu',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: venue.ink,
-                        side: BorderSide(color: Colors.white.withAlpha(50)),
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: venue.ink,
+                          side: BorderSide(color: Colors.white.withAlpha(50)),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () => _pop(leaveBuilding: true),
-                      icon: const Icon(Icons.logout_rounded, size: 17),
-                      label: const Text(
-                        'Leave',
-                        style: TextStyle(
+                      icon: Icon(
+                        widget.showFullMenu
+                            ? Icons.logout_rounded
+                            : Icons.arrow_back_rounded,
+                        size: 17,
+                      ),
+                      label: Text(
+                        widget.leaveLabel,
+                        style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -409,7 +425,10 @@ class _VenueSceneScreenState extends ConsumerState<VenueSceneScreen>
               const SizedBox(height: 8),
               Text(
                 'Every action spends time — the town clock keeps moving.',
-                style: TextStyle(color: venue.muted.withAlpha(190), fontSize: 9.5),
+                style: TextStyle(
+                  color: venue.muted.withAlpha(190),
+                  fontSize: 9.5,
+                ),
               ),
             ],
           ),

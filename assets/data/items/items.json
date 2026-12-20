@@ -16,6 +16,10 @@
     {"id": "meal_dinner", "name": "Sunset Noodle Pot", "description": "A cozy noodle dinner. Eat it at the dining table.", "category": "meal", "price": 0, "effects": {"energy": 30, "happiness": 2}},
     {"id": "notebook", "name": "Notebook", "description": "Useful for school.", "category": "school", "price": 60, "effects": {"education": 2}},
     {"id": "medicine", "name": "Medicine", "description": "Restores health.", "category": "misc", "price": 120, "effects": {"health": 20}},
-    {"id": "wallet_maria", "name": "Maria's Wallet", "description": "Quest item. Return it to Maria.", "category": "quest", "price": 0, "stackable": false}
+    {"id": "wallet_maria", "name": "Maria's Wallet", "description": "Quest item. Return it to Maria.", "category": "quest", "price": 0, "stackable": false},
+    {"id": "trash_wrapper", "name": "Snack Wrapper", "description": "A crumpled wrapper picked up from the street. Throw it in a trash bin.", "category": "trash", "price": 0, "effects": {}},
+    {"id": "trash_paper", "name": "Crumpled Paper", "description": "A balled-up sheet from the pavement. Throw it in a trash bin.", "category": "trash", "price": 0, "effects": {}},
+    {"id": "trash_bottle", "name": "Plastic Bottle", "description": "An empty bottle. Recyclable at any town trash bin.", "category": "trash", "price": 2, "effects": {}},
+    {"id": "trash_can", "name": "Soda Can", "description": "An empty can. Recyclable at any town trash bin.", "category": "trash", "price": 3, "effects": {}}
   ]
 }

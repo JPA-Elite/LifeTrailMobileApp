@@ -19,6 +19,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
   late final List<BuildingBlock> buildings;
   late final List<StreetProp> streetProps;
+  late final List<TrashBinProp> trashBins;
   final List<Pedestrian> pedestrians = [];
   final List<PositionComponent> _solids = [];
 
@@ -52,12 +53,18 @@ class TownWorld extends LifeWorld implements TrafficHost {
           ),
         )
         .toList();
-    streetProps = buildTownDecorations()
+    final solidDecorations = buildTownDecorations()
         .where((d) => d.solid)
         // Safety: lamps never spawn centered on asphalt or junctions —
         // grass/sidewalk edge only, so they never block the way.
-        .where((d) => (d.kind != 'lamp') || !isOnAnyAsphalt(d.x, d.y))
+        .where((d) => (d.kind != 'lamp') || !isOnAnyAsphalt(d.x, d.y));
+    streetProps = solidDecorations
+        .where((d) => d.kind != 'trashbin')
         .map((d) => StreetProp(decoration: d))
+        .toList();
+    trashBins = solidDecorations
+        .where((d) => d.kind == 'trashbin')
+        .map((d) => TrashBinProp(decoration: d))
         .toList();
   }
 
@@ -93,6 +100,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final prop in streetProps) {
       _solids.add(prop);
       add(prop);
+    }
+    for (final bin in trashBins) {
+      _solids.add(bin);
+      add(bin);
     }
     for (final b in buildings) {
       _solids.add(b);
@@ -273,15 +284,17 @@ class TownWorld extends LifeWorld implements TrafficHost {
     _separateTraffic();
 
     final bands = _walkBands;
-    // Townspeople obey the same solids as the player: scenery, buildings,
-    // cars and bicycles. Includes traffic once it has spawned.
-    final walkerSolids = _playerSolids.isEmpty ? _solids : _playerSolids;
+    // Townspeople collide with scenery and buildings only. Traffic is not a
+    // wall for them: cars never stop for walkers, and a moving vehicle that
+    // reaches one knocks them down just like the player.
+    const walkerBody = FeetBody(halfWidth: 15, halfHeight: 15);
     for (final walker in pedestrians) {
+      if (walker.isHit) continue;
       final blocked = resolveFeetCollision(
         position: walker.position,
         previous: walker.previousPosition,
-        solids: walkerSolids,
-        body: const FeetBody(halfWidth: 15, halfHeight: 15),
+        solids: _solids,
+        body: walkerBody,
       );
       // Blocked or arrived: pick a new route instead of grinding against a
       // wall.
@@ -292,6 +305,50 @@ class TownWorld extends LifeWorld implements TrafficHost {
         walker.previousPosition.setFrom(walker.position);
       }
     }
+    // Vehicle impacts on townspeople. A knocked-down walker gets back up on
+    // the nearest sidewalk once the tumble finishes.
+    for (final walker in pedestrians) {
+      if (walker.isHit) {
+        if (walker.consumeRecovered()) {
+          final safe = _safeWalkPoint(walker.position);
+          walker.position.setFrom(safe);
+          walker.previousPosition.setFrom(safe);
+          walker.pickTarget(bands, allowCross: false);
+        }
+        continue;
+      }
+      final hit = movingVehicleOverlapping(walkerBody.rectAt(walker.position));
+      if (hit != null) walker.takeHit(hit.dir.toDouble());
+    }
+  }
+
+  /// Nearest pavement point to [near] that is not inside a static solid.
+  Vector2 _safeWalkPoint(Vector2 near) {
+    Rect? bestBand;
+    var best = double.infinity;
+    for (final band in _walkBands) {
+      final nx = near.x.clamp(band.left, band.right).toDouble();
+      final ny = near.y.clamp(band.top, band.bottom).toDouble();
+      final d = (nx - near.x).abs() + (ny - near.y).abs();
+      if (d < best) {
+        best = d;
+        bestBand = band;
+      }
+    }
+    if (bestBand == null) {
+      return Vector2(
+        near.x.clamp(60.0, kWorldWidth - 60),
+        near.y.clamp(100.0, kWorldHeight - 40),
+      );
+    }
+    for (var i = 0; i < 24; i++) {
+      final p = Vector2(
+        bestBand.left + random.nextDouble() * bestBand.width,
+        bestBand.top + random.nextDouble() * bestBand.height,
+      );
+      if (!_overlapsSolid(p)) return p;
+    }
+    return Vector2(bestBand.center.dx, bestBand.center.dy);
   }
 
   /// Where the player should stand after leaving [locationId], just in front
@@ -365,17 +422,15 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return best;
   }
 
-  /// Distance from [self]'s front bumper to the nearest player or
-  /// pedestrian ahead in its lane (null when clear). Wanderers stick to
-  /// sidewalks, so this only fires for genuine crossings/jaywalking —
-  /// one lane yields, the rest of the town keeps rolling.
+  /// Distance from [self]'s front bumper to the player ahead in its lane
+  /// (null when clear). Only the player makes traffic yield: townspeople
+  /// share the road's risk, so drivers never stop for them.
   @override
   double? pedestrianAhead(VehicleComponent self) {
     double? best;
     void consider(Vector2 p) {
       // Lane bodies are 80px tall with 52px cars inside: 30px keeps
-      // sidewalk walkers (44px+ from center) flowing while anything
-      // actually on the asphalt yields.
+      // sidewalk walkers (44px+ from center) out of the yield check.
       if ((p.y - self.position.y).abs() > 30) return;
       final d = (p.x - self.position.x) * self.dir - self.halfLen;
       if (d > -6 && d < 300 && (best == null || d < best!)) best = d;
@@ -383,9 +438,6 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     final pp = playerPosition;
     if (pp != null) consider(pp);
-    for (final w in pedestrians) {
-      consider(w.position);
-    }
     return best;
   }
 
@@ -591,8 +643,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return vehicles.any((v) => v.toRect().overlaps(area));
   }
 
-  /// Distance from a vertical vehicle's front bumper to the player or a
-  /// pedestrian standing in its lane ahead (null when clear).
+  /// Distance from a vertical vehicle's front bumper to the player standing
+  /// in its lane ahead (null when clear). Townspeople never make it yield.
   double? _playerAheadOfCross(CrossStreetVehicle self) {
     double? best;
     void consider(Vector2 p) {
@@ -607,9 +659,6 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     final p = playerPosition;
     if (p != null) consider(p);
-    for (final w in pedestrians) {
-      consider(w.position);
-    }
     return best;
   }
 }
@@ -731,7 +780,153 @@ class TownBackdrop extends PositionComponent {
     }
 
     _paintLaneMarkings(canvas);
+    _paintGroundDetails(canvas);
     _paintSoftPlanting(canvas);
+  }
+
+  /// Dirt and gravel details beside a few building walls plus a light
+  /// scatter on the open grass. Deterministic and sparse so the town feels
+  /// lived-in without turning into clutter.
+  static final List<_GroundDetail> _groundDetails = _buildGroundDetails();
+
+  static List<_GroundDetail> _buildGroundDetails() {
+    final out = <_GroundDetail>[];
+    final rnd = Random(2026);
+    final lots = buildTownLocations();
+    // Only some buildings get worn ground beside a wall: never all of them.
+    for (var i = 0; i < lots.length; i++) {
+      if ((i * 3 + 1) % 5 >= 2) continue;
+      final lot = lots[i];
+      final tryLeft = rnd.nextBool();
+      for (final leftSide in [tryLeft, !tryLeft]) {
+        final x = leftSide ? lot.x - 20 : lot.x + lot.w + 20;
+        final y = lot.y + lot.h * (0.32 + rnd.nextDouble() * 0.45);
+        if (_groundSpotOk(x, y, lots)) {
+          out.add(
+            _GroundDetail(
+              kind: rnd.nextBool() ? 'dirt' : 'gravel',
+              x: x,
+              y: y,
+              scale: 0.85 + rnd.nextDouble() * 0.35,
+              seed: rnd.nextInt(1 << 30),
+            ),
+          );
+          break;
+        }
+      }
+    }
+    // Light scatter of gravel and dirt on open grass.
+    var scattered = 0;
+    for (var attempt = 0; attempt < 120 && scattered < 12; attempt++) {
+      final x = 120 + rnd.nextDouble() * (kWorldWidth - 240);
+      final y = 120 + rnd.nextDouble() * (kWorldHeight - 240);
+      if (!_groundSpotOk(x, y, lots)) continue;
+      if (out.any((d) => (d.x - x).abs() < 220 && (d.y - y).abs() < 220)) {
+        continue;
+      }
+      out.add(
+        _GroundDetail(
+          kind: rnd.nextDouble() < 0.6 ? 'gravel' : 'dirt',
+          x: x,
+          y: y,
+          scale: 0.7 + rnd.nextDouble() * 0.5,
+          seed: rnd.nextInt(1 << 30),
+        ),
+      );
+      scattered++;
+    }
+    return out;
+  }
+
+  static bool _groundSpotOk(double x, double y, List<LocationModel> lots) {
+    const margin = 44.0;
+    if (x < margin ||
+        x > kWorldWidth - margin ||
+        y < margin ||
+        y > kWorldHeight - margin) {
+      return false;
+    }
+    if (isOnAnyAsphalt(x, y)) return false;
+    if (decorationOnRoad(y, margin: 18)) return false;
+    for (final lot in lots) {
+      final rect = Rect.fromLTWH(lot.x, lot.y, lot.w, lot.h).inflate(6);
+      if (rect.contains(Offset(x, y))) return false;
+    }
+    return true;
+  }
+
+  void _paintGroundDetails(Canvas canvas) {
+    for (final d in _groundDetails) {
+      final rnd = Random(d.seed);
+      if (d.kind == 'dirt') {
+        final dark = Paint()..color = const Color(0x99806A45);
+        final light = Paint()..color = const Color(0x66A38860);
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(d.x, d.y),
+            width: 58 * d.scale,
+            height: 30 * d.scale,
+          ),
+          light,
+        );
+        for (var i = 0; i < 4; i++) {
+          final ox = (rnd.nextDouble() - 0.5) * 34 * d.scale;
+          final oy = (rnd.nextDouble() - 0.5) * 14 * d.scale;
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset(d.x + ox, d.y + oy),
+              width: (20 + rnd.nextDouble() * 18) * d.scale,
+              height: (10 + rnd.nextDouble() * 8) * d.scale,
+            ),
+            dark,
+          );
+        }
+        // Small grass tufts around the edge.
+        final tuft = Paint()
+          ..color = const Color(0xFF4E7A3A).withValues(alpha: 0.7);
+        for (var i = 0; i < 5; i++) {
+          final a = rnd.nextDouble() * 6.283;
+          final r = (20 + rnd.nextDouble() * 12) * d.scale;
+          final tx = d.x + cos(a) * r;
+          final ty = d.y + sin(a) * r * 0.5;
+          canvas.drawOval(
+            Rect.fromCenter(center: Offset(tx, ty - 3), width: 4, height: 9),
+            tuft,
+          );
+        }
+      } else {
+        // Gravel cluster with a soft dusty base.
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(d.x, d.y + 2),
+            width: 52 * d.scale,
+            height: 24 * d.scale,
+          ),
+          Paint()..color = const Color(0x556B6149),
+        );
+        const tones = [
+          Color(0xFFB9B3A6),
+          Color(0xFF9C978B),
+          Color(0xFFD4CEC0),
+          Color(0xFF857F73),
+        ];
+        for (var i = 0; i < 16; i++) {
+          final a = rnd.nextDouble() * 6.283;
+          final r = rnd.nextDouble();
+          final px = d.x + cos(a) * r * 24 * d.scale;
+          final py = d.y + sin(a) * r * 11 * d.scale;
+          final pr = (1.8 + rnd.nextDouble() * 3.0) * d.scale;
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset(px, py),
+              width: pr * 2.1,
+              height: pr * 1.5,
+            ),
+            Paint()..color = tones[rnd.nextInt(tones.length)],
+          );
+        }
+      }
+    }
   }
 
   /// A concrete apron from every building's doorway toward the nearest
@@ -881,6 +1076,23 @@ class TownBackdrop extends PositionComponent {
       }
     }
   }
+}
+
+/// One dirt or gravel detail painted on the town ground.
+class _GroundDetail {
+  final String kind;
+  final double x;
+  final double y;
+  final double scale;
+  final int seed;
+
+  const _GroundDetail({
+    required this.kind,
+    required this.x,
+    required this.y,
+    required this.scale,
+    required this.seed,
+  });
 }
 
 /// Large soft tonal blob to hide tiling repetition on the grass.
@@ -1453,5 +1665,127 @@ class NpcMarker extends PositionComponent implements Interactable {
   @override
   Future<void> onInteract(LifeInteractContext ctx) async {
     ctx.talkTo(npcId);
+  }
+}
+
+/// A working street trash bin. Solid at its small base, drawn rising above
+/// it, and tapping it opens the full-screen trash scene where the player
+/// can pick up litter, sort recyclables and throw garbage into the bin.
+class TrashBinProp extends PositionComponent
+    implements Interactable, TrashStation {
+  final TownDecoration decoration;
+
+  TrashBinProp({required this.decoration})
+    : super(priority: 40, anchor: Anchor.topLeft) {
+    size = Vector2(48, 34);
+    position = Vector2(decoration.x - size.x / 2, decoration.y - size.y / 2);
+  }
+
+  bool get _green => ((decoration.x + decoration.y).round() % 2) == 0;
+
+  @override
+  String get interactId =>
+      'trashbin_${decoration.x.toInt()}_${decoration.y.toInt()}';
+
+  @override
+  String get interactLabel => 'Use trash bin';
+
+  @override
+  bool get isSeat => false;
+
+  @override
+  String get trashBinId => interactId;
+
+  @override
+  bool get opensTrashScene => true;
+
+  @override
+  Vector2 get interactPosition =>
+      Vector2(position.x + size.x / 2, position.y + size.y / 2);
+
+  @override
+  Rect get touchRect => toRect().inflate(26);
+
+  @override
+  Future<void> onInteract(LifeInteractContext ctx) async {
+    ctx.showMessage('A town trash bin. Walk up and use it.');
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final body = _green ? const Color(0xFF2E8B57) : const Color(0xFF3A7CA5);
+    final cx = size.x / 2;
+    final groundY = size.y;
+    // Soft ground shadow.
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, groundY - 3), width: 46, height: 13),
+      Paint()..color = const Color(0x33000000),
+    );
+    // Body rising above the small footprint.
+    const bodyW = 40.0;
+    const bodyH = 52.0;
+    final left = cx - bodyW / 2;
+    final top = groundY - 8 - bodyH;
+    // Wheels.
+    for (final wx in [left + 8, left + bodyW - 8]) {
+      canvas.drawCircle(
+        Offset(wx, groundY - 5),
+        4.5,
+        Paint()..color = const Color(0xFF1F1A17),
+      );
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(left, top, bodyW, bodyH),
+        const Radius.circular(6),
+      ),
+      Paint()..color = body,
+    );
+    // Vertical ribs.
+    final rib = Paint()
+      ..color = Colors.black.withAlpha(28)
+      ..strokeWidth = 1.6;
+    for (final f in const [0.3, 0.5, 0.7]) {
+      canvas.drawLine(
+        Offset(left + bodyW * f, top + 8),
+        Offset(left + bodyW * f, top + bodyH - 8),
+        rib,
+      );
+    }
+    // Lid and handle.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(left - 3, top - 7, bodyW + 6, 10),
+        const Radius.circular(4),
+      ),
+      Paint()..color = Color.lerp(body, Colors.black, 0.28)!,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, top - 10), width: 16, height: 5),
+        const Radius.circular(2.5),
+      ),
+      Paint()..color = Color.lerp(body, Colors.black, 0.42)!,
+    );
+    // Recycle-style mark on the front.
+    final mark = Paint()
+      ..color = Colors.white.withAlpha(205)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round;
+    final markCenter = Offset(cx, top + 25);
+    canvas.drawArc(
+      Rect.fromCenter(center: markCenter, width: 17, height: 17),
+      -0.4,
+      3.6,
+      false,
+      mark,
+    );
+    final tip = markCenter + const Offset(5.6, -5.2);
+    final head = Path()
+      ..moveTo(tip.dx - 5.0, tip.dy - 1.0)
+      ..lineTo(tip.dx, tip.dy)
+      ..lineTo(tip.dx - 1.0, tip.dy + 5.0);
+    canvas.drawPath(head, mark);
   }
 }

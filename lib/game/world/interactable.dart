@@ -84,6 +84,21 @@ abstract interface class VenueScenario {
 
   /// Town location id used to look up the [Venue] definition.
   String get venueId;
+
+  /// Optional secondary-prop feature key. When set, the scene uses that
+  /// prop's own actions instead of the building's main counter menu.
+  String? get venuePropId;
+}
+
+/// Opt-in marker for a working trash bin. Tapping it opens the full-screen
+/// garbage scene where the player can pick up litter, sort recyclables and
+/// throw garbage into the bin.
+abstract interface class TrashStation {
+  /// Stable id of this bin, used to remember its fill level per day.
+  String get trashBinId;
+
+  /// True when interacting opens the trash bin scene.
+  bool get opensTrashScene;
 }
 
 class LifeInteractContext {

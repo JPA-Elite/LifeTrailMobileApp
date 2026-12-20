@@ -7,10 +7,15 @@ import '../player/stick_figure.dart';
 /// A townsperson who wanders the sidewalks on their own.
 ///
 /// Movement, like the player's, is resolved against the world's solids by
-/// [TownWorld], which repaths anyone who walks into an obstacle.
+/// [TownWorld], which repaths anyone who walks into an obstacle. Walkers do
+/// not treat traffic as a wall: cars never stop for them, and a moving
+/// vehicle that reaches them knocks them down just like the player.
 class Pedestrian extends PositionComponent {
   static const int renderPriority = 40;
   static const double kHeight = 72;
+
+  /// How long someone lies on the ground after a vehicle hit (seconds).
+  static const double hitDuration = 1.6;
 
   final Random random;
   final Color shirt;
@@ -30,6 +35,11 @@ class Pedestrian extends PositionComponent {
   double _stride = 0;
   double _idle = 0;
   double _facing = 1;
+
+  /// Knock-down state after a vehicle hit.
+  double _hitTime = 0;
+  double _knockDir = 1;
+  bool _needsRespawn = false;
 
   Pedestrian({
     required Vector2 spawn,
@@ -52,9 +62,53 @@ class Pedestrian extends PositionComponent {
 
   bool get hasArrived => position.distanceTo(target) < 14;
 
+  /// True while knocked down by a vehicle.
+  bool get isHit => _hitTime > 0;
+
+  /// Starts the knock-down reaction. [direction] is the vehicle travel
+  /// direction (+1 east/south, -1 west/north): the walker tumbles that way.
+  void takeHit(double direction) {
+    if (_hitTime > 0) return;
+    _hitTime = hitDuration;
+    _knockDir = direction >= 0 ? 1 : -1;
+  }
+
+  /// True once after the knock-down finishes, so [TownWorld] can stand the
+  /// walker back up on a safe sidewalk.
+  bool consumeRecovered() {
+    if (_hitTime > 0 || !_needsRespawn) return false;
+    _needsRespawn = false;
+    return true;
+  }
+
   /// Sends this townsperson somewhere new inside one of [bands].
-  void pickTarget(List<Rect> bands) {
+  ///
+  /// Most of the time they stay on the pavement. Sometimes they jaywalk
+  /// straight across the highway to the opposite sidewalk, which is what
+  /// makes them share the road (and its hazards) with the player.
+  void pickTarget(List<Rect> bands, {bool allowCross = true}) {
     if (bands.isEmpty) return;
+    if (allowCross && bands.length >= 8 && random.nextDouble() < 0.38) {
+      int? idx;
+      for (var i = 0; i < 8; i++) {
+        final b = bands[i];
+        if (position.y >= b.top - 8 && position.y <= b.bottom + 8) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx != null) {
+        // Pairs are [north sidewalk, south sidewalk] per highway.
+        final pair = idx.isEven ? idx + 1 : idx - 1;
+        final b = bands[pair];
+        final x = (position.x + (random.nextDouble() - 0.5) * 50).clamp(
+          b.left,
+          b.right,
+        );
+        target = Vector2(x, b.top + random.nextDouble() * b.height);
+        return;
+      }
+    }
     final band = bands[random.nextInt(bands.length)];
     target = Vector2(
       band.left + random.nextDouble() * band.width,
@@ -71,6 +125,16 @@ class Pedestrian extends PositionComponent {
   @override
   void update(double dt) {
     previousPosition.setFrom(position);
+
+    if (_hitTime > 0) {
+      _hitTime = max(0, _hitTime - dt);
+      position.x += _knockDir * 130 * dt;
+      if (_hitTime <= 0) _needsRespawn = true;
+      _stride += (0 - _stride) * (dt * 8).clamp(0.0, 1.0);
+      _idle += dt * 2.2;
+      super.update(dt);
+      return;
+    }
 
     final toTarget = target - position;
     final moving = toTarget.length > 10;
@@ -94,6 +158,41 @@ class Pedestrian extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
+    if (_hitTime > 0) {
+      // Tumble over onto the road, then wait to be stood back up.
+      final progress = 1 - (_hitTime / hitDuration).clamp(0.0, 1.0);
+      final fall = (progress / 0.22).clamp(0.0, 1.0);
+      final easeFall = Curves.easeOutCubic.transform(fall);
+      canvas.save();
+      canvas.translate(size.x / 2, size.y);
+      canvas.rotate(_knockDir * easeFall * 1.32);
+      canvas.translate(-size.x / 2, -size.y);
+      drawStickFigure(
+        canvas,
+        width: size.x,
+        height: size.y,
+        phase: _phase,
+        stride: 0,
+        facing: _facing,
+        idle: _idle,
+        shirt: shirt,
+        skin: skin,
+        hair: hair,
+        variant: variant,
+      );
+      canvas.restore();
+      // Dizzy stars circling above the fallen walker.
+      if (progress > 0.2) {
+        final starPaint = Paint()..color = const Color(0xFFFFD54F);
+        for (var i = 0; i < 3; i++) {
+          final a = _idle * 1.4 + i * (2 * pi / 3);
+          final sx = size.x / 2 + cos(a) * 13;
+          final sy = size.y - 78 + sin(a) * 4;
+          canvas.drawCircle(Offset(sx, sy), 2.6, starPaint);
+        }
+      }
+      return;
+    }
     drawStickFigure(
       canvas,
       width: size.x,

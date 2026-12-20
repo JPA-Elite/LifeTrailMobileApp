@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import '../player/stick_figure.dart';
+import '../../models/prop_features.dart';
 import 'interactable.dart';
 import 'interior_data.dart';
 import 'life_world.dart';
@@ -662,7 +663,15 @@ class InteriorPropBlock extends RectangleComponent
       );
 
   /// Labels that count as seats (case-insensitive substring match).
-  static const _seatHints = ['bench', 'pew', 'chair', 'sofa', 'stool', 'couch'];
+  static const _seatHints = [
+    'bench',
+    'pew',
+    'chair',
+    'sofa',
+    'stool',
+    'couch',
+    'booth',
+  ];
 
   bool get _sittable =>
       (prop.sit ?? false) ||
@@ -702,11 +711,21 @@ class InteriorPropBlock extends RectangleComponent
   @override
   bool get opensDiningScene => prop.diningScene;
 
+  /// Secondary furniture feature (from [PropFeatureCatalog]) when this prop
+  /// has no other dedicated scene or seat action. Home props keep their own
+  /// scenes and return null here.
+  PropFeature? get _feature => PropFeatureCatalog.forArt(prop.art);
+
   @override
-  bool get opensVenueScene => prop.venueScene;
+  bool get opensVenueScene =>
+      prop.venueScene || (_feature != null && !_sittable && !_isBench);
 
   @override
   String get venueId => locationId;
+
+  @override
+  String? get venuePropId =>
+      (_sittable || _isBench || prop.venueScene) ? null : _feature?.key;
 
   @override
   String get interactId =>

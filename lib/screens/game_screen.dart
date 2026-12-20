@@ -25,6 +25,7 @@ import '../models/location_dialogue.dart';
 import '../models/npc_model.dart';
 import '../models/outfit.dart';
 import '../models/player_model.dart';
+import '../models/prop_features.dart';
 import '../models/quest_model.dart';
 import '../models/venue.dart';
 import '../game/systems/core_systems.dart';
@@ -39,6 +40,7 @@ import 'phone/school_app.dart';
 import 'phone/calendar_app.dart';
 import 'phone/quests_app.dart';
 import 'relax_scene_screen.dart';
+import 'trash_bin_screen.dart';
 import 'tv_screen.dart';
 import 'venue_scene_screen.dart';
 import 'wardrobe_screen.dart';
@@ -315,6 +317,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final positions = <String, Vector2>{};
     for (final e in gs.npcs.entries) {
       final loc = e.value.locationFor(gs.time.weekdayLabel, gs.time.minutes);
+      // No conversations at the school gate: skip markers scheduled at school.
+      if (loc == 'school') continue;
       final base = locCenters[loc] ?? Vector2(1600, 850);
       // small offset per NPC to avoid overlap (like Summertime Saga crowd)
       final offset = switch (e.key) {
@@ -688,6 +692,64 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     );
   }
 
+  /// Opens a secondary furniture prop's own feature scene inside its
+  /// building (fountain, lockers, espresso machine, pharmacy counter...).
+  Future<void> _openPropVenue(String locationId, String propId) async {
+    final venue = PropFeatureCatalog.venueFor(locationId, propId);
+    if (venue == null) {
+      await _openVenue(locationId);
+      return;
+    }
+    final result = await _showScene<VenueSceneResult>(
+      scene: VenueSceneScreen(
+        venue: venue,
+        showFullMenu: false,
+        leaveLabel: 'Back',
+      ),
+      barrierLabel: 'Use ${venue.title}',
+      barrierColor: const Color(0xF2000000),
+    );
+    if (!mounted || result == null) return;
+    if (result.actionsTaken > 0) {
+      _flashMessage(
+        result.lastAction == null
+            ? 'You step back from the ${venue.title}.'
+            : '${result.lastAction} — you step back from the ${venue.title}.',
+        seconds: 4,
+      );
+    }
+  }
+
+  /// Opens a town trash bin's full-screen scene: pick up litter, sort
+  /// recyclables, and throw garbage into the bin.
+  Future<void> _openTrashBin(String binId) async {
+    final result = await _showScene<TrashBinResult>(
+      scene: TrashBinScreen(binId: binId),
+      barrierLabel: 'Use the trash bin',
+    );
+    if (!mounted || result == null) return;
+    if (result.message != null && result.message!.isNotEmpty) {
+      _flashMessage(result.message!, seconds: 4);
+    }
+  }
+
+  /// Home button: walk straight inside the home from anywhere.
+  Future<void> _goHome() async {
+    final game = _game;
+    if (game == null || !game.isReady) return;
+    if (game.currentLocationId == 'home') {
+      _flashMessage('You are already home.');
+      return;
+    }
+    _messageTimer?.cancel();
+    _syncState(() {
+      _message = '';
+      _locationSheet = null;
+      _dialogue = null;
+    });
+    await game.enterLocation('home');
+  }
+
   /// Opens a town building's full-screen "step inside" scenario. Actions
   /// inside spend real money, energy and time through [applyVenueAction].
   /// The scene can hand back to the building's classic activity list
@@ -774,13 +836,26 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   void _sitOrInteract() {
     final target = _nearest;
     if (target == null) return;
+    // Working trash bins open their own throw-garbage scene.
+    if (target is TrashStation) {
+      final bin = target as TrashStation;
+      if (bin.opensTrashScene) {
+        unawaited(_openTrashBin(bin.trashBinId));
+        return;
+      }
+    }
     // Town buildings: stepping up to the main counter opens the building's
     // full-screen scenario (the "Full menu" button inside leads back to the
-    // classic activity list).
+    // classic activity list). Secondary furniture opens its own feature scene.
     if (target is VenueScenario) {
       final venue = target as VenueScenario;
       if (venue.opensVenueScene) {
-        unawaited(_openVenue(venue.venueId));
+        final propId = venue.venuePropId;
+        if (propId != null) {
+          unawaited(_openPropVenue(venue.venueId, propId));
+        } else {
+          unawaited(_openVenue(venue.venueId));
+        }
         return;
       }
     }
@@ -981,6 +1056,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             isSeat: _nearest?.isSeat ?? false,
             onInteract: _sitOrInteract,
             onPhone: () => _openPhone(),
+            onHome: _goHome,
             running: _running,
             onRunChanged: (v) => setState(() => _running = v),
           ),
