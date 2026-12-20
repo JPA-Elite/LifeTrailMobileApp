@@ -53,6 +53,70 @@ flutter:
     - assets/images/home_sofa.png
     - assets/images/home_tv.png
     - assets/images/home_table.png
+    - assets/images/amusement_games.png
+    - assets/images/amusement_rides.png
+    - assets/images/amusement_tickets.png
+    - assets/images/bank_atm.png
+    - assets/images/bank_queue.png
+    - assets/images/bank_teller.png
+    - assets/images/bank_vault.png
+    - assets/images/beach_lifeguard.png
+    - assets/images/beach_shore.png
+    - assets/images/beach_umbrella.png
+    - assets/images/bookstore_counter.png
+    - assets/images/bookstore_manga.png
+    - assets/images/bookstore_study.png
+    - assets/images/cafe_counter.png
+    - assets/images/cafe_espresso.png
+    - assets/images/cafe_table.png
+    - assets/images/church_altar.png
+    - assets/images/church_candles.png
+    - assets/images/church_pew.png
+    - assets/images/computer_counter.png
+    - assets/images/computer_pcs.png
+    - assets/images/fishing_pier.png
+    - assets/images/fishing_tackle.png
+    - assets/images/fishing_water.png
+    - assets/images/hospital_beds.png
+    - assets/images/hospital_exam.png
+    - assets/images/hospital_pharmacy.png
+    - assets/images/hospital_reception.png
+    - assets/images/hospital_waiting.png
+    - assets/images/hotel_elevator.png
+    - assets/images/hotel_frontdesk.png
+    - assets/images/hotel_lounge.png
+    - assets/images/laundry_counter.png
+    - assets/images/laundry_dryers.png
+    - assets/images/laundry_washers.png
+    - assets/images/mall_bench.png
+    - assets/images/mall_fashion.png
+    - assets/images/mall_foodcourt.png
+    - assets/images/mall_gadgets.png
+    - assets/images/park_gym.png
+    - assets/images/park_pond.png
+    - assets/images/park_tree.png
+    - assets/images/pizzahut_booth.png
+    - assets/images/pizzahut_counter.png
+    - assets/images/plaza_bench.png
+    - assets/images/plaza_fountain.png
+    - assets/images/plaza_stall.png
+    - assets/images/plaza_vendor.png
+    - assets/images/police_cells.png
+    - assets/images/police_desk.png
+    - assets/images/police_notice.png
+    - assets/images/repair_bike.png
+    - assets/images/repair_spares.png
+    - assets/images/repair_workbench.png
+    - assets/images/restaurant_counter.png
+    - assets/images/restaurant_table.png
+    - assets/images/school_blackboard.png
+    - assets/images/school_desk.png
+    - assets/images/school_library.png
+    - assets/images/school_lockers.png
+    - assets/images/school_teacher_desk.png
+    - assets/images/supermarket_checkout.png
+    - assets/images/supermarket_freezer.png
+    - assets/images/supermarket_produce.png
     - assets/data/npcs/
     - assets/data/quests/
     - assets/data/items/

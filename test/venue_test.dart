@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/state/game_state.dart';
+import 'package:lifetrail/game/systems/core_systems.dart';
 import 'package:lifetrail/game/systems/venue_system.dart';
 import 'package:lifetrail/game/world/interior_data.dart';
 import 'package:lifetrail/game/world/town_world.dart';
@@ -394,24 +395,44 @@ void main() {
       expect(state.player.money, 550);
     });
 
-    test('opening hours gate entry, and all-night venues stay open', () {
+    test('every building stays open at any hour, including late night', () {
       final state = GameState();
       state.time = const GameTime(day: 1, minutes: 22 * 60); // Mon 22:00
 
-      expect(state.canEnterBuilding('home'), isTrue);
-      expect(state.canEnterBuilding('bank'), isFalse);
-      expect(state.canEnterBuilding('school'), isFalse);
-      expect(state.canEnterBuilding('hospital'), isTrue);
-      expect(state.canEnterBuilding('police'), isTrue);
-      expect(state.canEnterBuilding('hotel'), isTrue);
+      for (final id in [
+        'home',
+        'school',
+        'plaza',
+        'church',
+        'park',
+        'workplace',
+        'bank',
+        'mall',
+        'repair',
+        'bookstore',
+        'supermarket',
+        'pizzahut',
+        'hospital',
+        'restaurant',
+        'laundry',
+        'police',
+        'computer',
+        'amusement',
+        'beach',
+        'fishing',
+        'hotel',
+      ]) {
+        expect(state.canEnterBuilding(id), isTrue, reason: '$id at 22:00');
+        expect(state.isLocationOpen(id), isTrue, reason: '$id at 22:00');
+        expect(LocationHours.label(id), 'Always open', reason: id);
+      }
 
       final reason = venueUnavailableReason(
         state,
         _action('bank', 'check_balance'),
         venue: VenueCatalog.bank,
       );
-      expect(reason, isNotNull);
-      expect(reason, contains('closed'));
+      expect(reason, isNull);
     });
 
     test('sleeping with overdue rent costs health and happiness', () {
@@ -535,7 +556,7 @@ void main() {
       expect(find.textContaining('need ₱45'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-    testWidgets('a closed venue shows its hours and refuses to serve', (
+    testWidgets('a venue stays open late and still serves at 22:00', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1180, 700);
@@ -544,22 +565,22 @@ void main() {
 
       final state = GameState();
       state.player = state.player.copyWith(money: 500);
-      // Monday 22:00 — the bank shut at 16:00.
+      // Monday 22:00 — the bank used to shut at 16:00. Now it stays open.
       state.time = const GameTime(day: 1, minutes: 22 * 60);
       await tester.pumpWidget(
         _app(state, VenueCatalog.bank, (_) {}),
       );
       await _openVenue(tester);
 
-      expect(find.textContaining('Closed right now'), findsOneWidget);
-      expect(find.textContaining('Mon–Fri 09:00–16:00'), findsOneWidget);
+      expect(find.textContaining('Closed right now'), findsNothing);
 
       await tester.ensureVisible(find.text('Withdraw your allowance'));
       await tester.tap(find.text('Withdraw your allowance'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-      expect(state.player.money, 500);
-      expect(state.flags['allowance_day'], isNull);
+      expect(state.player.money, 700);
+      expect(state.flags['allowance_day'], 1);
       expect(tester.takeException(), isNull);
     });
   });

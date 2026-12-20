@@ -163,125 +163,32 @@ class Activities {
   static ActivityConfig of(String id) => configs[id] ?? configs['walk']!;
 }
 
-/// Summertime Saga–style opening hours per location (inclusive start, exclusive end)
+/// Opening hours per location. Time restrictions are removed: every
+/// building, home and all the others, is open at every hour and day so the
+/// player can walk in whenever they want. (Home was always open too.)
 class LocationHours {
   static const Map<String, List<Map<String, dynamic>>> hours = {
-    'home': [], // always open
-    'school': [
-      {
-        'weekdays': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
-        'start': 8 * 60,
-        'end': 15 * 60 + 30,
-      },
-    ],
-    'plaza': [
-      {
-        'weekdays': ['any'],
-        'start': 7 * 60,
-        'end': 20 * 60,
-      },
-    ],
-    'church': [
-      {
-        'weekdays': ['sunday'],
-        'start': 9 * 60,
-        'end': 13 * 60,
-      },
-      {
-        'weekdays': ['saturday'],
-        'start': 15 * 60,
-        'end': 18 * 60,
-      },
-    ],
-    'park': [
-      {
-        'weekdays': ['any'],
-        'start': 6 * 60,
-        'end': 21 * 60,
-      },
-    ],
-    'workplace': [
-      {
-        'weekdays': ['any'],
-        'start': 6 * 60,
-        'end': 20 * 60 + 30,
-      },
-    ],
-    'bank': [
-      {
-        'weekdays': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
-        'start': 9 * 60,
-        'end': 16 * 60,
-      },
-    ],
-    'mall': [
-      {
-        'weekdays': ['any'],
-        'start': 10 * 60,
-        'end': 21 * 60,
-      },
-    ],
-    'repair': [
-      {
-        'weekdays': ['any'],
-        'start': 9 * 60,
-        'end': 18 * 60,
-      },
-    ],
-    'bookstore': [
-      {
-        'weekdays': ['any'],
-        'start': 9 * 60,
-        'end': 20 * 60,
-      },
-    ],
-    'supermarket': [
-      {
-        'weekdays': ['any'],
-        'start': 8 * 60,
-        'end': 22 * 60,
-      },
-    ],
-    'pizzahut': [
-      {
-        'weekdays': ['any'],
-        'start': 11 * 60,
-        'end': 22 * 60,
-      },
-    ],
-    'hospital': [], // always open
-    'restaurant': [
-      {
-        'weekdays': ['any'],
-        'start': 11 * 60,
-        'end': 22 * 60,
-      },
-    ],
-    'laundry': [
-      {
-        'weekdays': ['any'],
-        'start': 8 * 60,
-        'end': 20 * 60,
-      },
-    ],
-    'police': [], // always open
-    'computer': [
-      {
-        'weekdays': ['any'],
-        'start': 9 * 60,
-        'end': 21 * 60,
-      },
-    ],
-    'amusement': [
-      {
-        'weekdays': ['any'],
-        'start': 10 * 60,
-        'end': 21 * 60,
-      },
-    ],
-    'beach': [], // always open
-    'fishing': [], // always open
-    'hotel': [], // always open
+    'home': [],
+    'school': [],
+    'plaza': [],
+    'church': [],
+    'park': [],
+    'workplace': [],
+    'bank': [],
+    'mall': [],
+    'repair': [],
+    'bookstore': [],
+    'supermarket': [],
+    'pizzahut': [],
+    'hospital': [],
+    'restaurant': [],
+    'laundry': [],
+    'police': [],
+    'computer': [],
+    'amusement': [],
+    'beach': [],
+    'fishing': [],
+    'hotel': [],
   };
 
   static bool isOpen(String locationId, String weekdayLabel, int minutes) {
@@ -353,43 +260,7 @@ class LocationHours {
   }
 
   /// Opening hours in the same words the menus use.
-  static String label(String locationId) {
-    if (isAlwaysOpen(locationId)) return 'Always open';
-    switch (locationId) {
-      case 'school':
-        return 'Mon–Fri 08:00–15:30';
-      case 'plaza':
-        return 'Daily 07:00–20:00';
-      case 'church':
-        return 'Sun 09:00–13:00, Sat 15:00–18:00';
-      case 'park':
-        return 'Daily 06:00–21:00';
-      case 'workplace':
-        return 'Daily 06:00–20:30';
-      case 'bank':
-        return 'Mon–Fri 09:00–16:00';
-      case 'mall':
-        return 'Daily 10:00–21:00';
-      case 'repair':
-        return 'Daily 09:00–18:00';
-      case 'bookstore':
-        return 'Daily 09:00–20:00';
-      case 'supermarket':
-        return 'Daily 08:00–22:00';
-      case 'pizzahut':
-        return 'Daily 11:00–22:00';
-      case 'restaurant':
-        return 'Daily 11:00–22:00';
-      case 'laundry':
-        return 'Daily 08:00–20:00';
-      case 'computer':
-        return 'Daily 09:00–21:00';
-      case 'amusement':
-        return 'Daily 10:00–21:00';
-      default:
-        return '—';
-    }
-  }
+  static String label(String locationId) => 'Always open';
 }
 
 class MoneyResult {

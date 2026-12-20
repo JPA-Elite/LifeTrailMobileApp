@@ -2,6 +2,7 @@ import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import '../player/stick_figure.dart';
 import 'interactable.dart';
 import 'interior_data.dart';
 import 'life_world.dart';
@@ -14,6 +15,7 @@ class InteriorWorld extends LifeWorld {
 
   final List<PositionComponent> _solids = [];
   final List<Interactable> _interactables = [];
+  final List<InteriorNpcBlock> _npcBlocks = [];
   ExitDoor? _exitDoor;
 
   /// Player feet position fed in by LifeGame each frame (like the town's
@@ -47,13 +49,7 @@ class InteriorWorld extends LifeWorld {
     final w = layout.width;
     final h = layout.height;
 
-    add(
-      RectangleComponent(
-        position: Vector2.zero(),
-        size: Vector2(w, h),
-        paint: Paint()..color = Color(layout.floorColor),
-      ),
-    );
+    add(_FloorBackdrop(layout: layout));
 
     // Back wall along the top, then thinner side walls and a bottom wall
     // split by the doorway so the player can stand in the exit.
@@ -95,6 +91,18 @@ class InteriorWorld extends LifeWorld {
       ),
     );
 
+    // Interior partition walls: these split the floor into separate rooms
+    // and block movement just like the outer walls.
+    for (final wall in layout.walls) {
+      _addSolid(
+        InteriorWallBlock(
+          wall: wall,
+          wallColor: layout.wallColor,
+          trimColor: layout.trimColor,
+        ),
+      );
+    }
+
     // Glazed windows sit on the back wall, above every piece of furniture.
     // The one marked interactive is also a non-solid interaction target;
     // a small gold trigger marker shows where to stand.
@@ -121,6 +129,15 @@ class InteriorWorld extends LifeWorld {
       // Animated trigger point floating over the furniture, so the
       // interaction spot is visible without hunting for it.
       add(TriggerMarker(at: Vector2(prop.x + prop.w / 2, prop.y - 30)));
+    }
+
+    // Ambient people inside the room: they do not block movement, but the
+    // player can walk up and talk to them.
+    for (final npc in layout.npcs) {
+      final block = InteriorNpcBlock(npc: npc);
+      _npcBlocks.add(block);
+      _interactables.add(block);
+      add(block);
     }
 
     _exitDoor = ExitDoor(layout: layout, at: doorPosition);
@@ -157,6 +174,9 @@ class InteriorWorld extends LifeWorld {
     for (final block in _propBlocks) {
       final base = block.position.y + block.size.y;
       block.priority = py < base - 10 ? 101 : 50;
+    }
+    for (final npc in _npcBlocks) {
+      npc.priority = py < npc.position.y - 10 ? 101 : 50;
     }
   }
 
@@ -217,6 +237,67 @@ class ExitDoor extends PositionComponent implements Interactable {
       Paint()..color = const Color(0xFF241A15),
     );
     drawCenteredLabel(canvas, size, 'EXIT', color: Colors.white, fontSize: 20);
+  }
+}
+
+/// A solid partition wall that splits an open interior into rooms.
+/// Painted from above as a light wall with an accent band and a shadow.
+class InteriorWallBlock extends PositionComponent {
+  final InteriorWall wall;
+  final int wallColor;
+  final int trimColor;
+
+  InteriorWallBlock({
+    required this.wall,
+    required this.wallColor,
+    required this.trimColor,
+  }) : super(
+         position: Vector2(wall.x, wall.y),
+         size: Vector2(wall.w, wall.h),
+         priority: 0,
+       );
+
+  @override
+  void render(Canvas canvas) {
+    final rect = Rect.fromLTWH(0, 0, size.x, size.y);
+    final trim = Color(trimColor);
+    // Soft shadow cast onto the floor below and to the right.
+    canvas.drawRect(
+      rect.shift(const Offset(2, 5)),
+      Paint()..color = const Color(0x26000000),
+    );
+    // Wall body, slightly shaded from the room's wall colour.
+    canvas.drawRect(
+      rect,
+      Paint()..color = _mixColor(Color(wallColor), Colors.black, 0.08),
+    );
+    // Light top edge.
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.x, math.min(3, size.y)),
+      Paint()..color = Colors.white.withAlpha(160),
+    );
+    // Thin accent band along the wall, echoing the building's trim.
+    if (size.x >= size.y) {
+      final y = (size.y - 5) / 2;
+      canvas.drawRect(
+        Rect.fromLTWH(3, y, size.x - 6, 5),
+        Paint()..color = trim,
+      );
+    } else {
+      final x = (size.x - 5) / 2;
+      canvas.drawRect(
+        Rect.fromLTWH(x, 3, 5, size.y - 6),
+        Paint()..color = trim,
+      );
+    }
+    // Dark edge so the wall separates cleanly from the floor tile.
+    canvas.drawRect(
+      rect.deflate(0.75),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = _mixColor(trim, Colors.black, 0.35),
+    );
   }
 }
 
@@ -607,8 +688,7 @@ class InteriorPropBlock extends RectangleComponent
   bool get opensRelaxScene => prop.relaxScene || _isBench;
 
   @override
-  RelaxSpot get relaxSpot =>
-      prop.relaxScene ? RelaxSpot.sofa : RelaxSpot.bench;
+  RelaxSpot get relaxSpot => prop.relaxScene ? RelaxSpot.sofa : RelaxSpot.bench;
 
   @override
   bool get opensWardrobe => prop.wardrobe;
@@ -662,6 +742,10 @@ class InteriorPropBlock extends RectangleComponent
     }
     if (_sittable) {
       ctx.sitDown();
+      return;
+    }
+    if (prop.atm) {
+      ctx.useAtm();
       return;
     }
     if (prop.opensMenu) {
@@ -727,6 +811,604 @@ class InteriorPropBlock extends RectangleComponent
       fontSize: 20,
       shadow: true,
     );
+  }
+}
+
+Color _mixColor(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+/// Paints the room floor: base colour, tile / plank / grass pattern, then
+/// any decorative walkways. Recorded once into a picture, so each frame
+/// costs a single draw call.
+class _FloorBackdrop extends PositionComponent {
+  final InteriorLayout layout;
+  ui.Picture? _picture;
+
+  _FloorBackdrop({required this.layout})
+    : super(
+        position: Vector2.zero(),
+        size: Vector2(layout.width, layout.height),
+        priority: -1,
+      );
+
+  @override
+  void render(Canvas canvas) {
+    final pic = _picture ??= _record();
+    canvas.drawPicture(pic);
+  }
+
+  ui.Picture _record() {
+    final recorder = ui.PictureRecorder();
+    final c = Canvas(recorder, Rect.fromLTWH(0, 0, size.x, size.y));
+    _paintFloor(c);
+    for (final p in layout.paths) {
+      _paintPath(c, p);
+    }
+    for (final label in layout.roomLabels) {
+      c.save();
+      c.translate(label.x, label.y);
+      drawCenteredLabel(
+        c,
+        Vector2(label.w, label.h),
+        label.text,
+        color: Color(label.color),
+        fontSize: label.h * 0.78,
+      );
+      c.restore();
+    }
+    return recorder.endRecording();
+  }
+
+  void _paintFloor(Canvas canvas) {
+    final w = layout.width;
+    final h = layout.height;
+    final base = Color(layout.floorColor);
+    final accent = layout.floorAccent != null
+        ? Color(layout.floorAccent!)
+        : _mixColor(base, Colors.black, 0.09);
+    final seed = layout.id.codeUnits.fold<int>(
+      17,
+      (a, b) => (a * 31 + b) & 0x7fffffff,
+    );
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = base);
+    switch (layout.floorStyle) {
+      case FloorStyle.plain:
+        break;
+      case FloorStyle.wood:
+        _paintWood(canvas, w, h, base, seed);
+        break;
+      case FloorStyle.checker:
+        _paintChecker(canvas, w, h, base, accent);
+        break;
+      case FloorStyle.tile:
+        _paintTile(canvas, w, h, base);
+        break;
+      case FloorStyle.marble:
+        _paintMarble(canvas, w, h, base, seed);
+        break;
+      case FloorStyle.concrete:
+        _paintConcrete(canvas, w, h, base, seed);
+        break;
+      case FloorStyle.grass:
+        _paintGrass(canvas, w, h, base, seed);
+        break;
+      case FloorStyle.sand:
+        _paintSand(canvas, w, h, base, seed);
+        break;
+      case FloorStyle.pavers:
+        _paintPavers(canvas, w, h, base);
+        break;
+    }
+  }
+
+  void _paintWood(Canvas canvas, double w, double h, Color base, int seed) {
+    const boardH = 64.0;
+    const plankW = 280.0;
+    final seam = Paint()
+      ..color = _mixColor(base, const Color(0xFF5B3A1E), 0.22)
+      ..strokeWidth = 2;
+    final grain = Paint()
+      ..color = _mixColor(base, const Color(0xFF5B3A1E), 0.10)
+      ..strokeWidth = 1.4;
+    final rnd = math.Random(seed);
+    var row = 0;
+    for (double y = 0; y < h; y += boardH, row++) {
+      final tone = row.isEven
+          ? _mixColor(base, Colors.white, 0.05)
+          : _mixColor(base, Colors.black, 0.035);
+      canvas.drawRect(Rect.fromLTWH(0, y, w, boardH), Paint()..color = tone);
+      canvas.drawLine(Offset(0, y), Offset(w, y), seam);
+      final offset = row.isEven ? 70.0 : 200.0;
+      for (double x = offset; x < w; x += plankW) {
+        canvas.drawLine(Offset(x, y), Offset(x, y + boardH), seam);
+      }
+      for (double x = 20; x < w; x += 180) {
+        final gy = y + 12 + rnd.nextDouble() * (boardH - 24);
+        final gx = x + rnd.nextDouble() * 80;
+        canvas.drawLine(
+          Offset(gx, gy),
+          Offset(gx + 34 + rnd.nextDouble() * 40, gy),
+          grain,
+        );
+      }
+    }
+  }
+
+  void _paintChecker(Canvas canvas, double w, double h, Color a, Color b) {
+    const t = 100.0;
+    final dark = Paint()..color = b;
+    var row = 0;
+    for (double y = 0; y < h; y += t, row++) {
+      for (double x = 0; x < w; x += t) {
+        if ((row + (x / t).round()).isOdd) {
+          canvas.drawRect(Rect.fromLTWH(x, y, t, t), dark);
+        }
+      }
+    }
+    final grout = Paint()
+      ..color = _mixColor(a, Colors.black, 0.07)
+      ..strokeWidth = 2;
+    for (double x = 0; x <= w; x += t) {
+      canvas.drawLine(Offset(x, 0), Offset(x, h), grout);
+    }
+    for (double y = 0; y <= h; y += t) {
+      canvas.drawLine(Offset(0, y), Offset(w, y), grout);
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset.zero, Offset(w, h), const [
+          Color(0x14FFFFFF),
+          Color(0x00000000),
+        ]),
+    );
+  }
+
+  void _paintTile(Canvas canvas, double w, double h, Color base) {
+    const t = 100.0;
+    final alt = Paint()..color = _mixColor(base, Colors.black, 0.028);
+    var row = 0;
+    for (double y = 0; y < h; y += t, row++) {
+      for (double x = 0; x < w; x += t) {
+        if ((row + (x / t).round()).isOdd) {
+          canvas.drawRect(Rect.fromLTWH(x, y, t, t), alt);
+        }
+      }
+    }
+    final grout = Paint()
+      ..color = _mixColor(base, Colors.black, 0.13)
+      ..strokeWidth = 2;
+    for (double x = 0; x <= w; x += t) {
+      canvas.drawLine(Offset(x, 0), Offset(x, h), grout);
+    }
+    for (double y = 0; y <= h; y += t) {
+      canvas.drawLine(Offset(0, y), Offset(w, y), grout);
+    }
+  }
+
+  void _paintMarble(Canvas canvas, double w, double h, Color base, int seed) {
+    const t = 160.0;
+    final rnd = math.Random(seed);
+    final slabTone = Paint()..color = _mixColor(base, Colors.black, 0.025);
+    final vein = Paint()
+      ..color = _mixColor(base, const Color(0xFF8C8C99), 0.22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    var row = 0;
+    for (double y = 0; y < h; y += t, row++) {
+      for (double x = 0; x < w; x += t) {
+        if ((row + (x / t).round()).isOdd) {
+          canvas.drawRect(Rect.fromLTWH(x, y, t, t), slabTone);
+        }
+        final sx = x + 20 + rnd.nextDouble() * 90;
+        final sy = y + 16 + rnd.nextDouble() * 80;
+        canvas.drawPath(
+          Path()
+            ..moveTo(sx, sy)
+            ..quadraticBezierTo(
+              sx + 26,
+              sy + 22,
+              sx + 52 + rnd.nextDouble() * 30,
+              sy + 46,
+            ),
+          vein,
+        );
+      }
+    }
+    final seam = Paint()
+      ..color = _mixColor(base, const Color(0xFF6B6B7A), 0.26)
+      ..strokeWidth = 2.4;
+    for (double x = 0; x <= w; x += t) {
+      canvas.drawLine(Offset(x, 0), Offset(x, h), seam);
+    }
+    for (double y = 0; y <= h; y += t) {
+      canvas.drawLine(Offset(0, y), Offset(w, y), seam);
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset.zero, Offset(w * 0.6, h), const [
+          Color(0x1FFFFFFF),
+          Color(0x00FFFFFF),
+        ]),
+    );
+  }
+
+  void _paintConcrete(Canvas canvas, double w, double h, Color base, int seed) {
+    final rnd = math.Random(seed);
+    final dots = Paint()..style = PaintingStyle.fill;
+    for (var i = 0; i < 420; i++) {
+      final x = rnd.nextDouble() * w;
+      final y = rnd.nextDouble() * h;
+      dots.color = (rnd.nextBool() ? Colors.black : Colors.white).withAlpha(
+        24 + rnd.nextInt(22),
+      );
+      canvas.drawCircle(Offset(x, y), 1 + rnd.nextDouble() * 1.8, dots);
+    }
+    for (var i = 0; i < 5; i++) {
+      final cx = 120 + rnd.nextDouble() * (w - 240);
+      final cy = 260 + rnd.nextDouble() * (h - 360);
+      final rx = 30 + rnd.nextDouble() * 44;
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(cx, cy),
+          width: rx * 2,
+          height: rx * 1.2,
+        ),
+        Paint()..color = const Color(0x14000000),
+      );
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(cx - 6, cy - 4),
+          width: rx * 1.1,
+          height: rx * 0.5,
+        ),
+        Paint()..color = const Color(0x10FFFFFF),
+      );
+    }
+    final joint = Paint()
+      ..color = _mixColor(base, Colors.black, 0.16)
+      ..strokeWidth = 2.4;
+    for (double x = 0; x <= w; x += 200) {
+      canvas.drawLine(Offset(x, 0), Offset(x, h), joint);
+    }
+    for (double y = 0; y <= h; y += 200) {
+      canvas.drawLine(Offset(0, y), Offset(w, y), joint);
+    }
+  }
+
+  void _paintGrass(Canvas canvas, double w, double h, Color base, int seed) {
+    final rnd = math.Random(seed);
+    const stripe = 90.0;
+    var row = 0;
+    for (double y = 0; y < h; y += stripe, row++) {
+      final tone = row.isEven
+          ? _mixColor(base, Colors.white, 0.07)
+          : _mixColor(base, Colors.black, 0.05);
+      canvas.drawRect(Rect.fromLTWH(0, y, w, stripe), Paint()..color = tone);
+    }
+    final blade = Paint()
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 260; i++) {
+      final x = rnd.nextDouble() * w;
+      final y = rnd.nextDouble() * h;
+      blade.color = _mixColor(
+        base,
+        Colors.black,
+        0.16 + rnd.nextDouble() * 0.12,
+      );
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x - 3 + rnd.nextDouble() * 6, y - 4 - rnd.nextDouble() * 5),
+        blade,
+      );
+    }
+    for (var i = 0; i < 26; i++) {
+      canvas.drawCircle(
+        Offset(rnd.nextDouble() * w, 160 + rnd.nextDouble() * (h - 180)),
+        2.2,
+        Paint()..color = const Color(0x66FFF6C2),
+      );
+    }
+  }
+
+  void _paintSand(Canvas canvas, double w, double h, Color base, int seed) {
+    final rnd = math.Random(seed);
+    final ripple = Paint()
+      ..color = _mixColor(base, const Color(0xFFC99A63), 0.22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    var row = 0;
+    for (double y = 30; y < h; y += 46, row++) {
+      for (double x = (row.isEven ? -40.0 : 20.0); x < w; x += 130) {
+        canvas.drawPath(
+          Path()
+            ..moveTo(x, y)
+            ..quadraticBezierTo(x + 40, y - 8, x + 80, y)
+            ..quadraticBezierTo(x + 96, y + 4, x + 110, y),
+          ripple,
+        );
+      }
+    }
+    for (var i = 0; i < 220; i++) {
+      canvas.drawCircle(
+        Offset(rnd.nextDouble() * w, rnd.nextDouble() * h),
+        1.2,
+        Paint()
+          ..color = _mixColor(
+            base,
+            const Color(0xFFB98A55),
+            0.25 + rnd.nextDouble() * 0.25,
+          ),
+      );
+    }
+  }
+
+  void _paintPavers(Canvas canvas, double w, double h, Color base) {
+    const rowH = 80.0;
+    const stoneW = 160.0;
+    final grout = Paint()
+      ..color = _mixColor(base, Colors.black, 0.12)
+      ..strokeWidth = 2.5;
+    final alt = Paint()..color = _mixColor(base, Colors.black, 0.055);
+    var row = 0;
+    for (double y = 0; y < h; y += rowH, row++) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, y, w, rowH),
+        Paint()
+          ..color = row.isEven
+              ? _mixColor(base, Colors.white, 0.06)
+              : _mixColor(base, Colors.black, 0.03),
+      );
+      canvas.drawLine(Offset(0, y), Offset(w, y), grout);
+      final offset = row.isEven ? 40.0 : 120.0;
+      var i = 0;
+      for (double x = offset; x < w; x += stoneW, i++) {
+        canvas.drawLine(Offset(x, y), Offset(x, y + rowH), grout);
+        if ((i + row) % 4 == 0 && x + stoneW < w) {
+          canvas.drawRect(
+            Rect.fromLTWH(x + 4, y + 4, stoneW - 8, rowH - 8),
+            alt,
+          );
+        }
+      }
+    }
+  }
+
+  void _paintPath(Canvas canvas, InteriorPath p) {
+    final rect = Rect.fromLTWH(p.x, p.y, p.w, p.h);
+    final color = Color(p.color);
+    final border = p.borderColor != null
+        ? Color(p.borderColor!)
+        : _mixColor(color, Colors.black, 0.18);
+    switch (p.style) {
+      case PathStyle.lane:
+        final r = RRect.fromRectAndRadius(rect, const Radius.circular(10));
+        canvas.drawRRect(r.inflate(4), Paint()..color = border.withAlpha(70));
+        canvas.drawRRect(r, Paint()..color = color);
+        canvas.drawRRect(
+          r.deflate(6),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = Colors.white.withAlpha(90),
+        );
+        break;
+      case PathStyle.carpet:
+        canvas.drawRect(
+          rect.inflate(6),
+          Paint()..color = const Color(0x22000000),
+        );
+        canvas.drawRect(rect, Paint()..color = border);
+        canvas.drawRect(rect.deflate(8), Paint()..color = color);
+        canvas.drawRect(
+          rect.deflate(18),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = Colors.white.withAlpha(70),
+        );
+        break;
+      case PathStyle.paver:
+        canvas.drawRect(
+          rect.inflate(4),
+          Paint()..color = const Color(0x22000000),
+        );
+        canvas.drawRect(rect, Paint()..color = color);
+        canvas.save();
+        canvas.clipRect(rect);
+        final joint = Paint()
+          ..color = border
+          ..strokeWidth = 2;
+        if (p.h >= p.w) {
+          for (double y = rect.top + 60; y < rect.bottom; y += 60) {
+            canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), joint);
+          }
+        } else {
+          for (double x = rect.left + 90; x < rect.right; x += 90) {
+            canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), joint);
+          }
+        }
+        canvas.restore();
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5
+            ..color = border,
+        );
+        break;
+      case PathStyle.zone:
+        canvas.drawRect(rect, Paint()..color = color);
+        if (p.borderColor != null) {
+          canvas.drawRect(
+            rect.deflate(2),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3
+              ..color = Color(p.borderColor!),
+          );
+        }
+        break;
+      case PathStyle.boardwalk:
+        canvas.drawRect(
+          rect.inflate(5),
+          Paint()..color = const Color(0x22000000),
+        );
+        canvas.drawRect(rect, Paint()..color = border);
+        final planks = rect.deflate(7);
+        canvas.drawRect(planks, Paint()..color = color);
+        final seam = Paint()
+          ..color = _mixColor(color, const Color(0xFF5B3A1E), 0.4)
+          ..strokeWidth = 2;
+        final nail = Paint()..color = _mixColor(color, Colors.black, 0.45);
+        for (double y = planks.top + 30; y < planks.bottom; y += 30) {
+          canvas.drawLine(
+            Offset(planks.left, y),
+            Offset(planks.right, y),
+            seam,
+          );
+        }
+        for (double y = planks.top + 15; y < planks.bottom; y += 30) {
+          canvas.drawCircle(Offset(planks.left + 12, y), 2, nail);
+          canvas.drawCircle(Offset(planks.right - 12, y), 2, nail);
+        }
+        break;
+    }
+  }
+}
+
+/// An ambient townsperson inside a room. Stands still or walks a short
+/// back-and-forth route, and offers a Talk action when the player is
+/// close. Never blocks movement.
+class InteriorNpcBlock extends PositionComponent implements Interactable {
+  final InteriorNpc npc;
+  static const double kHeight = 72;
+
+  final Vector2 _start;
+  final Vector2 _end;
+  bool get _walks => npc.walkToX != null && npc.walkToY != null;
+
+  double _t = 0;
+  int _dir = 1;
+  double _pause = 0;
+  double _phase = 0;
+  double _stride = 0;
+  double _idle = 0;
+  double _facing;
+  late final TextPainter _namePainter;
+
+  InteriorNpcBlock({required this.npc})
+    : _start = Vector2(npc.x, npc.y),
+      _end = Vector2(npc.walkToX ?? npc.x, npc.walkToY ?? npc.y),
+      _facing = npc.facing,
+      super(
+        position: Vector2(npc.x, npc.y),
+        size: Vector2(kHeight * 44 / 96, kHeight),
+        anchor: Anchor.bottomCenter,
+        priority: 50,
+      ) {
+    if (npc.walkToX != null && npc.walkToY != null) _pause = 0.6;
+    _namePainter = TextPainter(
+      text: TextSpan(
+        text: npc.name,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
+
+  @override
+  String get interactId => 'npc_${npc.name}_${npc.x.toInt()}_${npc.y.toInt()}';
+
+  @override
+  String get interactLabel => 'Talk to ${npc.name}';
+
+  @override
+  bool get isSeat => false;
+
+  @override
+  Vector2 get interactPosition => Vector2(position.x, position.y - 34);
+
+  @override
+  Rect get touchRect => Rect.fromCenter(
+    center: Offset(position.x, position.y - 26),
+    width: 104,
+    height: 118,
+  );
+
+  @override
+  Future<void> onInteract(LifeInteractContext ctx) async {
+    ctx.showMessage(npc.message);
+  }
+
+  @override
+  void update(double dt) {
+    var moving = false;
+    if (_walks) {
+      if (_pause > 0) {
+        _pause -= dt;
+      } else {
+        final dist = _start.distanceTo(_end);
+        if (dist > 0.01) {
+          moving = true;
+          _t += _dir * npc.speed * dt / dist;
+          if (_t >= 1) {
+            _t = 1;
+            _dir = -1;
+            _pause = 1.2;
+          } else if (_t <= 0) {
+            _t = 0;
+            _dir = 1;
+            _pause = 1.2;
+          }
+          position.setFrom(_start + (_end - _start) * _t);
+          final dx = (_end.x - _start.x) * _dir;
+          if (dx.abs() > 4) _facing = dx > 0 ? 1 : -1;
+          _phase += dt * 8.4;
+        }
+      }
+    }
+    final wanted = moving ? 1.0 : 0.0;
+    _stride += (wanted - _stride) * (dt * 8).clamp(0.0, 1.0);
+    _idle += dt * 2.2 + (moving ? 0 : dt);
+    super.update(dt);
+  }
+
+  @override
+  void render(Canvas canvas) {
+    drawStickFigure(
+      canvas,
+      width: size.x,
+      height: size.y,
+      phase: _phase,
+      stride: _stride,
+      facing: _facing,
+      idle: _idle,
+      shirt: Color(npc.shirt),
+      skin: Color(npc.skin),
+      hair: Color(npc.hair),
+      shorts: const Color(0xFF5B6E8C),
+    );
+    // Small name chip above the head.
+    final tp = _namePainter;
+    final cx = size.x / 2;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(cx, -8),
+          width: tp.width + 14,
+          height: tp.height + 6,
+        ),
+        const Radius.circular(7),
+      ),
+      Paint()..color = const Color(0xB32B211B),
+    );
+    tp.paint(canvas, Offset(cx - tp.width / 2, -8 - tp.height / 2));
   }
 }
 

@@ -12,7 +12,12 @@ class MiniMapBlock {
   final bool isMarker;
   final String? label;
 
-  const MiniMapBlock(this.rect, this.color, {this.isMarker = false, this.label});
+  const MiniMapBlock(
+    this.rect,
+    this.color, {
+    this.isMarker = false,
+    this.label,
+  });
 
   factory MiniMapBlock.at(double x, double y, double size, Color color) =>
       MiniMapBlock(
@@ -119,6 +124,11 @@ class MiniMapScene {
         ),
         Color(layout.trimColor),
       ),
+      for (final wall in layout.walls)
+        MiniMapBlock(
+          Rect.fromLTWH(wall.x, wall.y, wall.w, wall.h),
+          Color(layout.trimColor),
+        ),
       for (final prop in layout.props)
         MiniMapBlock(
           Rect.fromLTWH(prop.x, prop.y, prop.w, prop.h),
