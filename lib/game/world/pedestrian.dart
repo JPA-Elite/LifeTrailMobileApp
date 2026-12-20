@@ -18,6 +18,9 @@ class Pedestrian extends PositionComponent {
   final Color hair;
   final double walkSpeed;
 
+  /// Look variation (0-4): hair style, outfit style and face details.
+  final int variant;
+
   /// Position at the start of the current frame, for stable collision.
   final Vector2 previousPosition = Vector2.zero();
 
@@ -36,6 +39,7 @@ class Pedestrian extends PositionComponent {
     this.skin = const Color(0xFFF2C9A4),
     this.hair = const Color(0xFF3E2C22),
     this.walkSpeed = 70,
+    this.variant = 0,
   }) : target = target.clone(),
        super(
          position: spawn,
@@ -101,6 +105,7 @@ class Pedestrian extends PositionComponent {
       shirt: shirt,
       skin: skin,
       hair: hair,
+      variant: variant,
     );
   }
 }

@@ -5,7 +5,7 @@ import '../../models/outfit.dart';
 import '../world/feet_collision.dart';
 import 'stick_figure.dart';
 
-/// The player: an articulated stick figure with a walk / run cycle.
+/// The player: a chibi cartoon character with a walk / run cycle.
 class PlayerComponent extends PositionComponent {
   Vector2 moveInput = Vector2.zero();
   bool running = false;
@@ -87,9 +87,11 @@ class PlayerComponent extends PositionComponent {
 
     if (isMoving) {
       final direction = moveInput.normalized();
-      final strength = ((moveInput.length - stickDeadband) /
-              (1.0 - stickDeadband))
-          .clamp(0.0, 1.0);
+      final strength =
+          ((moveInput.length - stickDeadband) / (1.0 - stickDeadband)).clamp(
+            0.0,
+            1.0,
+          );
       position += direction * speed * strength * dt;
       if (direction.x.abs() > 0.15) {
         _facing = direction.x >= 0 ? 1 : -1;
@@ -105,10 +107,19 @@ class PlayerComponent extends PositionComponent {
     super.update(dt);
   }
 
+  /// Key-art jacket color: the player always wears the blue jacket from
+  /// the cover, over a hoodie colored by the chosen top.
+  static const Color jacketColor = Color(0xFF2E5EA8);
+
   @override
   void render(Canvas canvas) {
     final tee = OutfitCatalog.shirtAt(_shirtIndex);
     final bottoms = OutfitCatalog.shortsAt(_shortsIndex);
+    // Solid starter top (Coral Classic) shows its cream trim as a white
+    // hoodie, matching the cover art; patterned tops tint the hoodie.
+    final hoodie = tee.pattern == OutfitPattern.solid
+        ? Color.lerp(tee.accent, Colors.white, 0.55)!
+        : Color.lerp(tee.primary, Colors.white, 0.7)!;
     drawStickFigure(
       canvas,
       width: size.x,
@@ -124,6 +135,9 @@ class PlayerComponent extends PositionComponent {
       shorts: bottoms.primary,
       shortsAccent: bottoms.accent,
       shortsPattern: bottoms.pattern,
+      jacket: jacketColor,
+      hoodie: hoodie,
+      backpack: true,
     );
   }
 }

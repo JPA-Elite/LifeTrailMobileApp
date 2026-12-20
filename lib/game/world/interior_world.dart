@@ -1381,6 +1381,8 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
 
   @override
   void render(Canvas canvas) {
+    final variant =
+        npc.name.codeUnits.fold<int>(0, (sum, unit) => sum + unit) % 5;
     drawStickFigure(
       canvas,
       width: size.x,
@@ -1393,6 +1395,7 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
       skin: Color(npc.skin),
       hair: Color(npc.hair),
       shorts: const Color(0xFF5B6E8C),
+      variant: variant,
     );
     // Small name chip above the head.
     final tp = _namePainter;

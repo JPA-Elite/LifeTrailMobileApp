@@ -204,6 +204,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
         shirt: shirts[i % shirts.length],
         hair: hairs[i % hairs.length],
         walkSpeed: 58 + random.nextDouble() * 32,
+        variant: i % 5,
       );
       walker.pickTarget(bands);
       // Spread everyone out so they do not drift as one crowd, and keep the
