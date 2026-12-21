@@ -20,28 +20,21 @@ class GameHud extends ConsumerWidget {
       top: 0,
       left: 0,
       right: 0,
-      child: SafeArea(
-        // Top inset only: left/right system insets (camera cutout in
-        // landscape Android) otherwise pad one side more and look
-        // "spacious on the left". Full-bleed sides keep it symmetric.
-        top: true,
-        bottom: false,
-        left: false,
-        right: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: belowRight == null
-              ? _cardsRow(state)
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _cardsRow(state),
-                    const SizedBox(height: 6),
-                    Align(alignment: Alignment.topRight, child: belowRight!),
-                  ],
-                ),
-        ),
+      // 2px top margin: the 3 cards sit almost flush against the top edge.
+      // Side and bottom margins stay symmetric.
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
+        child: belowRight == null
+            ? _cardsRow(state)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _cardsRow(state),
+                  const SizedBox(height: 6),
+                  Align(alignment: Alignment.topRight, child: belowRight!),
+                ],
+              ),
       ),
     );
   }
