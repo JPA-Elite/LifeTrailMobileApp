@@ -1103,7 +1103,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           ),
           if (_message.isNotEmpty)
             Positioned(
-              top: 90,
+              top: 102,
               left: 0,
               right: 0,
               child: Center(
@@ -1182,7 +1182,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 12,
+              bottom: 24,
               child: Center(
                 child: SafeArea(
                   child: Chip(

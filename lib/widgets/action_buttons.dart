@@ -28,11 +28,11 @@ class ActionButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Positioned(
-      right: 12,
-      bottom: 12,
+      right: 24,
+      bottom: 24,
       child: SafeArea(
         // Bottom inset only so left/right gutters stay symmetric
-        // (matching the joystick's 12px) on cutout phones.
+        // (matching the joystick's 24px margin) on cutout phones.
         top: false,
         left: false,
         right: false,

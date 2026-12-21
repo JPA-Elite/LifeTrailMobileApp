@@ -25,7 +25,7 @@ class DialogueBox extends ConsumerWidget {
       alignment: Alignment.bottomCenter,
       child: Container(
         width: sheetW,
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: const EdgeInsets.only(bottom: 24),
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -149,100 +149,100 @@ class DialogueBox extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-              if (node.choices.isEmpty)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: onNext,
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                    label: const Text('Next'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2E7D5B),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                ...node.choices.map((c) {
-                  // Summertime Saga: show requirement-gated choices as disabled with hint
-                  final relCandidates = gs.npcs.values
-                      .where(
-                        (n) =>
-                            n.dialogueId.toLowerCase() ==
-                                node.speaker.toLowerCase() ||
-                            n.name == node.speaker,
-                      )
-                      .toList();
-                  final npcRel = relCandidates.isNotEmpty
-                      ? relCandidates.first.relationship
-                      : 0;
-                  final avail = c.isAvailable(
-                    relationship: npcRel,
-                    flags: gs.flags,
-                    charm: gs.player.charm,
-                    intelligence: gs.player.intelligence,
-                    strength: gs.player.strength,
-                  );
-                  String label = c.text;
-                  if (!avail) {
-                    final reqs = <String>[];
-                    if (c.requiresRelationship > 0) {
-                      reqs.add('Rel ${c.requiresRelationship}');
-                    }
-                    if (c.requiresCharm > 0) {
-                      reqs.add('Charm ${c.requiresCharm}');
-                    }
-                    if (c.requiresIntelligence > 0) {
-                      reqs.add('Int ${c.requiresIntelligence}');
-                    }
-                    if (c.requiresStrength > 0) {
-                      reqs.add('Str ${c.requiresStrength}');
-                    }
-                    if (c.requiresFlag != null) {
-                      reqs.add('Flag ${c.requiresFlag}');
-                    }
-                    if (reqs.isNotEmpty) {
-                      label += ' (${reqs.join(', ')})';
-                    }
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: FilledButton.tonalIcon(
-                      onPressed: avail ? () => onChoice(c) : null,
-                      icon: Icon(
-                        avail
-                            ? Icons.chat_bubble_outline_rounded
-                            : Icons.lock_outline_rounded,
-                        size: 18,
-                      ),
-                      label: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(label),
-                      ),
+                if (node.choices.isEmpty)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: onNext,
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                      label: const Text('Next'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: avail
-                            ? const Color(0xFF2E7D5B)
-                            : Colors.grey.shade300,
-                        foregroundColor: avail
-                            ? Colors.white
-                            : Colors.black54,
+                        backgroundColor: const Color(0xFF2E7D5B),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
+                          horizontal: 20,
                           vertical: 12,
                         ),
                       ),
                     ),
-                  );
-                }),
+                  )
+                else
+                  ...node.choices.map((c) {
+                    // Summertime Saga: show requirement-gated choices as disabled with hint
+                    final relCandidates = gs.npcs.values
+                        .where(
+                          (n) =>
+                              n.dialogueId.toLowerCase() ==
+                                  node.speaker.toLowerCase() ||
+                              n.name == node.speaker,
+                        )
+                        .toList();
+                    final npcRel = relCandidates.isNotEmpty
+                        ? relCandidates.first.relationship
+                        : 0;
+                    final avail = c.isAvailable(
+                      relationship: npcRel,
+                      flags: gs.flags,
+                      charm: gs.player.charm,
+                      intelligence: gs.player.intelligence,
+                      strength: gs.player.strength,
+                    );
+                    String label = c.text;
+                    if (!avail) {
+                      final reqs = <String>[];
+                      if (c.requiresRelationship > 0) {
+                        reqs.add('Rel ${c.requiresRelationship}');
+                      }
+                      if (c.requiresCharm > 0) {
+                        reqs.add('Charm ${c.requiresCharm}');
+                      }
+                      if (c.requiresIntelligence > 0) {
+                        reqs.add('Int ${c.requiresIntelligence}');
+                      }
+                      if (c.requiresStrength > 0) {
+                        reqs.add('Str ${c.requiresStrength}');
+                      }
+                      if (c.requiresFlag != null) {
+                        reqs.add('Flag ${c.requiresFlag}');
+                      }
+                      if (reqs.isNotEmpty) {
+                        label += ' (${reqs.join(', ')})';
+                      }
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: FilledButton.tonalIcon(
+                        onPressed: avail ? () => onChoice(c) : null,
+                        icon: Icon(
+                          avail
+                              ? Icons.chat_bubble_outline_rounded
+                              : Icons.lock_outline_rounded,
+                          size: 18,
+                        ),
+                        label: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(label),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: avail
+                              ? const Color(0xFF2E7D5B)
+                              : Colors.grey.shade300,
+                          foregroundColor: avail
+                              ? Colors.white
+                              : Colors.black54,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
               ],
             ),
           ),

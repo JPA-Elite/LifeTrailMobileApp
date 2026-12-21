@@ -223,9 +223,10 @@ class LifeGame extends FlameGame {
     final stick = JoystickComponent(
       knob: CircleComponent(radius: 28, paint: knobPaint),
       background: CircleComponent(radius: 64, paint: bgPaint),
-      // Symmetric with ActionButtons (right: 12, bottom: 12) so the
-      // left and right gutters match on landscape phones.
-      margin: const EdgeInsets.only(left: 12, bottom: 12),
+      // Generous side/bottom margin, symmetric with ActionButtons so the
+      // left and right gutters match on portrait and landscape phones.
+      // Keep top at 0: Flame places the joystick at the top when top is set.
+      margin: const EdgeInsets.only(left: 24, bottom: 24),
     );
     joystick = stick;
     camera.viewport.add(stick);

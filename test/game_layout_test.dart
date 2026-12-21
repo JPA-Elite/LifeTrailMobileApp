@@ -56,10 +56,10 @@ void main() {
 
     expect(clock.height, vitals.height);
     expect(skills.height, clock.height);
-    // Cards stay edge-to-edge with symmetric 8px gutters and 6px gaps.
+    // Cards stay edge-to-edge with symmetric 18px margins and 6px gaps.
     expect(
-      clock.width + vitals.width + skills.width + 6 + 6 + 16,
-      kScreenWidth,
+      clock.width + vitals.width + skills.width + 6 + 6 + 36,
+      closeTo(kScreenWidth, 0.01),
     );
   });
 

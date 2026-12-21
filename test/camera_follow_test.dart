@@ -10,8 +10,8 @@ import 'package:lifetrail/game/world/interior_data.dart';
 const double _screenWidth = 800;
 const double _screenHeight = 360;
 
-/// Bottom-left joystick centre for the default 12px margin / 64px radius.
-const Offset _joystickCentre = Offset(12 + 64.0, _screenHeight - 12 - 64.0);
+/// Bottom-left joystick centre for the default 24px margin / 64px radius.
+const Offset _joystickCentre = Offset(24 + 64.0, _screenHeight - 24 - 64.0);
 
 void main() {
   testWidgets('camera stays steady on furniture and inside the scene', (
