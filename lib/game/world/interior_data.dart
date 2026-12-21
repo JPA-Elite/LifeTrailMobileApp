@@ -83,6 +83,7 @@ enum FloorMarkKind {
   oilStain,
   tireTrack,
   lamp,
+  rug,
 }
 
 class InteriorFloorMark {
@@ -205,6 +206,10 @@ class InteriorProp {
   /// Uses the same display as the home sofa scene.
   final RepairRelaxArea? repairRelax;
 
+  /// When true, sitting opens the book store reading-chair relaxation scene
+  /// (the quiet nook in the manga room around the reading chair).
+  final bool bookstoreRelax;
+
   /// When true, interacting opens the full-screen wardrobe scene where the
   /// player can mix and match five tees and five shorts. Used by the home
   /// closet.
@@ -252,6 +257,7 @@ class InteriorProp {
     this.sleep = false,
     this.relaxScene = false,
     this.repairRelax,
+    this.bookstoreRelax = false,
     this.wardrobe = false,
     this.tvScene = false,
     this.cookScene = false,
@@ -2262,7 +2268,15 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
       );
 
     case 'bookstore':
-      return const InteriorLayout(
+      // The misplaced book turns up in a different corner each day.
+      const misplacedSpots = [
+        [600.0, 200.0], // Manga Room, by the window
+        [1015.0, 432.0], // Study Room, below the study desk
+        [540.0, 540.0], // Shop Floor, by the back wall
+        [1470.0, 860.0], // Shop Floor, below the counter
+      ];
+      final misplaced = misplacedSpots[(day - 1) % misplacedSpots.length];
+      return InteriorLayout(
         id: 'bookstore',
         title: 'Book Store',
         floorColor: 0xFFEFE3C6,
@@ -2271,6 +2285,24 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
         floorStyle: FloorStyle.wood,
         entryMessage: 'Paper, ink, and quiet.',
         exitMessage: 'You step back outside.',
+        // Two tall shop windows on the back wall bring daylight into the
+        // manga room and the study room.
+        windows: [
+          InteriorWindow(
+            x: 210,
+            width: 300,
+            height: 96,
+            y: 26,
+            curtains: false,
+          ),
+          InteriorWindow(
+            x: 980,
+            width: 300,
+            height: 96,
+            y: 26,
+            curtains: false,
+          ),
+        ],
         // Book store layout: two reading rooms along the back (manga on the
         // left, study guides on the right) and a wide shop floor across the
         // front with the checkout counter by the right wall.
@@ -2278,6 +2310,84 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
           InteriorRoomLabel(text: 'MANGA ROOM', x: 102, y: 164, w: 520, h: 34),
           InteriorRoomLabel(text: 'STUDY ROOM', x: 878, y: 164, w: 540, h: 34),
           InteriorRoomLabel(text: 'SHOP FLOOR', x: 580, y: 522, w: 440, h: 34),
+          // Painted floor signs for the reading nook, new arrivals and orders.
+          InteriorRoomLabel(
+            text: 'QUIET READING NOOK',
+            x: 430,
+            y: 440,
+            w: 240,
+            h: 16,
+            color: 0x997A3E00,
+          ),
+          InteriorRoomLabel(
+            text: 'NEW ARRIVALS',
+            x: 420,
+            y: 764,
+            w: 230,
+            h: 16,
+            color: 0x997A3E00,
+          ),
+          InteriorRoomLabel(
+            text: 'BOOK ORDERS',
+            x: 1030,
+            y: 742,
+            w: 140,
+            h: 14,
+            color: 0x997A3E00,
+          ),
+        ],
+        // Floor details: a woven rug under the reading chair, warm lamp pools
+        // over the nook, display table, study corner and counter, and a
+        // painted queue line in front of the checkout.
+        floorMarks: [
+          InteriorFloorMark(
+            FloorMarkKind.rug,
+            x: 430,
+            y: 250,
+            w: 260,
+            h: 220,
+            color: 0xFF8A3F3F,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 350,
+            y: 340,
+            w: 200,
+            h: 180,
+            color: 0xFFFFD98A,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 435,
+            y: 760,
+            w: 200,
+            h: 110,
+            color: 0xFFFFD98A,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 1197,
+            y: 350,
+            w: 160,
+            h: 140,
+            color: 0xFFFFD98A,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 1330,
+            y: 815,
+            w: 200,
+            h: 120,
+            color: 0xFFFFD98A,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.safetyLine,
+            x: 1250,
+            y: 820,
+            w: 200,
+            h: 8,
+            color: 0xFFE8B05A,
+          ),
         ],
         walls: [
           InteriorWall(x: 24, y: 480, w: 236, h: 20),
@@ -2328,35 +2438,79 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
           ),
         ],
 
+        // People move like a real shop team: Clerk Leni walks from the counter
+        // to the manga room, Paolo browses both reading rooms, and Mia reads
+        // by the manga shelf. Each one has a few rotating lines.
         npcs: [
           InteriorNpc(
             name: 'Clerk Leni',
-            x: 1160,
-            y: 780,
+            x: 1150,
+            y: 790,
             facing: 1,
             shirt: 0xFF8E7CC3,
-            message: 'The study guides are on the right wall.',
+            speed: 46,
+            message:
+                'Welcome in. The reading chair is free if you want a quiet '
+                'minute.',
+            extraLines: [
+              'The new arrivals are on the front table.',
+              'Order any book at the desk. It arrives the next morning.',
+              'Every event on the board earns a stamp on your club card.',
+            ],
+            route: [
+              InteriorNpcWaypoint(1150, 790, pause: 2.4),
+              InteriorNpcWaypoint(955, 880),
+              InteriorNpcWaypoint(690, 885),
+              InteriorNpcWaypoint(400, 870, pause: 2.0),
+              InteriorNpcWaypoint(348, 870),
+              InteriorNpcWaypoint(320, 430, pause: 2.6),
+            ],
           ),
           InteriorNpc(
             name: 'Paolo',
-            x: 180,
-            y: 650,
+            x: 200,
+            y: 915,
             facing: 1,
-            walkToX: 1050,
-            walkToY: 650,
             shirt: 0xFF6D9EEB,
+            speed: 46,
             message: 'I could stay in here all afternoon.',
+            extraLines: [
+              'They moved the new arrivals table again. I am not complaining.',
+              'The manga room has the best light in town.',
+              'I heard the reading challenge board gives a prize.',
+            ],
+            route: [
+              InteriorNpcWaypoint(200, 915, pause: 2.0),
+              InteriorNpcWaypoint(520, 910),
+              InteriorNpcWaypoint(820, 890),
+              InteriorNpcWaypoint(980, 880),
+              InteriorNpcWaypoint(980, 560),
+              InteriorNpcWaypoint(1115, 560),
+              InteriorNpcWaypoint(1115, 430, pause: 2.2),
+              InteriorNpcWaypoint(1270, 430, pause: 2.4),
+            ],
           ),
           InteriorNpc(
             name: 'Mia',
             x: 310,
-            y: 410,
+            y: 430,
             facing: -1,
             shirt: 0xFFC27BA0,
+            speed: 42,
             message: 'Manga is on the left wall. Start with volume one.',
+            extraLines: [
+              'The reading chair by the window is the best seat in the shop.',
+              'Magazines are cheaper by the year. Just saying.',
+              'I am on chapter forty. Do not spoil it.',
+            ],
+            route: [
+              InteriorNpcWaypoint(310, 430, pause: 2.4),
+              InteriorNpcWaypoint(175, 450, pause: 2.6),
+            ],
           ),
         ],
         props: [
+          // Checkout counter: the shop's main menu point by the entrance.
           InteriorProp(
             x: 1260,
             y: 700,
@@ -2369,6 +2523,8 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             opensMenu: true,
             venueScene: true,
           ),
+          // Manga room: the long manga shelf, the magazine rack and the
+          // reading chair by the window.
           InteriorProp(
             x: 120,
             y: 230,
@@ -2381,6 +2537,32 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             message: 'Rows of well-thumbed volumes.',
           ),
           InteriorProp(
+            x: 295,
+            y: 200,
+            w: 105,
+            h: 165,
+            color: 0xFFB45F5F,
+            art: 'bookstore_magazine_rack.png',
+            label: 'MAGAZINES',
+            interactLabel: 'Flip through the magazines',
+          ),
+          InteriorProp(
+            x: 480,
+            y: 270,
+            w: 150,
+            h: 145,
+            color: 0xFF7A3E3E,
+            art: 'bookstore_reading_chair.png',
+            label: 'READING CHAIR',
+            interactLabel: 'Settle into the reading chair',
+            sit: true,
+            bookstoreRelax: true,
+            message:
+                'A deep armchair with a lamp beside it. A book lies open '
+                'on the arm.',
+          ),
+          // Study room: study guides, a study desk and the stationery corner.
+          InteriorProp(
             x: 1350,
             y: 230,
             w: 110,
@@ -2390,6 +2572,110 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             label: 'STUDY',
             interactLabel: 'Browse study guides',
             message: 'Algebra guides, slightly cheaper than school.',
+          ),
+          InteriorProp(
+            x: 790,
+            y: 280,
+            w: 190,
+            h: 160,
+            color: 0xFF8A5A34,
+            art: 'bookstore_study_desk.png',
+            label: 'STUDY DESK',
+            interactLabel: 'Use the study desk',
+          ),
+          InteriorProp(
+            x: 1070,
+            y: 200,
+            w: 115,
+            h: 160,
+            color: 0xFF6D9EEB,
+            art: 'bookstore_stationery.png',
+            label: 'STATIONERY',
+            interactLabel: 'Browse the stationery shelf',
+          ),
+          // Shop floor: new arrivals, the community board, the reading
+          // challenge easel, the store radio, orders, the club card and the
+          // shop cat by the counter.
+          InteriorProp(
+            x: 435,
+            y: 610,
+            w: 200,
+            h: 150,
+            color: 0xFF7A5538,
+            art: 'bookstore_display_table.png',
+            label: 'NEW ARRIVALS',
+            interactLabel: 'Browse the new arrivals table',
+          ),
+          InteriorProp(
+            x: 60,
+            y: 585,
+            w: 135,
+            h: 150,
+            color: 0xFF9C6A38,
+            art: 'bookstore_event_board.png',
+            label: 'EVENT BOARD',
+            interactLabel: 'Read the community board',
+          ),
+          InteriorProp(
+            x: 60,
+            y: 750,
+            w: 125,
+            h: 160,
+            color: 0xFF2F4F3F,
+            art: 'bookstore_challenge_board.png',
+            label: 'CHALLENGE BOARD',
+            interactLabel: 'Look at the reading challenge',
+          ),
+          InteriorProp(
+            x: 215,
+            y: 800,
+            w: 90,
+            h: 106,
+            color: 0xFF6B4A2E,
+            art: 'bookstore_radio.png',
+            label: 'RADIO',
+            interactLabel: 'Tune the store radio',
+          ),
+          InteriorProp(
+            x: 1015,
+            y: 610,
+            w: 165,
+            h: 124,
+            color: 0xFF8A5A34,
+            art: 'bookstore_order_desk.png',
+            label: 'BOOK ORDERS',
+            interactLabel: 'Visit the book order desk',
+          ),
+          InteriorProp(
+            x: 1182,
+            y: 630,
+            w: 70,
+            h: 75,
+            color: 0xFFB9A15C,
+            art: 'bookstore_club_card.png',
+            label: 'CLUB CARD',
+            interactLabel: 'Check the readers club card',
+          ),
+          InteriorProp(
+            x: 1455,
+            y: 705,
+            w: 80,
+            h: 75,
+            color: 0xFF8A8A8A,
+            art: 'bookstore_cat.png',
+            label: 'SHOP CAT',
+            interactLabel: 'See the shop cat',
+          ),
+          // The misplaced book moves to a new corner each day.
+          InteriorProp(
+            x: misplaced[0],
+            y: misplaced[1],
+            w: 58,
+            h: 42,
+            color: 0xFFB04A3A,
+            art: 'bookstore_misfiled_book.png',
+            label: 'MISPLACED BOOK',
+            interactLabel: 'Pick up the misplaced book',
           ),
         ],
       );

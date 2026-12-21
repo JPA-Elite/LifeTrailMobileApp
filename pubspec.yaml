@@ -67,9 +67,21 @@ flutter:
     - assets/images/beach_lifeguard.png
     - assets/images/beach_shore.png
     - assets/images/beach_umbrella.png
+    - assets/images/bookstore_cat.png
+    - assets/images/bookstore_challenge_board.png
+    - assets/images/bookstore_club_card.png
     - assets/images/bookstore_counter.png
+    - assets/images/bookstore_display_table.png
+    - assets/images/bookstore_event_board.png
+    - assets/images/bookstore_magazine_rack.png
     - assets/images/bookstore_manga.png
+    - assets/images/bookstore_misfiled_book.png
+    - assets/images/bookstore_order_desk.png
+    - assets/images/bookstore_radio.png
+    - assets/images/bookstore_reading_chair.png
+    - assets/images/bookstore_stationery.png
     - assets/images/bookstore_study.png
+    - assets/images/bookstore_study_desk.png
     - assets/images/cafe_counter.png
     - assets/images/cafe_espresso.png
     - assets/images/cafe_table.png

@@ -36,6 +36,9 @@ enum RelaxSpot {
 
   /// The plastic waiting chairs in the repair-shop service hall.
   waitingChair,
+
+  /// The reading chair in the book store's manga room.
+  readingChair,
 }
 
 /// Opt-in marker for seats that should open the dedicated relaxation scene

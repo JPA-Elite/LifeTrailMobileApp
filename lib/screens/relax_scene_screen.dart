@@ -75,6 +75,7 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
     RelaxSpot.bench => _benchStyle,
     RelaxSpot.workbench => _workbenchStyle,
     RelaxSpot.waitingChair => _waitingChairStyle,
+    RelaxSpot.readingChair => _readingChairStyle,
     RelaxSpot.sofa => _sofaStyle,
   };
 
@@ -642,6 +643,35 @@ const _waitingChairStyle = _SpotStyle(
     'Sunlight warms the floor by the shop window.',
     'The job board rustles in the draft.',
     'Nothing to do but wait a little longer.',
+  ],
+);
+
+const _readingChairStyle = _SpotStyle(
+  header: 'Book store · Quiet reading nook',
+  tagline: 'A quiet page-turn in the reading chair.',
+  quietPill: 'A quiet moment',
+  settleIn: 'Settle in and let the book shop slow down…',
+  leaveLabel: 'Leave the reading chair',
+  icon: Icons.chrome_reader_mode,
+  iconGradient: [Color(0xFF8A5A34), Color(0xFF5A3318)],
+  iconTint: Color(0xFFFFE3B0),
+  background: Color(0xFF171009),
+  panelBackground: Color(0xFF171009),
+  label: Color(0xFFF3E8D6),
+  subtitle: Color(0xFFC7B59A),
+  muted: Color(0xFFA8947A),
+  quote: Color(0xFFE0D2BC),
+  faint: Color(0xFF8A7A61),
+  buttonColor: Color(0xFFE8A06A),
+  barColors: [Color(0xFFFFB46B), Color(0xFFFFD98A)],
+  thoughts: [
+    'Pages turn somewhere behind you.',
+    'The reading lamp throws a warm circle of light.',
+    'The shop cat snores softly by the counter.',
+    'Manga spines line the shelf in bright rows.',
+    'The window lets in a quiet square of afternoon.',
+    'You turn one more page, slowly.',
+    'Nothing to do but read a little longer.',
   ],
 );
 

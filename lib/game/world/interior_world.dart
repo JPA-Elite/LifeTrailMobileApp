@@ -695,7 +695,10 @@ class InteriorPropBlock extends RectangleComponent
 
   @override
   bool get opensRelaxScene =>
-      prop.relaxScene || prop.repairRelax != null || _isBench;
+      prop.relaxScene ||
+      prop.repairRelax != null ||
+      prop.bookstoreRelax ||
+      _isBench;
 
   @override
   RelaxSpot get relaxSpot => prop.relaxScene
@@ -704,6 +707,8 @@ class InteriorPropBlock extends RectangleComponent
       ? RelaxSpot.workbench
       : prop.repairRelax == RepairRelaxArea.waitingChair
       ? RelaxSpot.waitingChair
+      : prop.bookstoreRelax
+      ? RelaxSpot.readingChair
       : RelaxSpot.bench;
 
   @override
@@ -1455,6 +1460,60 @@ class _FloorBackdrop extends PositionComponent {
             ..strokeWidth = 2.5
             ..color = const Color(0xFF23272B),
         );
+        break;
+      case FloorMarkKind.rug:
+        // A woven rug with a darker border, cream inner trim and a diamond
+        // weave. Sits under the furniture as a soft patch of colour.
+        final rr = RRect.fromRectAndRadius(rect, const Radius.circular(16));
+        canvas.drawRRect(
+          rr.shift(const Offset(4, 6)),
+          Paint()..color = const Color(0x33000000),
+        );
+        canvas.drawRRect(rr, Paint()..color = color.withValues(alpha: 0.92));
+        canvas.drawRRect(
+          rr,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5
+            ..color = _mixColor(color, Colors.black, 0.28),
+        );
+        canvas.drawRRect(
+          rr.deflate(13),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..color = _mixColor(
+              color,
+              const Color(0xFFF4E3C0),
+              0.55,
+            ).withValues(alpha: 0.9),
+        );
+        final weave = Paint()
+          ..color = _mixColor(
+            color,
+            const Color(0xFFF4E3C0),
+            0.45,
+          ).withValues(alpha: 0.45)
+          ..strokeWidth = 2;
+        canvas.save();
+        canvas.clipRRect(rr.deflate(18));
+        for (
+          double x = rect.left - rect.height;
+          x < rect.right + rect.height;
+          x += 34
+        ) {
+          canvas.drawLine(
+            Offset(x, rect.top),
+            Offset(x + rect.height, rect.bottom),
+            weave,
+          );
+          canvas.drawLine(
+            Offset(x + rect.height, rect.top),
+            Offset(x, rect.bottom),
+            weave,
+          );
+        }
+        canvas.restore();
         break;
     }
   }

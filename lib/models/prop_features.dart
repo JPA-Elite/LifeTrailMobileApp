@@ -33,9 +33,11 @@ class PropFeatureCatalog {
 
   static PropFeature? forArt(String? art) => art == null ? null : _byArt[art];
 
-  /// Props that open a feature scene built from live game state (daily job
-  /// board, tip jar, parts phone, radio, chalkboard, loose wrench). Their
-  /// venue text and actions are assembled in `repairShopFeatureVenue`.
+  /// Props that open a feature scene built from live game state. The repair
+  /// shop scenes (daily job board, tip jar, parts phone, radio, chalkboard,
+  /// loose wrench) are assembled in `repairShopFeatureVenue`; the book store
+  /// scenes (event board, club card, reading challenge, radio, order desk,
+  /// misplaced book) are assembled in `bookstoreFeatureVenue`.
   static const Set<String> statefulKeys = {
     'repair_job_board.png',
     'repair_chalkboard.png',
@@ -43,6 +45,12 @@ class PropFeatureCatalog {
     'repair_phone.png',
     'repair_tip_jar.png',
     'repair_wrench.png',
+    'bookstore_event_board.png',
+    'bookstore_challenge_board.png',
+    'bookstore_radio.png',
+    'bookstore_order_desk.png',
+    'bookstore_club_card.png',
+    'bookstore_misfiled_book.png',
   };
 
   /// True when this art opens any feature scene (static or stateful).
@@ -1158,6 +1166,236 @@ class PropFeatureCatalog {
           minutes: 15,
           energyDelta: -4,
           intelligence: 1,
+        ),
+      ],
+    ),
+    'bookstore_display_table.png': const PropFeature(
+      key: 'bookstore_display_table.png',
+      title: 'New Arrivals Table',
+      subtitle: 'Paper & ink · Book Store',
+      tagline: 'Fresh hardcovers, spines still crisp.',
+      intro:
+          'A low wooden table is stacked with this week’s new hardcovers. '
+          'A small tent card reads: “New arrivals — take a peek.”',
+      icon: Icons.fiber_new_rounded,
+      actions: [
+        VenueAction(
+          id: 'browse_new_arrivals',
+          label: 'Browse the new arrivals',
+          detail: 'Three books, three back covers.',
+          blurb:
+              'You turn the books over and read the blurbs. One is about '
+              'a lighthouse. Mood +1.',
+          icon: Icons.menu_book_rounded,
+          minutes: 10,
+          energyDelta: -2,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'read_first_page',
+          label: 'Read the first page of a novel',
+          detail: 'Standing up, like everyone else.',
+          blurb:
+              'The opening line hooks you right away. You finish the page '
+              'without noticing. Intelligence +1, Mood +1.',
+          icon: Icons.chrome_reader_mode_rounded,
+          minutes: 15,
+          energyDelta: -2,
+          intelligence: 1,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'buy_hardcover',
+          label: 'Buy a new hardcover',
+          detail: 'The lighthouse one.',
+          blurb:
+              'You tuck the novel under your arm and promise to start it '
+              'tonight. Mood +2.',
+          icon: Icons.shopping_bag_rounded,
+          moneyCost: 60,
+          minutes: 5,
+          happiness: 2,
+          setFlag: 'bought_novel',
+        ),
+      ],
+    ),
+    'bookstore_magazine_rack.png': const PropFeature(
+      key: 'bookstore_magazine_rack.png',
+      title: 'Magazine Rack',
+      subtitle: 'Paper & ink · Book Store',
+      tagline: 'Covers bright enough to call you over.',
+      intro:
+          'A wooden rack holds a spread of magazines: comics, cooking, cars '
+          'and a monthly about hiking trails. Most of them lean a little.',
+      icon: Icons.newspaper_rounded,
+      actions: [
+        VenueAction(
+          id: 'flip_magazines',
+          label: 'Flip through the magazines',
+          detail: 'Just looking for one good cover.',
+          blurb: 'You leaf through three magazines in a row. Mood +1.',
+          icon: Icons.auto_stories_rounded,
+          minutes: 10,
+          energyDelta: -1,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'read_trail_article',
+          label: 'Read an article on hiking trails',
+          detail: 'A ridge, a waterfall, a long weekend.',
+          blurb:
+              'You memorize the trail names and the best season to go. '
+              'Intelligence +1, Mood +1.',
+          icon: Icons.terrain_rounded,
+          minutes: 15,
+          energyDelta: -2,
+          intelligence: 1,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'buy_magazine',
+          label: 'Buy an issue',
+          detail: 'The hiking one, to keep.',
+          blurb: 'You roll it under your arm with a smile. Mood +1.',
+          icon: Icons.shopping_bag_rounded,
+          moneyCost: 25,
+          minutes: 5,
+          happiness: 1,
+          setFlag: 'bought_magazine',
+        ),
+      ],
+    ),
+    'bookstore_study_desk.png': const PropFeature(
+      key: 'bookstore_study_desk.png',
+      title: 'Study Desk',
+      subtitle: 'Paper & ink · Book Store',
+      tagline: 'A lamp, a notebook, and quiet.',
+      intro:
+          'A wooden study desk sits under a green desk lamp. An open '
+          'textbook, a pencil and a page of notes wait for the next reader.',
+      icon: Icons.desk_rounded,
+      actions: [
+        VenueAction(
+          id: 'desk_study',
+          label: 'Study at the desk for a while',
+          detail: 'The shop hums quietly around you.',
+          blurb:
+              'You work through a whole chapter under the lamp. '
+              'Education +1, Intelligence +1.',
+          icon: Icons.school_rounded,
+          minutes: 45,
+          energyDelta: -8,
+          education: 1,
+          intelligence: 1,
+        ),
+        VenueAction(
+          id: 'desk_practice',
+          label: 'Work through practice problems',
+          detail: 'Six problems, one pencil.',
+          blurb: 'You check every answer twice. Intelligence +1.',
+          icon: Icons.calculate_rounded,
+          minutes: 25,
+          energyDelta: -5,
+          intelligence: 1,
+        ),
+        VenueAction(
+          id: 'desk_notes',
+          label: 'Copy neat notes into your notebook',
+          detail: 'Tidy lines, clear headings.',
+          blurb: 'Your notes look ready for exam week. Education +1.',
+          icon: Icons.edit_note_rounded,
+          minutes: 15,
+          energyDelta: -2,
+          education: 1,
+        ),
+      ],
+    ),
+    'bookstore_stationery.png': const PropFeature(
+      key: 'bookstore_stationery.png',
+      title: 'Stationery Shelf',
+      subtitle: 'Paper & ink · Book Store',
+      tagline: 'Notebooks, pens, and a wall of colour.',
+      intro:
+          'A small wooden shelf holds stacks of notebooks, pen cups full of '
+          'pens and pencils, rolls of wrapping paper and a tray of bookmarks.',
+      icon: Icons.edit_rounded,
+      actions: [
+        VenueAction(
+          id: 'stationery_notebook',
+          label: 'Buy a fresh notebook',
+          detail: 'Blank pages are a kind of promise.',
+          blurb: 'You pick a green one and test the spine. +1 Notebook.',
+          icon: Icons.edit_note_rounded,
+          moneyCost: 20,
+          minutes: 5,
+          happiness: 1,
+          itemId: 'notebook',
+          itemCount: 1,
+        ),
+        VenueAction(
+          id: 'stationery_test_pens',
+          label: 'Test the pens on the notepad',
+          detail: 'Scribbles, loops, one very small house.',
+          blurb: 'The blue one writes like butter. You leave it on the shelf.',
+          icon: Icons.draw_rounded,
+          minutes: 5,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'stationery_bookmark',
+          label: 'Buy a bookmark',
+          detail: 'Pressed flowers under a glossy strip.',
+          blurb: 'You slip the bookmark into your pocket. Mood +1.',
+          icon: Icons.bookmark_rounded,
+          moneyCost: 10,
+          minutes: 5,
+          happiness: 1,
+          setFlag: 'bought_bookmark',
+        ),
+      ],
+    ),
+    'bookstore_cat.png': const PropFeature(
+      key: 'bookstore_cat.png',
+      title: 'Bookshop Cat',
+      subtitle: 'Paper & ink · Book Store',
+      tagline: 'Asleep on a warm stack of books.',
+      intro:
+          'A grey tabby is curled up on a stack of three hardcovers. One '
+          'ear turns toward you, but the eyes stay shut.',
+      icon: Icons.pets_rounded,
+      actions: [
+        VenueAction(
+          id: 'shopcat_pet',
+          label: 'Pet the bookshop cat',
+          detail: 'Scratch behind one ear.',
+          blurb:
+              'The cat purrs like a tiny engine and leans into your hand. '
+              'Mood +1.',
+          icon: Icons.favorite_rounded,
+          minutes: 5,
+          happiness: 1,
+          oncePerDay: true,
+          onceMessage:
+              'The cat has had enough petting for today. It tucks its nose '
+              'under a paw and goes back to sleep.',
+        ),
+        VenueAction(
+          id: 'shopcat_watch',
+          label: 'Watch the cat sleep',
+          detail: 'It twitches a whisker at some dream.',
+          blurb: 'You stand quietly for a moment. The shop feels calmer.',
+          icon: Icons.hotel_rounded,
+          minutes: 5,
+        ),
+        VenueAction(
+          id: 'shopcat_read',
+          label: 'Read a few pages beside the cat',
+          detail: 'Quiet company, soft purring.',
+          blurb: 'You read two pages while the cat snores beside you. Mood +2.',
+          icon: Icons.menu_book_rounded,
+          minutes: 20,
+          energyDelta: -2,
+          happiness: 2,
         ),
       ],
     ),

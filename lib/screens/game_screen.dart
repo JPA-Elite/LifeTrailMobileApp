@@ -28,10 +28,12 @@ import '../models/player_model.dart';
 import '../models/prop_features.dart';
 import '../models/quest_model.dart';
 import '../models/venue.dart';
+import '../game/systems/bookstore_features.dart';
 import '../game/systems/core_systems.dart';
 import '../game/systems/repair_shop_features.dart';
 import '../game/systems/venue_system.dart';
 import 'bench_relax_screen.dart';
+import 'bookstore_relax_screen.dart';
 import 'cooking_screen.dart';
 import 'dining_table_screen.dart';
 import 'phone/contacts_app.dart';
@@ -515,6 +517,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         RelaxSpot.bench => 'Relax on the bench',
         RelaxSpot.workbench => 'Take a break at the workbench',
         RelaxSpot.waitingChair => 'Wait on the waiting chair',
+        RelaxSpot.readingChair => 'Sit in the reading chair',
         RelaxSpot.sofa => 'Relax on the sofa',
       },
       barrierColor: Colors.black.withAlpha(190),
@@ -527,6 +530,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         RelaxSpot.waitingChair => const RepairShopRelaxScreen(
           spot: RelaxSpot.waitingChair,
         ),
+        RelaxSpot.readingChair => const BookstoreRelaxScreen(),
         RelaxSpot.sofa => const SofaRelaxScreen(),
       },
       transitionBuilder: (_, animation, second, child) {
@@ -560,6 +564,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             'You stand up from the workbench feeling refreshed.',
           RelaxSpot.waitingChair =>
             'You stand up from the waiting chair feeling refreshed.',
+          RelaxSpot.readingChair =>
+            'You stand up from the reading chair feeling refreshed.',
           RelaxSpot.sofa => 'You stand up feeling cozy.',
         };
         _flashMessage(message, seconds: 4);
@@ -719,6 +725,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   Future<void> _openPropVenue(String locationId, String propId) async {
     final gs = ref.read(gameStateProvider);
     final venue =
+        bookstoreFeatureVenue(gs, locationId, propId) ??
         repairShopFeatureVenue(gs, locationId, propId) ??
         PropFeatureCatalog.venueFor(locationId, propId);
     if (venue == null) {
