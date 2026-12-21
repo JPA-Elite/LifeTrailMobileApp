@@ -694,13 +694,16 @@ class InteriorPropBlock extends RectangleComponent
       _benchWord.hasMatch((prop.interactLabel ?? '').toLowerCase());
 
   @override
-  bool get opensRelaxScene => prop.relaxScene || prop.repairRelax || _isBench;
+  bool get opensRelaxScene =>
+      prop.relaxScene || prop.repairRelax != null || _isBench;
 
   @override
   RelaxSpot get relaxSpot => prop.relaxScene
       ? RelaxSpot.sofa
-      : prop.repairRelax
-      ? RelaxSpot.repair
+      : prop.repairRelax == RepairRelaxArea.workbench
+      ? RelaxSpot.workbench
+      : prop.repairRelax == RepairRelaxArea.waitingChair
+      ? RelaxSpot.waitingChair
       : RelaxSpot.bench;
 
   @override

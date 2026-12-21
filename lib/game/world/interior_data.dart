@@ -160,6 +160,15 @@ class InteriorNpc {
   });
 }
 
+/// Which part of the repair shop a seat opens in the relaxation scene.
+enum RepairRelaxArea {
+  /// The workbench in the back workshop.
+  workbench,
+
+  /// The waiting chairs in the service hall.
+  waitingChair,
+}
+
 class InteriorProp {
   final double x;
   final double y;
@@ -191,10 +200,10 @@ class InteriorProp {
   /// of the quick seat rest.
   final bool relaxScene;
 
-  /// When true, sitting opens the relaxation scene with the repair shop as
-  /// the environment (workbench and waiting chair). Uses the same display
-  /// as the home sofa scene.
-  final bool repairRelax;
+  /// When set, sitting opens the relaxation scene for that part of the
+  /// repair shop (the workshop workbench or the service-hall waiting chair).
+  /// Uses the same display as the home sofa scene.
+  final RepairRelaxArea? repairRelax;
 
   /// When true, interacting opens the full-screen wardrobe scene where the
   /// player can mix and match five tees and five shorts. Used by the home
@@ -242,7 +251,7 @@ class InteriorProp {
     this.sit,
     this.sleep = false,
     this.relaxScene = false,
-    this.repairRelax = false,
+    this.repairRelax,
     this.wardrobe = false,
     this.tvScene = false,
     this.cookScene = false,
@@ -2062,7 +2071,7 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             label: 'WAITING CHAIR',
             interactLabel: 'Sit and wait',
             sit: true,
-            repairRelax: true,
+            repairRelax: RepairRelaxArea.waitingChair,
             message: 'Plastic chairs against the wall. The cushion is cold.',
           ),
           // Creative corner: daily job board, radio, tip jar and parts phone.
@@ -2117,7 +2126,7 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             art: 'repair_workbench.png',
             label: 'WORKBENCH',
             interactLabel: 'Use the workbench',
-            repairRelax: true,
+            repairRelax: RepairRelaxArea.workbench,
           ),
           InteriorProp(
             x: 80,

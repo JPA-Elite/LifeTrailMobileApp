@@ -31,9 +31,11 @@ enum RelaxSpot {
   /// A park bench in town.
   bench,
 
-  /// A seat in the repair shop (workbench or waiting chair): same display as
-  /// the home sofa, with the repair shop as the environment.
-  repair,
+  /// The repair-shop workbench in the back workshop.
+  workbench,
+
+  /// The plastic waiting chairs in the repair-shop service hall.
+  waitingChair,
 }
 
 /// Opt-in marker for seats that should open the dedicated relaxation scene

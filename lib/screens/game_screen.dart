@@ -513,14 +513,20 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       barrierDismissible: false,
       barrierLabel: switch (spot) {
         RelaxSpot.bench => 'Relax on the bench',
-        RelaxSpot.repair => 'Take a break in the repair shop',
+        RelaxSpot.workbench => 'Take a break at the workbench',
+        RelaxSpot.waitingChair => 'Wait on the waiting chair',
         RelaxSpot.sofa => 'Relax on the sofa',
       },
       barrierColor: Colors.black.withAlpha(190),
       transitionDuration: const Duration(milliseconds: 380),
       pageBuilder: (_, animation, second) => switch (spot) {
         RelaxSpot.bench => const BenchRelaxScreen(),
-        RelaxSpot.repair => const RepairShopRelaxScreen(),
+        RelaxSpot.workbench => const RepairShopRelaxScreen(
+          spot: RelaxSpot.workbench,
+        ),
+        RelaxSpot.waitingChair => const RepairShopRelaxScreen(
+          spot: RelaxSpot.waitingChair,
+        ),
         RelaxSpot.sofa => const SofaRelaxScreen(),
       },
       transitionBuilder: (_, animation, second, child) {
@@ -550,7 +556,10 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       } else {
         final message = switch (spot) {
           RelaxSpot.bench => 'You stand up from the bench feeling refreshed.',
-          RelaxSpot.repair => 'You stand up from the seat feeling refreshed.',
+          RelaxSpot.workbench =>
+            'You stand up from the workbench feeling refreshed.',
+          RelaxSpot.waitingChair =>
+            'You stand up from the waiting chair feeling refreshed.',
           RelaxSpot.sofa => 'You stand up feeling cozy.',
         };
         _flashMessage(message, seconds: 4);

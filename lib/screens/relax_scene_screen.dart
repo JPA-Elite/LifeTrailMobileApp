@@ -73,7 +73,8 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
 
   _SpotStyle get _style => switch (widget.spot) {
     RelaxSpot.bench => _benchStyle,
-    RelaxSpot.repair => _repairStyle,
+    RelaxSpot.workbench => _workbenchStyle,
+    RelaxSpot.waitingChair => _waitingChairStyle,
     RelaxSpot.sofa => _sofaStyle,
   };
 
@@ -586,12 +587,12 @@ const _benchStyle = _SpotStyle(
   ],
 );
 
-const _repairStyle = _SpotStyle(
-  header: 'Repair shop · Fix-It Repair',
-  tagline: 'A short break while the shop hums.',
+const _workbenchStyle = _SpotStyle(
+  header: 'Repair shop · Workshop',
+  tagline: 'A short break at the workbench.',
   quietPill: 'A quiet moment',
-  settleIn: 'Settle in and let the shop slow down…',
-  leaveLabel: 'Leave the seat',
+  settleIn: 'Settle in and let the workshop slow down…',
+  leaveLabel: 'Leave the workbench',
   icon: Icons.handyman,
   iconGradient: [Color(0xFF4E7F8C), Color(0xFF2C4A56)],
   iconTint: Color(0xFFFFE3B0),
@@ -605,13 +606,42 @@ const _repairStyle = _SpotStyle(
   buttonColor: Color(0xFFE8A06A),
   barColors: [Color(0xFFFF9B6B), Color(0xFFFFC46B)],
   thoughts: [
-    'The radio murmurs an old song from the counter.',
-    'A wrench clicks softly somewhere in the workshop.',
-    'The shop cat naps on a stack of tires.',
-    'The smell of oil and rubber slowly fades.',
-    'A bike bell chimes as someone rides past the door.',
+    'The work lamp hums warm above the bench.',
+    'Wrenches sit in a neat row, waiting.',
+    'The air compressor ticks as it cools.',
+    'A chalk bike takes shape on the board.',
+    'The oil drum smells faintly of grease.',
+    'Dust drifts through the high window light.',
     'Nothing to fix for the next few minutes.',
-    'The work light hums warm above you.',
+  ],
+);
+
+const _waitingChairStyle = _SpotStyle(
+  header: 'Repair shop · Service hall',
+  tagline: 'Wait a while in the service hall.',
+  quietPill: 'A moment off your feet',
+  settleIn: 'Settle in and let the hall slow down…',
+  leaveLabel: 'Leave the waiting chair',
+  icon: Icons.event_seat,
+  iconGradient: [Color(0xFF4E8F9C), Color(0xFF2C5A66)],
+  iconTint: Color(0xFFFFE3B0),
+  background: Color(0xFF101A1C),
+  panelBackground: Color(0xFF101A1C),
+  label: Color(0xFFE4EDEC),
+  subtitle: Color(0xFFA9BDBC),
+  muted: Color(0xFF8FA3A3),
+  quote: Color(0xFFCDDDDA),
+  faint: Color(0xFF6E8484),
+  buttonColor: Color(0xFFE8A06A),
+  barColors: [Color(0xFFFF9B6B), Color(0xFFFFC46B)],
+  thoughts: [
+    'The radio murmurs an old song across the hall.',
+    'The bell on the counter waits for a customer.',
+    'A bike bell chimes as someone rides past the door.',
+    'The plastic chair creaks as you settle in.',
+    'Sunlight warms the floor by the shop window.',
+    'The job board rustles in the draft.',
+    'Nothing to do but wait a little longer.',
   ],
 );
 
