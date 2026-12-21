@@ -515,6 +515,9 @@ class LifeGame extends FlameGame {
     // Feed interiors too: furniture depth-sorts against the player.
     if (world == town) {
       town?.playerPosition = hero.position;
+      // Entrance gates open as the player walks up to them; run before the
+      // collision pass so the leaves clear in the same frame.
+      town?.updateEntranceGates(dt, hero.position);
     } else if (world is InteriorWorld) {
       world.playerPosition = hero.position;
     }

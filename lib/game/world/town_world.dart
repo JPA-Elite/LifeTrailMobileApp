@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import 'feet_collision.dart';
+import 'entrance_gate.dart';
 import 'interactable.dart';
 import 'life_world.dart';
 import 'map_data.dart';
@@ -18,6 +19,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
   final Random random;
 
   late final List<BuildingBlock> buildings;
+  late final List<EntranceGate> gates;
   late final List<StreetProp> streetProps;
   late final List<TrashBinProp> trashBins;
   final List<Pedestrian> pedestrians = [];
@@ -53,6 +55,12 @@ class TownWorld extends LifeWorld implements TrafficHost {
           ),
         )
         .toList();
+    gates = [
+      for (final loc in buildTownLocations()) EntranceGate.forLocation(loc),
+    ];
+    for (var i = 0; i < buildings.length; i++) {
+      buildings[i].entranceGate = gates[i];
+    }
     final solidDecorations = buildTownDecorations()
         .where((d) => d.solid)
         // Safety: lamps never spawn centered on asphalt or junctions —
@@ -108,6 +116,21 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final b in buildings) {
       _solids.add(b);
       add(b);
+    }
+    // Each building has a closed metal-bar entrance gate; the barred leaves
+    // are collision when shut, and the short side railings stop anyone from
+    // slipping around into the doorway court.
+    for (final gate in gates) {
+      _solids.add(gate);
+      add(gate);
+      for (final r in [gate.leftSideRect, gate.rightSideRect]) {
+        _solids.add(
+          RectangleComponent(
+            position: Vector2(r.left, r.top),
+            size: Vector2(r.width, r.height),
+          ),
+        );
+      }
     }
 
     // Standalone cash machine in band 4, on the grass between the bank
@@ -349,6 +372,13 @@ class TownWorld extends LifeWorld implements TrafficHost {
       if (!_overlapsSolid(p)) return p;
     }
     return Vector2(bestBand.center.dx, bestBand.center.dy);
+  }
+
+  /// Opens/closes the entrance gates as the player walks up to them.
+  void updateEntranceGates(double dt, Vector2 playerPosition) {
+    for (final gate in gates) {
+      gate.updateState(dt, playerPosition.x, playerPosition.y);
+    }
   }
 
   /// Where the player should stand after leaving [locationId], just in front
@@ -1521,15 +1551,26 @@ class BuildingBlock extends RectangleComponent implements Interactable {
   @override
   Vector2 get interactPosition => doorPosition;
 
+  /// The building's entrance gate: while it is closed the doorway cannot
+  /// be entered.
+  EntranceGate? entranceGate;
+
   /// Body contact: the doorway zone on the street side of the door.
   /// Tall enough (140px) to include the doorSpawn point 56px in front of
-  /// the door, so standing in front of the door targets it.
+  /// the door, so standing in front of the door targets it. Stays shut until
+  /// the entrance gate has opened for the player.
   @override
-  Rect get touchRect => Rect.fromCenter(
-    center: Offset(doorPosition.x, doorPosition.y),
-    width: 140,
-    height: 140,
-  );
+  Rect get touchRect {
+    final gate = entranceGate;
+    if (gate != null && !gate.allowsEntry) {
+      return const Rect.fromLTWH(-100000, -100000, 0, 0);
+    }
+    return Rect.fromCenter(
+      center: Offset(doorPosition.x, doorPosition.y),
+      width: 140,
+      height: 140,
+    );
+  }
 
   @override
   Future<void> onInteract(LifeInteractContext ctx) async {
