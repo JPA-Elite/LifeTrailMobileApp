@@ -85,6 +85,28 @@ flutter:
     - assets/images/cafe_counter.png
     - assets/images/cafe_espresso.png
     - assets/images/cafe_table.png
+    - assets/images/cafe_special_board.png
+    - assets/images/school_notice_board.png
+    - assets/images/plaza_lost_found.png
+    - assets/images/church_notice_board.png
+    - assets/images/park_notice_board.png
+    - assets/images/bank_rates_board.png
+    - assets/images/mall_promo_board.png
+    - assets/images/supermarket_deals_board.png
+    - assets/images/pizzahut_special_board.png
+    - assets/images/hospital_schedule_board.png
+    - assets/images/restaurant_menu_board.png
+    - assets/images/laundry_lost_sock_board.png
+    - assets/images/police_blotter.png
+    - assets/images/computer_ticket_board.png
+    - assets/images/amusement_prize_booth.png
+    - assets/images/beach_surf_board.png
+    - assets/images/fishing_catch_board.png
+    - assets/images/hotel_concierge_board.png
+    - assets/images/town_plant.png
+    - assets/images/town_water_cooler.png
+    - assets/images/town_vending.png
+    - assets/images/town_sofa.png
     - assets/images/church_altar.png
     - assets/images/church_candles.png
     - assets/images/church_pew.png

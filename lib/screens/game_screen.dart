@@ -31,6 +31,7 @@ import '../models/venue.dart';
 import '../game/systems/bookstore_features.dart';
 import '../game/systems/core_systems.dart';
 import '../game/systems/repair_shop_features.dart';
+import '../game/systems/town_features.dart';
 import '../game/systems/venue_system.dart';
 import 'bench_relax_screen.dart';
 import 'bookstore_relax_screen.dart';
@@ -44,6 +45,7 @@ import 'phone/calendar_app.dart';
 import 'phone/quests_app.dart';
 import 'relax_scene_screen.dart';
 import 'repair_relax_screen.dart';
+import 'town_relax_screen.dart';
 import 'trash_bin_screen.dart';
 import 'tv_screen.dart';
 import 'venue_scene_screen.dart';
@@ -499,7 +501,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   /// Sofa, park bench or repair-shop seat: open the dedicated relaxation
   /// scene. It adds happiness every five seconds and closes itself when the
   /// bar is full.
-  void _performRelax(RelaxSpot spot) {
+  void _performRelax(RelaxSpot spot, {String? venueId}) {
     final gs = ref.read(gameStateProvider);
     final isBench = spot == RelaxSpot.bench;
     if (gs.player.happiness >= PlayerModel.happinessMax) {
@@ -518,6 +520,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         RelaxSpot.workbench => 'Take a break at the workbench',
         RelaxSpot.waitingChair => 'Wait on the waiting chair',
         RelaxSpot.readingChair => 'Sit in the reading chair',
+        RelaxSpot.town => 'Take a quiet break',
         RelaxSpot.sofa => 'Relax on the sofa',
       },
       barrierColor: Colors.black.withAlpha(190),
@@ -531,6 +534,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           spot: RelaxSpot.waitingChair,
         ),
         RelaxSpot.readingChair => const BookstoreRelaxScreen(),
+        RelaxSpot.town => TownRelaxScreen(locationId: venueId ?? 'park'),
         RelaxSpot.sofa => const SofaRelaxScreen(),
       },
       transitionBuilder: (_, animation, second, child) {
@@ -566,6 +570,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             'You stand up from the waiting chair feeling refreshed.',
           RelaxSpot.readingChair =>
             'You stand up from the reading chair feeling refreshed.',
+          RelaxSpot.town => 'You stand up from your quiet corner refreshed.',
           RelaxSpot.sofa => 'You stand up feeling cozy.',
         };
         _flashMessage(message, seconds: 4);
@@ -725,6 +730,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   Future<void> _openPropVenue(String locationId, String propId) async {
     final gs = ref.read(gameStateProvider);
     final venue =
+        townFeatureVenue(gs, locationId, propId) ??
         bookstoreFeatureVenue(gs, locationId, propId) ??
         repairShopFeatureVenue(gs, locationId, propId) ??
         PropFeatureCatalog.venueFor(locationId, propId);
@@ -936,7 +942,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (target is RelaxationSeat) {
       final seat = target as RelaxationSeat;
       if (seat.opensRelaxScene) {
-        _performRelax(seat.relaxSpot);
+        _performRelax(seat.relaxSpot, venueId: seat.relaxVenueId);
         return;
       }
     }

@@ -1340,6 +1340,9 @@ class StreetProp extends PositionComponent
   RelaxSpot get relaxSpot => RelaxSpot.bench;
 
   @override
+  String? get relaxVenueId => null;
+
+  @override
   Vector2 get interactPosition => Vector2(decoration.x, decoration.y);
 
   /// Body contact: the bench's footprint plus a small margin (the player's

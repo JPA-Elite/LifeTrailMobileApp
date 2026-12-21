@@ -36,6 +36,7 @@ class RelaxSceneScreen extends ConsumerStatefulWidget {
     super.key,
     required this.spot,
     required this.painterBuilder,
+    this.styleOverride,
   });
 
   /// Which seat flavour to present (copy, palette and seat art).
@@ -43,6 +44,10 @@ class RelaxSceneScreen extends ConsumerStatefulWidget {
 
   /// Paints the animated scene behind the controls.
   final RelaxScenePainterBuilder painterBuilder;
+
+  /// Optional copy and palette to use instead of the built-in per-spot one.
+  /// Town building nooks pass their own theme here.
+  final RelaxSpotStyle? styleOverride;
 
   @override
   ConsumerState<RelaxSceneScreen> createState() => _RelaxSceneScreenState();
@@ -71,13 +76,16 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
   static const int _maxHappiness = PlayerModel.happinessMax;
   static const Duration _celebrationTime = Duration(milliseconds: 1900);
 
-  _SpotStyle get _style => switch (widget.spot) {
-    RelaxSpot.bench => _benchStyle,
-    RelaxSpot.workbench => _workbenchStyle,
-    RelaxSpot.waitingChair => _waitingChairStyle,
-    RelaxSpot.readingChair => _readingChairStyle,
-    RelaxSpot.sofa => _sofaStyle,
-  };
+  RelaxSpotStyle get _style =>
+      widget.styleOverride ??
+      switch (widget.spot) {
+        RelaxSpot.bench => _benchStyle,
+        RelaxSpot.workbench => _workbenchStyle,
+        RelaxSpot.waitingChair => _waitingChairStyle,
+        RelaxSpot.readingChair => _readingChairStyle,
+        RelaxSpot.town => _benchStyle,
+        RelaxSpot.sofa => _sofaStyle,
+      };
 
   late final AnimationController _ambient;
   late final AnimationController _breath;
@@ -488,8 +496,8 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
 }
 
 /// Copy and palette that gives each relaxation spot its own character.
-class _SpotStyle {
-  const _SpotStyle({
+class RelaxSpotStyle {
+  const RelaxSpotStyle({
     required this.header,
     required this.tagline,
     required this.quietPill,
@@ -530,7 +538,7 @@ class _SpotStyle {
   final List<String> thoughts;
 }
 
-const _sofaStyle = _SpotStyle(
+const _sofaStyle = RelaxSpotStyle(
   header: 'Home · living room',
   tagline: 'Take a breath. You earned it.',
   quietPill: 'A quiet moment',
@@ -559,7 +567,7 @@ const _sofaStyle = _SpotStyle(
   ],
 );
 
-const _benchStyle = _SpotStyle(
+const _benchStyle = RelaxSpotStyle(
   header: 'Town · park bench',
   tagline: 'Watch the town go by for a while.',
   quietPill: 'A moment outdoors',
@@ -588,7 +596,7 @@ const _benchStyle = _SpotStyle(
   ],
 );
 
-const _workbenchStyle = _SpotStyle(
+const _workbenchStyle = RelaxSpotStyle(
   header: 'Repair shop · Workshop',
   tagline: 'A short break at the workbench.',
   quietPill: 'A quiet moment',
@@ -617,7 +625,7 @@ const _workbenchStyle = _SpotStyle(
   ],
 );
 
-const _waitingChairStyle = _SpotStyle(
+const _waitingChairStyle = RelaxSpotStyle(
   header: 'Repair shop · Service hall',
   tagline: 'Wait a while in the service hall.',
   quietPill: 'A moment off your feet',
@@ -646,7 +654,7 @@ const _waitingChairStyle = _SpotStyle(
   ],
 );
 
-const _readingChairStyle = _SpotStyle(
+const _readingChairStyle = RelaxSpotStyle(
   header: 'Book store · Quiet reading nook',
   tagline: 'A quiet page-turn in the reading chair.',
   quietPill: 'A quiet moment',
@@ -679,7 +687,7 @@ const _readingChairStyle = _SpotStyle(
 class _QuietPill extends StatelessWidget {
   const _QuietPill({required this.style});
 
-  final _SpotStyle style;
+  final RelaxSpotStyle style;
 
   @override
   Widget build(BuildContext context) {

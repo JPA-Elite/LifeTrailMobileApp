@@ -37,7 +37,8 @@ class PropFeatureCatalog {
   /// shop scenes (daily job board, tip jar, parts phone, radio, chalkboard,
   /// loose wrench) are assembled in `repairShopFeatureVenue`; the book store
   /// scenes (event board, club card, reading challenge, radio, order desk,
-  /// misplaced book) are assembled in `bookstoreFeatureVenue`.
+  /// misplaced book) are assembled in `bookstoreFeatureVenue`; the other
+  /// town buildings' daily boards are assembled in `townFeatureVenue`.
   static const Set<String> statefulKeys = {
     'repair_job_board.png',
     'repair_chalkboard.png',
@@ -51,6 +52,24 @@ class PropFeatureCatalog {
     'bookstore_order_desk.png',
     'bookstore_club_card.png',
     'bookstore_misfiled_book.png',
+    'school_notice_board.png',
+    'plaza_lost_found.png',
+    'church_notice_board.png',
+    'park_notice_board.png',
+    'cafe_special_board.png',
+    'bank_rates_board.png',
+    'mall_promo_board.png',
+    'supermarket_deals_board.png',
+    'pizzahut_special_board.png',
+    'hospital_schedule_board.png',
+    'restaurant_menu_board.png',
+    'laundry_lost_sock_board.png',
+    'police_blotter.png',
+    'computer_ticket_board.png',
+    'amusement_prize_booth.png',
+    'beach_surf_board.png',
+    'fishing_catch_board.png',
+    'hotel_concierge_board.png',
   };
 
   /// True when this art opens any feature scene (static or stateful).
@@ -1757,6 +1776,52 @@ class PropFeatureCatalog {
         ),
       ],
     ),
+    'pizzahut_booth.png': const PropFeature(
+      key: 'pizzahut_booth.png',
+      title: 'Red Vinyl Booth',
+      subtitle: 'Booth nook · Pizza Hut',
+      tagline: 'A warm seat with a view of the oven.',
+      intro:
+          'A red vinyl booth with a scrubbed table and a salt shaker. The '
+          'oven glows orange behind the counter and the room smells of '
+          'oregano.',
+      icon: Icons.weekend_rounded,
+      actions: [
+        VenueAction(
+          id: 'booth_tidy',
+          label: 'Tidy the red booth',
+          detail: 'Fluff the cushions and wipe the table.',
+          blurb:
+              'The booth looks ready for the next family. The server smiles. '
+              'Charm +1.',
+          icon: Icons.cleaning_services_rounded,
+          minutes: 10,
+          energyDelta: -2,
+          charm: 1,
+          oncePerDay: true,
+          onceMessage: 'The booth is already tidy today.',
+        ),
+        VenueAction(
+          id: 'booth_people_watch',
+          label: 'People-watch by the window',
+          detail: 'Families, riders, and the evening rush.',
+          blurb: 'You watch the room over a cold drink. Energy +4, Mood +1.',
+          icon: Icons.visibility_rounded,
+          minutes: 15,
+          energyDelta: 4,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'booth_history_card',
+          label: 'Read the pizza history card',
+          detail: 'A little card tucked behind the salt shaker.',
+          blurb: 'You learn where the Margherita began. Intelligence +1.',
+          icon: Icons.menu_book_rounded,
+          minutes: 5,
+          intelligence: 1,
+        ),
+      ],
+    ),
     'laundry_washers.png': const PropFeature(
       key: 'laundry_washers.png',
       title: 'Washing Machines',
@@ -2333,6 +2398,134 @@ class PropFeatureCatalog {
           icon: Icons.list_alt_rounded,
           minutes: 5,
           intelligence: 1,
+        ),
+      ],
+    ),
+    'town_plant.png': const PropFeature(
+      key: 'town_plant.png',
+      title: 'Potted Plant',
+      subtitle: 'A quiet corner plant',
+      tagline: 'A little green in the corner.',
+      intro:
+          'A leafy plant sits in a clay pot, a little dusty but very much '
+          'alive. Someone has tucked a wooden tag into the soil.',
+      icon: Icons.local_florist_rounded,
+      actions: [
+        VenueAction(
+          id: 'plant_water',
+          label: 'Water the plant',
+          detail: 'A cup from the tap, slow and steady.',
+          blurb: 'The dry soil drinks it up. The leaves look happier. Mood +1.',
+          icon: Icons.water_drop_rounded,
+          minutes: 5,
+          energyDelta: -1,
+          happiness: 1,
+          oncePerDay: true,
+          onceMessage: 'The plant has enough water for today.',
+        ),
+        VenueAction(
+          id: 'plant_trim',
+          label: 'Trim the dry leaves',
+          detail: 'A pinch here and there.',
+          blurb:
+              'You pinch off the brown tips. The plant stands a little taller.',
+          icon: Icons.content_cut_rounded,
+          minutes: 10,
+          energyDelta: -1,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'plant_admire',
+          label: 'Admire the leaves',
+          detail: 'Green, patient, and growing.',
+          blurb: 'You look at the leaves and let your eyes rest. Mood +1.',
+          icon: Icons.visibility_rounded,
+          minutes: 2,
+          happiness: 1,
+        ),
+      ],
+    ),
+    'town_water_cooler.png': const PropFeature(
+      key: 'town_water_cooler.png',
+      title: 'Water Cooler',
+      subtitle: 'Down the hall',
+      tagline: 'Cold water and a stack of paper cups.',
+      intro:
+          'The big blue bottle blurbles softly when you press the tap. '
+          'A row of paper cups waits beside it.',
+      icon: Icons.water_drop_rounded,
+      actions: [
+        VenueAction(
+          id: 'cooler_cup',
+          label: 'Fill a paper cup',
+          detail: 'Cold water, one long sip.',
+          blurb: 'The cold water wakes you right up. Energy +3, Health +1.',
+          icon: Icons.local_drink_rounded,
+          minutes: 5,
+          energyDelta: 3,
+          health: 1,
+          oncePerDay: true,
+          onceMessage: 'You have had enough water for now.',
+        ),
+        VenueAction(
+          id: 'cooler_chat',
+          label: 'Chat by the cooler',
+          detail: 'A quick word with whoever passes by.',
+          blurb: 'You trade a joke with a passer-by. Charm +1.',
+          icon: Icons.forum_rounded,
+          minutes: 10,
+          energyDelta: -1,
+          charm: 1,
+        ),
+        VenueAction(
+          id: 'cooler_poster',
+          label: 'Read the poster above it',
+          detail: 'Wash hands, drink water, take breaks.',
+          blurb: 'You pick up a healthy habit. Intelligence +1.',
+          icon: Icons.menu_book_rounded,
+          minutes: 3,
+          intelligence: 1,
+        ),
+      ],
+    ),
+    'town_vending.png': const PropFeature(
+      key: 'town_vending.png',
+      title: 'Vending Machine',
+      subtitle: 'By the wall',
+      tagline: 'Snacks behind a humming glass front.',
+      intro:
+          'The machine hums and glows. Rows of snacks hang behind the '
+          'glass, each with its own little coil.',
+      icon: Icons.local_drink_rounded,
+      actions: [
+        VenueAction(
+          id: 'vending_snack',
+          label: 'Buy a pack of biscuits',
+          detail: 'Spiral A4, one gentle thunk.',
+          blurb: 'Crisp, sweet, and gone too fast. Energy +5, Mood +1.',
+          icon: Icons.cookie_rounded,
+          moneyCost: 15,
+          minutes: 10,
+          energyDelta: 5,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'vending_juice',
+          label: 'Buy a cold juice',
+          detail: 'The button light blinks green.',
+          blurb: 'Cold and fruity. Energy +3.',
+          icon: Icons.local_drink_rounded,
+          moneyCost: 10,
+          minutes: 5,
+          energyDelta: 3,
+        ),
+        VenueAction(
+          id: 'vending_browse',
+          label: 'Window-shop the buttons',
+          detail: 'So many snacks, so little change.',
+          blurb: 'You study the rows and pick a favorite for next time.',
+          icon: Icons.visibility_rounded,
+          minutes: 2,
         ),
       ],
     ),

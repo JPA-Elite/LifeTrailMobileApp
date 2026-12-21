@@ -698,6 +698,7 @@ class InteriorPropBlock extends RectangleComponent
       prop.relaxScene ||
       prop.repairRelax != null ||
       prop.bookstoreRelax ||
+      prop.townRelax != null ||
       _isBench;
 
   @override
@@ -709,7 +710,12 @@ class InteriorPropBlock extends RectangleComponent
       ? RelaxSpot.waitingChair
       : prop.bookstoreRelax
       ? RelaxSpot.readingChair
+      : prop.townRelax != null
+      ? RelaxSpot.town
       : RelaxSpot.bench;
+
+  @override
+  String? get relaxVenueId => prop.townRelax;
 
   @override
   bool get opensWardrobe => prop.wardrobe;
@@ -729,16 +735,29 @@ class InteriorPropBlock extends RectangleComponent
   String? get _featureKey =>
       PropFeatureCatalog.isFeatureArt(prop.art) ? prop.art : null;
 
+  /// True when this furniture has its own feature scene and no dedicated
+  /// relaxation seat, even if its label reads like a seat (the Pizza Hut
+  /// booths). The feature scene wins over the plain sit-down fallback.
+  bool get _opensOwnFeature =>
+      _featureKey != null &&
+      !_isBench &&
+      !prop.venueScene &&
+      !prop.relaxScene &&
+      prop.repairRelax == null &&
+      !prop.bookstoreRelax &&
+      prop.townRelax == null;
+
   @override
   bool get opensVenueScene =>
-      prop.venueScene || (_featureKey != null && !_sittable && !_isBench);
+      prop.venueScene ||
+      (_featureKey != null && !_isBench && (!_sittable || _opensOwnFeature));
 
   @override
   String get venueId => locationId;
 
   @override
   String? get venuePropId =>
-      (_sittable || _isBench || prop.venueScene) ? null : _featureKey;
+      prop.venueScene || _isBench || !opensVenueScene ? null : _featureKey;
 
   @override
   String get interactId =>
@@ -746,6 +765,9 @@ class InteriorPropBlock extends RectangleComponent
 
   @override
   String get interactLabel {
+    if (_opensOwnFeature && (prop.interactLabel ?? '').isNotEmpty) {
+      return prop.interactLabel!;
+    }
     if (_sittable) {
       final what = (prop.label ?? '').isNotEmpty
           ? prop.label!.toLowerCase()

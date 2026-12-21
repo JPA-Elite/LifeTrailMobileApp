@@ -39,6 +39,10 @@ enum RelaxSpot {
 
   /// The reading chair in the book store's manga room.
   readingChair,
+
+  /// A quiet nook inside any other town building (its own venue backdrop is
+  /// used behind the seated player).
+  town,
 }
 
 /// Opt-in marker for seats that should open the dedicated relaxation scene
@@ -51,6 +55,9 @@ abstract interface class RelaxationSeat {
 
   /// Which relaxation scene to open.
   RelaxSpot get relaxSpot;
+
+  /// Town location id for [RelaxSpot.town] nooks (null for other seats).
+  String? get relaxVenueId;
 }
 
 /// Opt-in marker for props that open the wardrobe scene (the home closet):
