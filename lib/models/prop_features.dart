@@ -399,6 +399,48 @@ class PropFeatureCatalog {
         ),
       ],
     ),
+    'church_pew.png': const PropFeature(
+      key: 'church_pew.png',
+      title: 'Quiet Pew',
+      subtitle: 'St. Agnes · Church',
+      tagline: 'Worn wood and a little peace.',
+      intro:
+          'The polished pew faces the altar. Coloured light from the windows '
+          'falls across the red runner, and the air stays cool and still.',
+      icon: Icons.airline_seat_recline_normal_rounded,
+      actions: [
+        VenueAction(
+          id: 'pew_rest',
+          label: 'Sit quietly and breathe',
+          detail: 'No phone, no clock, just the hush.',
+          blurb: 'The building breathes around you. Energy +5, Mood +1.',
+          icon: Icons.airline_seat_recline_normal_rounded,
+          minutes: 20,
+          energyDelta: 5,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'pew_hymnal',
+          label: 'Read the old hymnal',
+          detail: 'A worn book tucked in the rack.',
+          blurb: 'You hum a verse you almost remember. Charm +1.',
+          icon: Icons.menu_book_rounded,
+          minutes: 10,
+          charm: 1,
+        ),
+        VenueAction(
+          id: 'pew_prayer_note',
+          label: 'Leave a note in the prayer box',
+          detail: 'A folded slip for the box at the aisle end.',
+          blurb: 'You write a short note and tuck it in the box. Mood +2.',
+          icon: Icons.edit_rounded,
+          minutes: 5,
+          happiness: 2,
+          oncePerDay: true,
+          onceMessage: 'You already left a note today.',
+        ),
+      ],
+    ),
     'park_pond.png': const PropFeature(
       key: 'park_pond.png',
       title: 'Park Pond',

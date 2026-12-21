@@ -359,6 +359,53 @@ class InteriorWindowBlock extends PositionComponent
 
   @override
   void render(Canvas canvas) {
+    switch (layout.id) {
+      case 'school':
+        _paintSchool(canvas, size.x, size.y);
+        return;
+      case 'church':
+        _paintChurch(canvas, size.x, size.y);
+        return;
+      case 'workplace':
+        _paintWorkplace(canvas, size.x, size.y);
+        return;
+      case 'bank':
+        _paintBank(canvas, size.x, size.y);
+        return;
+      case 'mall':
+        _paintMall(canvas, size.x, size.y);
+        return;
+      case 'repair':
+        _paintRepair(canvas, size.x, size.y);
+        return;
+      case 'bookstore':
+        _paintBookstore(canvas, size.x, size.y);
+        return;
+      case 'supermarket':
+        _paintSupermarket(canvas, size.x, size.y);
+        return;
+      case 'pizzahut':
+        _paintPizzahut(canvas, size.x, size.y);
+        return;
+      case 'hospital':
+        _paintHospital(canvas, size.x, size.y);
+        return;
+      case 'restaurant':
+        _paintRestaurant(canvas, size.x, size.y);
+        return;
+      case 'laundry':
+        _paintLaundry(canvas, size.x, size.y);
+        return;
+      case 'police':
+        _paintPolice(canvas, size.x, size.y);
+        return;
+      case 'computer':
+        _paintComputer(canvas, size.x, size.y);
+        return;
+      case 'hotel':
+        _paintHotel(canvas, size.x, size.y);
+        return;
+    }
     final w = size.x;
     final h = size.y;
     final wood = Color(layout.trimColor);
@@ -486,6 +533,7 @@ class InteriorWindowBlock extends PositionComponent
     );
 
     if (spec.curtains) _drawCurtains(canvas, w, h, woodDark);
+    if (layout.id == 'home') _drawFlowerBox(canvas, w, h);
   }
 
   /// What you see through the glass: clouds and a hedge in the garden.
@@ -627,6 +675,2393 @@ class InteriorWindowBlock extends PositionComponent
           ..moveTo(x, rodY + 6)
           ..quadraticBezierTo(x - 5, h * 0.5, x - 2, h + 4),
         fold,
+      );
+    }
+  }
+
+  // ---- Per-building window styles -------------------------------------
+
+  void _windowShadow(
+    Canvas canvas,
+    double w,
+    double h, {
+    double radius = 12,
+    double dx = 6,
+    double dy = 8,
+  }) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(dx, dy, w, h),
+        Radius.circular(radius),
+      ),
+      Paint()..color = const Color(0x22000000),
+    );
+  }
+
+  void _frameRect(
+    Canvas canvas,
+    double w,
+    double h,
+    Color light,
+    Color dark, {
+    double radius = 10,
+    double thickness = 6,
+  }) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, w, h),
+        Radius.circular(radius),
+      ),
+      Paint()..color = dark,
+    );
+    final t = thickness * 0.45;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(t, t, w - t * 2, h - t * 2),
+        Radius.circular(math.max(1, radius - 2)),
+      ),
+      Paint()..color = light,
+    );
+  }
+
+  void _glaze(
+    Canvas canvas,
+    RRect glass,
+    void Function(Canvas, Rect) view, {
+    bool reflections = true,
+  }) {
+    canvas.save();
+    canvas.clipRRect(glass);
+    view(canvas, glass.outerRect);
+    if (reflections) _drawReflections(canvas, glass.outerRect);
+    canvas.restore();
+    canvas.drawRRect(
+      glass.deflate(0.8),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = Colors.white.withAlpha(115),
+    );
+  }
+
+  void _sill(Canvas canvas, double w, double h, Color color) {
+    final sillRect = Rect.fromLTWH(-8, h - 5, w + 16, 12);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        sillRect.shift(const Offset(0, 5)),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(sillRect, const Radius.circular(4)),
+      Paint()..color = color,
+    );
+    canvas.drawLine(
+      sillRect.topLeft + const Offset(4, 1.5),
+      sillRect.topRight + const Offset(-4, 1.5),
+      Paint()
+        ..color = Colors.white.withAlpha(110)
+        ..strokeWidth = 1.6,
+    );
+  }
+
+  void _sky(Canvas canvas, Rect r, List<Color> colors, [List<double>? stops]) {
+    final effStops =
+        stops ?? (colors.length == 3 ? const [0.0, 0.5, 1.0] : null);
+    canvas.drawRect(
+      r,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          r.topCenter,
+          r.bottomCenter,
+          colors,
+          effStops,
+        ),
+    );
+  }
+
+  void _cloud(
+    Canvas canvas,
+    Offset c,
+    double s, {
+    Color color = const Color(0xD9FFFFFF),
+  }) {
+    final p = Paint()..color = color;
+    canvas.drawOval(
+      Rect.fromCenter(center: c, width: 44 * s, height: 13 * s),
+      p,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: c + Offset(-10 * s, -5 * s),
+        width: 24 * s,
+        height: 14 * s,
+      ),
+      p,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: c + Offset(10 * s, -6 * s),
+        width: 28 * s,
+        height: 16 * s,
+      ),
+      p,
+    );
+  }
+
+  void _blinds(Canvas canvas, Rect r, double fraction, Color color) {
+    final bottom = r.top + r.height * fraction;
+    canvas.save();
+    canvas.clipRect(r);
+    for (double y = r.top + 2; y < bottom - 4; y += 7) {
+      canvas.drawRect(
+        Rect.fromLTWH(r.left, y, r.width, 4.6),
+        Paint()..color = color,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(r.left, y + 4.6, r.width, 1.4),
+        Paint()..color = const Color(0x44000000),
+      );
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(r.left, bottom - 4, r.width, 5),
+        const Radius.circular(2),
+      ),
+      Paint()..color = _shade(color, 0.25),
+    );
+    canvas.restore();
+  }
+
+  void _stringLights(Canvas canvas, Rect r, {double sag = 14, int count = 8}) {
+    final start = Offset(r.left + 4, r.top);
+    final end = Offset(r.right - 4, r.top);
+    final ctrl = Offset(r.center.dx, r.top + sag);
+    final wire = Path()
+      ..moveTo(start.dx, start.dy)
+      ..quadraticBezierTo(ctrl.dx, ctrl.dy, end.dx, end.dy);
+    canvas.drawPath(
+      wire,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..color = const Color(0xFF3E2A1A),
+    );
+    for (int i = 0; i < count; i++) {
+      final t = (i + 0.5) / count;
+      final mt = 1 - t;
+      final x = mt * mt * start.dx + 2 * mt * t * ctrl.dx + t * t * end.dx;
+      final y = mt * mt * start.dy + 2 * mt * t * ctrl.dy + t * t * end.dy;
+      canvas.drawCircle(
+        Offset(x, y + 2.5),
+        5.2,
+        Paint()..color = const Color(0x44FFD27A),
+      );
+      canvas.drawCircle(
+        Offset(x, y + 2.5),
+        2.4,
+        Paint()..color = const Color(0xFFFFE9AE),
+      );
+    }
+  }
+
+  // ---- School: white classroom panes looking onto the schoolyard ----
+
+  void _paintSchool(Canvas canvas, double w, double h) {
+    const frame = Color(0xFFF4F1E8);
+    const frameDk = Color(0xFFB9B3A2);
+    const frameHi = Color(0xFFFFFFFF);
+    _windowShadow(canvas, w, h, radius: 8);
+    _frameRect(canvas, w, h, frame, frameDk, radius: 8, thickness: 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(6),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = frameHi,
+    );
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(3));
+    _glaze(canvas, glass, _viewSchoolyard);
+
+    // White 2 x 2 classroom panes.
+    final bar = Paint()..color = frame;
+    final vx = w / 2 - 3.5;
+    final hy = gr.top + gr.height / 2 - 3.5;
+    canvas.drawRect(
+      Rect.fromLTWH(vx + 1.6, gr.top, 7, gr.height),
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawRect(Rect.fromLTWH(vx, gr.top, 7, gr.height), bar);
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, hy + 1.6, gr.width, 7),
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy, gr.width, 7), bar);
+    canvas.drawLine(
+      Offset(vx + 2, gr.top),
+      Offset(vx + 2, gr.bottom),
+      Paint()
+        ..color = frameHi
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawLine(
+      Offset(gr.left, hy + 2),
+      Offset(gr.right, hy + 2),
+      Paint()
+        ..color = frameHi
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = frameDk,
+    );
+
+    // Gold star sticker and a paper note taped to the glass.
+    canvas.save();
+    canvas.clipRRect(glass);
+    final starCenter = Offset(gr.left + 16, gr.top + 15);
+    final star = Path();
+    for (int i = 0; i < 10; i++) {
+      final rad = i.isEven ? 7.0 : 3.2;
+      final a = -math.pi / 2 + i * math.pi / 5;
+      final p = starCenter + Offset(math.cos(a) * rad, math.sin(a) * rad);
+      if (i == 0) {
+        star.moveTo(p.dx, p.dy);
+      } else {
+        star.lineTo(p.dx, p.dy);
+      }
+    }
+    star.close();
+    canvas.drawPath(star, Paint()..color = const Color(0xFFFFD45C));
+    final note = Rect.fromLTWH(gr.right - 34, gr.top + 8, 24, 20);
+    canvas.drawRect(
+      note.shift(const Offset(1, 1.5)),
+      Paint()..color = const Color(0x22000000),
+    );
+    canvas.drawRect(note, Paint()..color = const Color(0xFFFFF7D6));
+    canvas.drawRect(
+      Rect.fromLTWH(note.left + 4, note.top + 5, 16, 1.6),
+      Paint()..color = const Color(0xFF9C8A6A),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(note.left + 4, note.top + 10, 12, 1.6),
+      Paint()..color = const Color(0xFF9C8A6A),
+    );
+    canvas.restore();
+    _sill(canvas, w, h, const Color(0xFFC99A55));
+  }
+
+  /// Bright schoolyard: schoolhouse, flagpole, tree and grass.
+  void _viewSchoolyard(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFF9FD8FA),
+      Color(0xFFD9F1FF),
+      Color(0xFFF2FBFF),
+    ]);
+    canvas.drawCircle(
+      Offset(r.right - r.width * 0.18, r.top + r.height * 0.2),
+      14,
+      Paint()..color = const Color(0xFFFFF1A8),
+    );
+    _cloud(
+      canvas,
+      Offset(r.left + r.width * 0.22, r.top + r.height * 0.2),
+      0.8,
+    );
+    _cloud(
+      canvas,
+      Offset(r.left + r.width * 0.55, r.top + r.height * 0.12),
+      0.55,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left,
+        r.bottom - r.height * 0.18,
+        r.width,
+        r.height * 0.18,
+      ),
+      Paint()..color = const Color(0xFF8ECF6E),
+    );
+    final b = Rect.fromLTWH(
+      r.left + r.width * 0.2,
+      r.top + r.height * 0.38,
+      r.width * 0.56,
+      r.height * 0.44,
+    );
+    canvas.drawRect(b, Paint()..color = const Color(0xFFF4E3BD));
+    final roof = Path()
+      ..moveTo(b.left - 8, b.top)
+      ..lineTo(b.right + 8, b.top)
+      ..lineTo(b.right - 10, b.top - 16)
+      ..lineTo(b.left + 10, b.top - 16)
+      ..close();
+    canvas.drawPath(roof, Paint()..color = const Color(0xFFC0503F));
+    for (int i = 0; i < 4; i++) {
+      final wx = b.left + 12 + i * (b.width - 24) / 4;
+      final ww = (b.width - 24) / 4 - 8;
+      final pane = Rect.fromLTWH(wx, b.top + 12, ww, b.height * 0.26);
+      canvas.drawRect(pane, Paint()..color = const Color(0xFF6FA6D8));
+      canvas.drawRect(
+        Rect.fromLTWH(pane.center.dx - 1, pane.top, 2, pane.height),
+        Paint()..color = const Color(0xFFF4E3BD),
+      );
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(b.center.dx - 9, b.bottom - 26, 18, 26),
+      Paint()..color = const Color(0xFF7A4A2A),
+    );
+    canvas.drawCircle(
+      Offset(b.center.dx, b.top - 10),
+      7,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      Offset(b.center.dx, b.top - 10),
+      7,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xFF5B4636),
+    );
+    final fx = r.left + r.width * 0.82;
+    canvas.drawLine(
+      Offset(fx, r.bottom - r.height * 0.18),
+      Offset(fx, r.top + r.height * 0.22),
+      Paint()
+        ..color = const Color(0xFFB8C2CC)
+        ..strokeWidth = 2.5,
+    );
+    final flag = Path()
+      ..moveTo(fx, r.top + r.height * 0.22)
+      ..lineTo(fx + 22, r.top + r.height * 0.27)
+      ..lineTo(fx, r.top + r.height * 0.33)
+      ..close();
+    canvas.drawPath(flag, Paint()..color = const Color(0xFFD64541));
+    canvas.drawRect(
+      Rect.fromLTWH(r.left + r.width * 0.08, r.bottom - 34, 5, 24),
+      Paint()..color = const Color(0xFF7A5A3A),
+    );
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.08 + 2, r.bottom - 40),
+      16,
+      Paint()..color = const Color(0xFF63A857),
+    );
+  }
+
+  // ---- Church: gothic pointed arch with stained glass ----
+
+  void _paintChurch(Canvas canvas, double w, double h) {
+    const stone = Color(0xFF6F6486);
+    const stoneDk = Color(0xFF453B58);
+    const stoneHi = Color(0xFF9F95B5);
+    _windowShadow(canvas, w, h, radius: 18);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, w, h),
+        const Radius.circular(18),
+      ),
+      Paint()..color = stoneDk,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(14),
+      ),
+      Paint()..color = stone,
+    );
+    final joint = Paint()
+      ..color = stoneDk.withAlpha(90)
+      ..strokeWidth = 1.2;
+    for (double y = 30; y < h - 16; y += 26) {
+      canvas.drawLine(Offset(4, y), Offset(w * 0.14, y), joint);
+      canvas.drawLine(Offset(w * 0.86, y), Offset(w - 4, y), joint);
+    }
+
+    const inset = 15.0;
+    final left = inset;
+    final right = w - inset;
+    final top = inset;
+    final bottom = h - inset;
+    final midX = w / 2;
+    final springY = top + (bottom - top) * 0.34;
+    final arch = Path()
+      ..moveTo(left, bottom)
+      ..lineTo(left, springY)
+      ..quadraticBezierTo(
+        left + (midX - left) * 0.2,
+        top + (bottom - top) * 0.05,
+        midX,
+        top,
+      )
+      ..quadraticBezierTo(
+        right - (right - midX) * 0.2,
+        top + (bottom - top) * 0.05,
+        right,
+        springY,
+      )
+      ..lineTo(right, bottom)
+      ..close();
+
+    canvas.save();
+    canvas.clipPath(arch);
+    _viewStainedGlass(
+      canvas,
+      Rect.fromLTWH(left, top, right - left, bottom - top),
+    );
+    canvas.restore();
+
+    canvas.drawPath(
+      arch,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..color = stoneDk,
+    );
+    canvas.drawPath(
+      arch,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = stoneHi.withAlpha(150),
+    );
+    final key = Path()
+      ..moveTo(midX - 9, top - 10)
+      ..lineTo(midX + 9, top - 10)
+      ..lineTo(midX + 5, top + 9)
+      ..lineTo(midX - 5, top + 9)
+      ..close();
+    canvas.drawPath(key, Paint()..color = stoneHi);
+    canvas.drawPath(
+      key,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = stoneDk,
+    );
+    _sill(canvas, w, h, stoneHi);
+  }
+
+  /// Jewel-coloured mosaic panes with a rose window and a soft glow.
+  void _viewStainedGlass(Canvas canvas, Rect r) {
+    canvas.drawRect(r, Paint()..color = const Color(0xFF211A33));
+    const palette = [
+      Color(0xFF3F5FD6),
+      Color(0xFFD9414A),
+      Color(0xFFF2B233),
+      Color(0xFF3FA05A),
+      Color(0xFF8E57C8),
+      Color(0xFF36B3C9),
+    ];
+    const cols = 4;
+    const rows = 7;
+    final cw = r.width / cols;
+    final ch = r.height / rows;
+    for (int row = 0; row < rows; row++) {
+      for (int col = 0; col < cols; col++) {
+        final c = palette[(row * 3 + col * 2 + col * row) % palette.length];
+        final tile = Rect.fromLTWH(
+          r.left + col * cw + 1.5,
+          r.top + row * ch + 1.5,
+          cw - 3,
+          ch - 3,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(tile, const Radius.circular(2)),
+          Paint()..color = c,
+        );
+        canvas.drawRect(
+          Rect.fromLTWH(tile.left + 2, tile.top + 2, tile.width * 0.42, 2),
+          Paint()..color = Colors.white.withAlpha(55),
+        );
+      }
+    }
+    final center = Offset(r.center.dx, r.top + r.height * 0.3);
+    final rr = math.min(r.width, r.height) * 0.2;
+    canvas.drawCircle(center, rr + 3, Paint()..color = const Color(0xFF1A1428));
+    canvas.drawCircle(center, rr, Paint()..color = const Color(0xFFF2B233));
+    const petals = [
+      Color(0xFFD9414A),
+      Color(0xFF3F5FD6),
+      Color(0xFF3FA05A),
+      Color(0xFF8E57C8),
+      Color(0xFF36B3C9),
+      Color(0xFFD9414A),
+      Color(0xFF3F5FD6),
+      Color(0xFFF2B233),
+    ];
+    for (int i = 0; i < 8; i++) {
+      final a0 = i * math.pi / 4;
+      final a1 = a0 + math.pi / 8;
+      final a2 = a0 + math.pi / 4;
+      final p = Path()
+        ..moveTo(center.dx, center.dy)
+        ..lineTo(
+          center.dx + math.cos(a0) * (rr - 3),
+          center.dy + math.sin(a0) * (rr - 3),
+        )
+        ..quadraticBezierTo(
+          center.dx + math.cos(a1) * (rr - 1),
+          center.dy + math.sin(a1) * (rr - 1),
+          center.dx + math.cos(a2) * (rr - 3),
+          center.dy + math.sin(a2) * (rr - 3),
+        )
+        ..close();
+      canvas.drawPath(p, Paint()..color = petals[i]);
+      canvas.drawPath(
+        p,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..color = const Color(0xFF1A1428),
+      );
+    }
+    canvas.drawCircle(
+      center,
+      rr * 0.32,
+      Paint()..color = const Color(0xFFFFE9A0),
+    );
+    canvas.drawCircle(
+      center,
+      rr * 0.32,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xFF1A1428),
+    );
+    canvas.drawRect(
+      r,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          r.topCenter,
+          r.bottomCenter,
+          const [Color(0x44FFF3C4), Color(0x00FFF3C4), Color(0x22FFE9A0)],
+          const [0.0, 0.5, 1.0],
+        ),
+    );
+  }
+
+  // ---- Workplace: office window with half-lowered blinds and city view ----
+
+  void _paintWorkplace(Canvas canvas, double w, double h) {
+    const frame = Color(0xFF3F4B5B);
+    const frameDk = Color(0xFF222B37);
+    const frameHi = Color(0xFF66768B);
+    _windowShadow(canvas, w, h, radius: 4);
+    _frameRect(canvas, w, h, frame, frameDk, radius: 4, thickness: 8);
+    final gr = Rect.fromLTWH(12, 12, w - 24, h - 24);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(2));
+    _glaze(canvas, glass, _viewCity);
+    canvas.save();
+    canvas.clipRRect(glass);
+    _blinds(canvas, gr, 0.46, const Color(0xFFA9B8C9));
+    canvas.drawLine(
+      Offset(gr.right - 16, gr.top + gr.height * 0.46),
+      Offset(gr.right - 16, gr.bottom - 3),
+      Paint()
+        ..color = const Color(0xFFDDE6EF)
+        ..strokeWidth = 1.5,
+    );
+    canvas.drawCircle(
+      Offset(gr.right - 16, gr.bottom - 2),
+      2.2,
+      Paint()..color = const Color(0xFFDDE6EF),
+    );
+    canvas.restore();
+    final vx = w * 0.62;
+    canvas.drawRect(
+      Rect.fromLTWH(vx, gr.top, 4, gr.height),
+      Paint()..color = frame,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(vx, gr.top, 1.2, gr.height),
+      Paint()..color = frameHi,
+    );
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = frameDk,
+    );
+    _sill(canvas, w, h, const Color(0xFF566578));
+  }
+
+  /// City skyline, in daylight or at night with lit windows.
+  void _viewCity(Canvas canvas, Rect r, {bool night = false}) {
+    if (night) {
+      _sky(canvas, r, const [
+        Color(0xFF101736),
+        Color(0xFF27305E),
+        Color(0xFF4B3F72),
+      ]);
+      canvas.drawCircle(
+        Offset(r.right - r.width * 0.2, r.top + r.height * 0.24),
+        11,
+        Paint()..color = const Color(0xFFF4EEC8),
+      );
+    } else {
+      _sky(canvas, r, const [
+        Color(0xFF9AD3F5),
+        Color(0xFFCDEBFA),
+        Color(0xFFEFF9FF),
+      ]);
+      canvas.drawCircle(
+        Offset(r.right - r.width * 0.2, r.top + r.height * 0.22),
+        13,
+        Paint()..color = const Color(0xFFFFF4B8),
+      );
+      _cloud(
+        canvas,
+        Offset(r.left + r.width * 0.26, r.top + r.height * 0.2),
+        0.7,
+      );
+    }
+    const bldgs = <List<double>>[
+      [0.04, 0.12, 0.46],
+      [0.17, 0.10, 0.62],
+      [0.28, 0.14, 0.38],
+      [0.43, 0.10, 0.56],
+      [0.54, 0.13, 0.44],
+      [0.68, 0.11, 0.66],
+      [0.80, 0.15, 0.40],
+    ];
+    const dayBodies = [Color(0xFFB7C8DC), Color(0xFF9FB4CC), Color(0xFFAFC2D8)];
+    for (int i = 0; i < bldgs.length; i++) {
+      final b = bldgs[i];
+      final rect = Rect.fromLTWH(
+        r.left + r.width * b[0],
+        r.bottom - r.height * b[2],
+        r.width * b[1],
+        r.height * b[2],
+      );
+      canvas.drawRect(
+        rect,
+        Paint()..color = night ? const Color(0xFF1B2148) : dayBodies[i % 3],
+      );
+      final lit = Paint()
+        ..color = night ? const Color(0xFFFFD97A) : const Color(0xFFE6F1FA);
+      for (double wy = rect.top + 6; wy < rect.bottom - 4; wy += 9) {
+        for (double wx = rect.left + 4; wx < rect.right - 5; wx += 8) {
+          if (night && ((wx + wy).toInt() % 3) == 0) continue;
+          canvas.drawRect(Rect.fromLTWH(wx, wy, 3.5, 4.5), lit);
+        }
+      }
+    }
+  }
+
+  // ---- Bank: classical stone frame with brass security grille ----
+
+  void _paintBank(Canvas canvas, double w, double h) {
+    const stone = Color(0xFFCFC8B8);
+    const stoneDk = Color(0xFF877E6C);
+    const stoneHi = Color(0xFFE9E3D5);
+    const brass = Color(0xFFC9A44C);
+    const brassDk = Color(0xFF755A1C);
+    _windowShadow(canvas, w, h, radius: 4);
+    _frameRect(canvas, w, h, stone, stoneDk, radius: 3, thickness: 8);
+    for (final x in [4.0, w - 17.0]) {
+      canvas.drawRect(
+        Rect.fromLTWH(x, 10, 13, h - 20),
+        Paint()..color = stoneHi,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(x + 4, 14, 2, h - 28),
+        Paint()..color = stoneDk.withAlpha(110),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(x + 8, 14, 2, h - 28),
+        Paint()..color = stoneDk.withAlpha(110),
+      );
+    }
+    final gr = Rect.fromLTWH(19, 14, w - 38, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(2));
+    _glaze(canvas, glass, _viewCity);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    final bar = Paint()..color = brass;
+    final barDk = Paint()..color = brassDk;
+    for (final f in [0.25, 0.5, 0.75]) {
+      final x = gr.left + gr.width * f - 2.2;
+      canvas.drawRect(
+        Rect.fromLTWH(x + 1.2, gr.top, 4.4, gr.height),
+        Paint()..color = const Color(0x33000000),
+      );
+      canvas.drawRect(Rect.fromLTWH(x, gr.top, 4.4, gr.height), bar);
+      canvas.drawRect(
+        Rect.fromLTWH(x + 1, gr.top, 1.2, gr.height),
+        Paint()..color = const Color(0x88FFF0C0),
+      );
+    }
+    final hy = gr.top + gr.height * 0.5 - 2.2;
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy, gr.width, 4.4), bar);
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy + 3, gr.width, 1.4), barDk);
+    final plate = Rect.fromLTWH(gr.right - 28, gr.bottom - 18, 22, 11);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(plate, const Radius.circular(2)),
+      Paint()..color = brass,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(plate, const Radius.circular(2)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = brassDk,
+    );
+    canvas.restore();
+
+    final key = Path()
+      ..moveTo(w / 2 - 12, 2)
+      ..lineTo(w / 2 + 12, 2)
+      ..lineTo(w / 2 + 8, 20)
+      ..lineTo(w / 2 - 8, 20)
+      ..close();
+    canvas.drawPath(key, Paint()..color = stoneHi);
+    canvas.drawPath(
+      key,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..color = stoneDk,
+    );
+    canvas.drawCircle(Offset(w / 2, 11), 4.4, Paint()..color = brass);
+    canvas.drawCircle(
+      Offset(w / 2, 11),
+      4.4,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..color = brassDk,
+    );
+    _sill(canvas, w, h, stoneHi);
+    canvas.drawRect(
+      Rect.fromLTWH(-6, h + 5, w + 12, 2),
+      Paint()..color = const Color(0x33000000),
+    );
+  }
+
+  // ---- Mall: chrome display window with bunting and sale tag ----
+
+  void _paintMall(Canvas canvas, double w, double h) {
+    const chrome = Color(0xFFDCE2EA);
+    const chromeDk = Color(0xFF8B94A3);
+    const chromeHi = Color(0xFFF7FAFD);
+    _windowShadow(canvas, w, h, radius: 12);
+    _frameRect(canvas, w, h, chrome, chromeDk, radius: 12, thickness: 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(10),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = chromeHi,
+    );
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(6));
+    _glaze(canvas, glass, _viewMallDisplay);
+
+    final bar = Paint()..color = chrome;
+    final vx = w / 2 - 3;
+    final hy = gr.top + gr.height * 0.66 - 2.5;
+    canvas.drawRect(Rect.fromLTWH(vx, gr.top, 6, gr.height), bar);
+    canvas.drawRect(
+      Rect.fromLTWH(vx, gr.top, 1.6, gr.height),
+      Paint()..color = chromeHi,
+    );
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy, gr.width, 5), bar);
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, hy, gr.width, 1.4),
+      Paint()..color = chromeHi,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, hy + 5, gr.width, 1.3),
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = chromeDk,
+    );
+    _sill(canvas, w, h, const Color(0xFFC3CCD9));
+  }
+
+  /// Shop-window display: lights, bunting, gifts and a hanging sale tag.
+  void _viewMallDisplay(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFFFDEFF7),
+      Color(0xFFE8F2FB),
+      Color(0xFFD6E9F8),
+    ]);
+    final bokeh = Paint()..color = Colors.white.withAlpha(105);
+    for (final s in const <List<double>>[
+      [0.16, 0.26, 12.0],
+      [0.36, 0.18, 8.0],
+      [0.68, 0.22, 14.0],
+      [0.86, 0.32, 7.0],
+    ]) {
+      canvas.drawCircle(
+        Offset(r.left + r.width * s[0], r.top + r.height * s[1]),
+        s[2],
+        bokeh,
+      );
+    }
+    // Bunting strung across the window.
+    final startY = r.top + 6;
+    final ctrlY = r.top + r.height * 0.26;
+    final bunt = Path()
+      ..moveTo(r.left + 4, startY)
+      ..quadraticBezierTo(r.center.dx, ctrlY, r.right - 4, startY);
+    canvas.drawPath(
+      bunt,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = const Color(0xFF7A6A80),
+    );
+    const flagColors = [
+      Color(0xFFEF6A6A),
+      Color(0xFFF6C453),
+      Color(0xFF6CC5B0),
+      Color(0xFF7B9BE8),
+      Color(0xFFE08BB8),
+    ];
+    for (int i = 0; i < 5; i++) {
+      final t = (i + 0.5) / 5;
+      final mt = 1 - t;
+      final x = r.left + 4 + (r.width - 8) * t;
+      final y = mt * mt * startY + 2 * mt * t * ctrlY + t * t * startY;
+      final fpath = Path()
+        ..moveTo(x - 7, y)
+        ..lineTo(x + 7, y)
+        ..lineTo(x, y + 13)
+        ..close();
+      canvas.drawPath(fpath, Paint()..color = flagColors[i]);
+    }
+    // Hanging sale tag.
+    final tag = Rect.fromLTWH(
+      r.left + r.width * 0.44,
+      r.top + r.height * 0.28,
+      26,
+      18,
+    );
+    canvas.drawLine(
+      Offset(tag.center.dx, r.top),
+      Offset(tag.center.dx, tag.top),
+      Paint()
+        ..color = const Color(0xFF9A8C9E)
+        ..strokeWidth = 1,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(tag, const Radius.circular(3)),
+      Paint()..color = const Color(0xFFFFD45C),
+    );
+    canvas.drawCircle(
+      Offset(tag.left + 6, tag.center.dy),
+      2.2,
+      Paint()..color = const Color(0xFFB8862B),
+    );
+    final pct = Paint()
+      ..color = const Color(0xFFB03A2E)
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(tag.left + 12, tag.top + 5),
+      Offset(tag.left + 20, tag.bottom - 5),
+      pct,
+    );
+    canvas.drawCircle(
+      Offset(tag.left + 13, tag.top + 5),
+      1.6,
+      Paint()..color = const Color(0xFFB03A2E),
+    );
+    canvas.drawCircle(
+      Offset(tag.left + 19, tag.bottom - 5),
+      1.6,
+      Paint()..color = const Color(0xFFB03A2E),
+    );
+    // Display plinths with a gift box and a shopping bag.
+    canvas.drawRect(
+      Rect.fromLTWH(r.left + r.width * 0.22, r.bottom - 22, r.width * 0.2, 22),
+      Paint()..color = const Color(0xFFF7FBFF),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left + r.width * 0.22, r.bottom - 22, r.width * 0.2, 3),
+      Paint()..color = const Color(0xFFC7D6E6),
+    );
+    final gx = r.left + r.width * 0.26;
+    canvas.drawRect(
+      Rect.fromLTWH(gx, r.bottom - 42, 20, 20),
+      Paint()..color = const Color(0xFFE96A8B),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(gx + 8, r.bottom - 42, 4, 20),
+      Paint()..color = const Color(0xFFFFE08A),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(gx - 2, r.bottom - 46, 24, 5),
+      Paint()..color = const Color(0xFFF7C873),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left + r.width * 0.58, r.bottom - 18, r.width * 0.2, 18),
+      Paint()..color = const Color(0xFFF7FBFF),
+    );
+    final bx = r.left + r.width * 0.64;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(bx, r.bottom - 44, 22, 26),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFF7BB2E8),
+    );
+    canvas.drawArc(
+      Rect.fromLTWH(bx + 5, r.bottom - 52, 12, 16),
+      math.pi,
+      math.pi,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xFF3E6DA6),
+    );
+  }
+
+  // ---- Repair shop: riveted steel workshop window ----
+
+  void _paintRepair(Canvas canvas, double w, double h) {
+    const steel = Color(0xFF4B5158);
+    const steelDk = Color(0xFF272B30);
+    const steelHi = Color(0xFF7F8993);
+    _windowShadow(canvas, w, h, radius: 3);
+    _frameRect(canvas, w, h, steel, steelDk, radius: 4, thickness: 9);
+    final gr = Rect.fromLTWH(15, 15, w - 30, h - 30);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(2));
+    _glaze(canvas, glass, _viewWorkshop);
+
+    final bar = Paint()..color = steel;
+    for (final f in const [1 / 3, 2 / 3]) {
+      final x = gr.left + gr.width * f - 2.2;
+      canvas.drawRect(Rect.fromLTWH(x, gr.top, 4.4, gr.height), bar);
+      canvas.drawRect(
+        Rect.fromLTWH(x, gr.top, 1.1, gr.height),
+        Paint()..color = steelHi,
+      );
+    }
+    final hy = gr.top + gr.height / 2 - 2.2;
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy, gr.width, 4.4), bar);
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, hy, gr.width, 1.1),
+      Paint()..color = steelHi,
+    );
+
+    // A hairline crack in one pane.
+    canvas.save();
+    canvas.clipRRect(glass);
+    final crack = Path()
+      ..moveTo(gr.left + gr.width * 0.56, gr.top + gr.height * 0.2)
+      ..lineTo(gr.left + gr.width * 0.63, gr.top + gr.height * 0.32)
+      ..lineTo(gr.left + gr.width * 0.6, gr.top + gr.height * 0.42);
+    canvas.drawPath(
+      crack,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withAlpha(140),
+    );
+    canvas.restore();
+
+    for (final p in [
+      const Offset(6, 6),
+      Offset(w - 6, 6),
+      Offset(6, h - 6),
+      Offset(w - 6, h - 6),
+    ]) {
+      canvas.drawCircle(p, 2.6, Paint()..color = steelHi);
+      canvas.drawCircle(p, 1.2, Paint()..color = steelDk);
+    }
+    _sill(canvas, w, h, steelHi);
+
+    // Yellow-black hazard strip along the front of the sill.
+    final strip = Rect.fromLTWH(-6, h + 5, w + 12, 5);
+    canvas.save();
+    canvas.clipRect(strip);
+    canvas.drawRect(strip, Paint()..color = const Color(0xFFF2C230));
+    final black = Paint()..color = const Color(0xFF23262A);
+    for (double x = strip.left - 8; x < strip.right + 8; x += 14) {
+      final s = Path()
+        ..moveTo(x, strip.bottom)
+        ..lineTo(x + 7, strip.top)
+        ..lineTo(x + 14, strip.top)
+        ..lineTo(x + 7, strip.bottom)
+        ..close();
+      canvas.drawPath(s, black);
+    }
+    canvas.restore();
+  }
+
+  /// Workshop yard: brick factory with chimney, smoke and steel-grey sky.
+  void _viewWorkshop(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFF9DB3C7),
+      Color(0xFFC9D8E4),
+      Color(0xFFE6EDF2),
+    ]);
+    final smoke = Paint()..color = const Color(0x99E8EEF2);
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.72, r.top + r.height * 0.16),
+      9,
+      smoke,
+    );
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.78, r.top + r.height * 0.1),
+      12,
+      smoke,
+    );
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.86, r.top + r.height * 0.15),
+      8,
+      smoke,
+    );
+    final fx = r.left + r.width * 0.2;
+    final fy = r.top + r.height * 0.36;
+    final fw = r.width * 0.62;
+    final fh = r.height * 0.46;
+    canvas.drawRect(
+      Rect.fromLTWH(fx, fy, fw, fh),
+      Paint()..color = const Color(0xFF9C5B45),
+    );
+    final saw = Path()..moveTo(fx, fy);
+    for (double sx = fx; sx < fx + fw - 0.1; sx += fw / 4) {
+      saw.lineTo(sx + fw / 8, fy - 11);
+      saw.lineTo(sx + fw / 4, fy);
+    }
+    saw.close();
+    canvas.drawPath(saw, Paint()..color = const Color(0xFF6D3F32));
+    canvas.drawRect(
+      Rect.fromLTWH(fx + fw * 0.74, fy - 32, 12, 32),
+      Paint()..color = const Color(0xFF844C3B),
+    );
+    final wp = Paint()..color = const Color(0xFFFFD97A);
+    for (int i = 0; i < 4; i++) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          fx + 10 + i * (fw - 20) / 4,
+          fy + 12,
+          (fw - 20) / 4 - 6,
+          11,
+        ),
+        wp,
+      );
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left,
+        r.bottom - r.height * 0.18,
+        r.width,
+        r.height * 0.18,
+      ),
+      Paint()..color = const Color(0xFF7E8389),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left + r.width * 0.08, r.bottom - 24, 18, 16),
+      Paint()..color = const Color(0xFFA87A4A),
+    );
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.9, r.bottom - 12),
+      9,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = const Color(0xFF3E4247),
+    );
+  }
+
+  // ---- Book store: walnut shop panes with a book display ----
+
+  void _paintBookstore(Canvas canvas, double w, double h) {
+    const walnut = Color(0xFF5A3A20);
+    const walnutDk = Color(0xFF311E0E);
+    const walnutHi = Color(0xFF8C6038);
+    const brass = Color(0xFFD9B75C);
+    _windowShadow(canvas, w, h, radius: 8);
+    _frameRect(canvas, w, h, walnut, walnutDk, radius: 8, thickness: 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(6),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = walnutHi,
+    );
+    final gr = Rect.fromLTWH(13, 13, w - 26, h - 26);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(4));
+    _glaze(canvas, glass, _viewBookshopStreet);
+
+    final bar = Paint()..color = walnut;
+    for (final f in const [1 / 3, 2 / 3]) {
+      final x = gr.left + gr.width * f - 3;
+      canvas.drawRect(
+        Rect.fromLTWH(x + 1.2, gr.top, 6, gr.height),
+        Paint()..color = const Color(0x33000000),
+      );
+      canvas.drawRect(Rect.fromLTWH(x, gr.top, 6, gr.height), bar);
+      canvas.drawRect(
+        Rect.fromLTWH(x + 1.2, gr.top, 1.4, gr.height),
+        Paint()..color = walnutHi,
+      );
+    }
+    final ty = gr.top + gr.height * 0.24;
+    canvas.drawRect(Rect.fromLTWH(gr.left, ty, gr.width, 5), bar);
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, ty + 1, gr.width, 1.2),
+      Paint()..color = walnutHi,
+    );
+    canvas.drawCircle(Offset(w / 2, ty + 2.5), 3, Paint()..color = brass);
+    canvas.drawCircle(
+      Offset(w / 2, ty + 2.5),
+      3,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = walnutDk,
+    );
+
+    // Book display along the bottom of the glass.
+    canvas.save();
+    canvas.clipRRect(glass);
+    const covers = [
+      Color(0xFFC0504D),
+      Color(0xFF4F81BD),
+      Color(0xFF9BBB59),
+      Color(0xFFE69138),
+      Color(0xFF8064A2),
+      Color(0xFF4BACC6),
+      Color(0xFFD99694),
+    ];
+    double bx = gr.left + 7;
+    int i = 0;
+    while (bx < gr.right - 12) {
+      final bw = 6.0 + (i % 3);
+      final bh = 16.0 + (i % 4) * 3;
+      final cover = covers[i % covers.length];
+      canvas.drawRect(
+        Rect.fromLTWH(bx, gr.bottom - bh, bw, bh),
+        Paint()..color = cover,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(bx, gr.bottom - bh, bw, 2),
+        Paint()..color = Colors.white.withAlpha(100),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(bx + 1, gr.bottom - bh + 4, bw - 2, 1.4),
+        Paint()..color = const Color(0x55FFFFFF),
+      );
+      bx += bw + 1.5;
+      i++;
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, gr.bottom - 4, gr.width, 4),
+      Paint()..color = const Color(0x66FFFFFF),
+    );
+    canvas.restore();
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = walnutDk,
+    );
+    _sill(canvas, w, h, walnutHi);
+    for (final f in const [0.18, 0.82]) {
+      canvas.drawRect(
+        Rect.fromLTWH(w * f - 2, h + 6, 4, 7),
+        Paint()..color = brass,
+      );
+    }
+  }
+
+  /// Leafy autumn street with a lamp post outside the shop.
+  void _viewBookshopStreet(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFFBFD9C9),
+      Color(0xFFDCEBDD),
+      Color(0xFFF3F0DE),
+    ]);
+    _cloud(canvas, Offset(r.left + r.width * 0.3, r.top + r.height * 0.2), 0.7);
+    canvas.drawRect(
+      Rect.fromLTWH(r.left, r.bottom - 22, r.width, 22),
+      Paint()..color = const Color(0xFF8E8676),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left, r.bottom - 10, r.width, 10),
+      Paint()..color = const Color(0xFFB5AC98),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left + r.width * 0.4,
+        r.top + r.height * 0.42,
+        r.width * 0.34,
+        r.height * 0.42,
+      ),
+      Paint()..color = const Color(0xFFD8C6A8),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left + r.width * 0.44,
+        r.top + r.height * 0.5,
+        r.width * 0.09,
+        r.height * 0.14,
+      ),
+      Paint()..color = const Color(0xFF7EA6C4),
+    );
+    final tx = r.left + r.width * 0.22;
+    canvas.drawRect(
+      Rect.fromLTWH(tx, r.bottom - 42, 6, 26),
+      Paint()..color = const Color(0xFF6B4E35),
+    );
+    canvas.drawCircle(
+      Offset(tx + 3, r.bottom - 50),
+      20,
+      Paint()..color = const Color(0xFFD98B3A),
+    );
+    canvas.drawCircle(
+      Offset(tx - 10, r.bottom - 44),
+      12,
+      Paint()..color = const Color(0xFFE7A650),
+    );
+    canvas.drawCircle(
+      Offset(tx + 16, r.bottom - 44),
+      12,
+      Paint()..color = const Color(0xFFC7742E),
+    );
+    final lx = r.left + r.width * 0.76;
+    canvas.drawRect(
+      Rect.fromLTWH(lx, r.top + r.height * 0.24, 3.5, r.height * 0.66),
+      Paint()..color = const Color(0xFF3C4248),
+    );
+    canvas.drawCircle(
+      Offset(lx + 1.7, r.top + r.height * 0.24),
+      7,
+      Paint()..color = const Color(0xFFFFF0B5),
+    );
+    canvas.drawCircle(
+      Offset(lx + 1.7, r.top + r.height * 0.24),
+      7,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = const Color(0xFF3C4248),
+    );
+  }
+
+  // ---- Supermarket: green storefront glass with promo stickers ----
+
+  void _paintSupermarket(Canvas canvas, double w, double h) {
+    const frame = Color(0xFF3B8C3F);
+    const frameDk = Color(0xFF1E5724);
+    _windowShadow(canvas, w, h, radius: 6);
+    _frameRect(canvas, w, h, frame, frameDk, radius: 6, thickness: 8);
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(3));
+    _glaze(canvas, glass, _viewMarket);
+
+    // Sliding-door seam in the centre.
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 - 2, gr.top, 4, gr.height),
+      Paint()..color = const Color(0xFFDDE4E0),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 + 1, gr.top, 1.5, gr.height),
+      Paint()..color = const Color(0x55000000),
+    );
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    final band = Rect.fromLTWH(gr.left, gr.top, gr.width, gr.height * 0.22);
+    canvas.drawRect(band, Paint()..color = const Color(0xFFFFD83D));
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, band.bottom - 3, gr.width, 3),
+      Paint()..color = const Color(0xFFD64541),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, band.top, gr.width, 2),
+      Paint()..color = const Color(0xFFD64541),
+    );
+    // Red starburst sale tag at the left of the band.
+    final c = Offset(gr.left + 20, band.center.dy);
+    final burst = Path();
+    for (int i = 0; i < 16; i++) {
+      final rad = i.isEven ? 10.0 : 6.8;
+      final a = i * math.pi / 8;
+      final p = c + Offset(math.cos(a) * rad, math.sin(a) * rad);
+      if (i == 0) {
+        burst.moveTo(p.dx, p.dy);
+      } else {
+        burst.lineTo(p.dx, p.dy);
+      }
+    }
+    burst.close();
+    canvas.drawPath(burst, Paint()..color = const Color(0xFFD64541));
+    canvas.drawCircle(c, 5, Paint()..color = const Color(0xFFFFF3C4));
+    canvas.drawLine(
+      c + const Offset(-2.4, 2.4),
+      c + const Offset(2.4, -2.4),
+      Paint()
+        ..color = const Color(0xFFD64541)
+        ..strokeWidth = 1.4,
+    );
+    // Price stickers on the lower corners.
+    for (final p in [
+      Offset(gr.left + 14, gr.bottom - 14),
+      Offset(gr.right - 14, gr.bottom - 16),
+    ]) {
+      canvas.drawCircle(p, 7, Paint()..color = const Color(0xFFFFE07A));
+      canvas.drawCircle(
+        p,
+        7,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = const Color(0xFFC79A2B),
+      );
+      canvas.drawCircle(p, 1.8, Paint()..color = const Color(0xFFD64541));
+    }
+    canvas.restore();
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = frameDk,
+    );
+    _sill(canvas, w, h, const Color(0xFFDCE6DC));
+  }
+
+  /// Supermarket car park: store front, parking lines, a car and a tree.
+  void _viewMarket(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFF9AD3F5),
+      Color(0xFFD6EDFB),
+      Color(0xFFF2FAFF),
+    ]);
+    _cloud(
+      canvas,
+      Offset(r.left + r.width * 0.28, r.top + r.height * 0.22),
+      0.8,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left + r.width * 0.08,
+        r.top + r.height * 0.38,
+        r.width * 0.5,
+        r.height * 0.32,
+      ),
+      Paint()..color = const Color(0xFFE8E2D4),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left + r.width * 0.08,
+        r.top + r.height * 0.38,
+        r.width * 0.5,
+        8,
+      ),
+      Paint()..color = const Color(0xFF3B8C3F),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left, r.bottom - r.height * 0.3, r.width, r.height * 0.3),
+      Paint()..color = const Color(0xFF8E949B),
+    );
+    final lineP = Paint()
+      ..color = Colors.white.withAlpha(170)
+      ..strokeWidth = 2;
+    for (double px = r.left + 14; px < r.right; px += 34) {
+      canvas.drawLine(
+        Offset(px, r.bottom - r.height * 0.24),
+        Offset(px - 6, r.bottom - 4),
+        lineP,
+      );
+    }
+    final carBody = Rect.fromLTWH(
+      r.left + r.width * 0.54,
+      r.bottom - r.height * 0.24,
+      r.width * 0.28,
+      r.height * 0.14,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(carBody, const Radius.circular(5)),
+      Paint()..color = const Color(0xFF5B9BD5),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          carBody.left + 10,
+          carBody.top - 7,
+          carBody.width - 22,
+          10,
+        ),
+        const Radius.circular(4),
+      ),
+      Paint()..color = const Color(0xFFBBD9F2),
+    );
+    canvas.drawCircle(
+      Offset(carBody.left + 12, carBody.bottom),
+      4.5,
+      Paint()..color = const Color(0xFF2B2B30),
+    );
+    canvas.drawCircle(
+      Offset(carBody.right - 12, carBody.bottom),
+      4.5,
+      Paint()..color = const Color(0xFF2B2B30),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left + r.width * 0.84, r.bottom - 34, 4, 22),
+      Paint()..color = const Color(0xFF7A5A3A),
+    );
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.84 + 2, r.bottom - 40),
+      14,
+      Paint()..color = const Color(0xFF63A857),
+    );
+  }
+
+  // ---- Pizza Hut: red frame, checkered valance and neon slice ----
+
+  void _paintPizzahut(Canvas canvas, double w, double h) {
+    const red = Color(0xFFB02A20);
+    const redDk = Color(0xFF6A150F);
+    const redHi = Color(0xFFE05548);
+    _windowShadow(canvas, w, h, radius: 8);
+    _frameRect(canvas, w, h, red, redDk, radius: 8, thickness: 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(6),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = redHi,
+    );
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(5));
+    _glaze(canvas, glass, _viewBistroDusk);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    canvas.drawRect(gr, Paint()..color = const Color(0x22FFB347));
+    // Red-and-white checkered valance across the top.
+    const tile = 9.0;
+    final valanceBottom = gr.top + 18;
+    int row = 0;
+    for (double y = gr.top; y < valanceBottom - 0.1; y += tile, row++) {
+      int col = 0;
+      for (double x = gr.left; x < gr.right; x += tile, col++) {
+        final white = (row + col).isEven;
+        canvas.drawRect(
+          Rect.fromLTWH(x, y, tile, tile),
+          Paint()
+            ..color = white ? const Color(0xFFFDF6EC) : const Color(0xFFC8202A),
+        );
+      }
+    }
+    for (double x = gr.left + tile / 2; x < gr.right; x += tile) {
+      canvas.drawCircle(
+        Offset(x, valanceBottom),
+        tile / 2,
+        Paint()..color = const Color(0xFFB02A20),
+      );
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, valanceBottom - 2, gr.width, 2),
+      Paint()..color = const Color(0xFF6A150F),
+    );
+    _stringLights(
+      canvas,
+      Rect.fromLTWH(gr.left, gr.top + 24, gr.width, gr.height - 24),
+      sag: 12,
+    );
+    // Glowing neon pizza slice in the right pane.
+    final sliceC = Offset(gr.left + gr.width * 0.76, gr.top + gr.height * 0.58);
+    final slice = Path()
+      ..moveTo(sliceC.dx, sliceC.dy - 14)
+      ..lineTo(sliceC.dx + 12, sliceC.dy + 9)
+      ..lineTo(sliceC.dx - 12, sliceC.dy + 9)
+      ..close();
+    canvas.drawPath(
+      slice,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = const Color(0x55FFB347),
+    );
+    canvas.drawPath(
+      slice,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = const Color(0xFFFFD24A),
+    );
+    canvas.drawCircle(
+      sliceC + const Offset(-3, 2),
+      1.8,
+      Paint()..color = const Color(0xFFFF7A45),
+    );
+    canvas.drawCircle(
+      sliceC + const Offset(4, 3),
+      1.8,
+      Paint()..color = const Color(0xFFFF7A45),
+    );
+    canvas.restore();
+
+    final bar = Paint()..color = red;
+    canvas.drawRect(Rect.fromLTWH(w / 2 - 3, gr.top, 6, gr.height), bar);
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 - 3, gr.top, 1.4, gr.height),
+      Paint()..color = redHi,
+    );
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = redDk,
+    );
+    _sill(canvas, w, h, redHi);
+  }
+
+  /// Evening street: old buildings, lit windows and a street lamp.
+  void _viewBistroDusk(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFF4A3B6B),
+      Color(0xFFB55F62),
+      Color(0xFFFFC07A),
+    ]);
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left,
+        r.bottom - r.height * 0.36,
+        r.width * 0.22,
+        r.height * 0.36,
+      ),
+      Paint()..color = const Color(0xFF3A2E4E),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left + r.width * 0.8,
+        r.bottom - r.height * 0.42,
+        r.width * 0.2,
+        r.height * 0.42,
+      ),
+      Paint()..color = const Color(0xFF3A2E4E),
+    );
+    final lit = Paint()..color = const Color(0xFFFFD98A);
+    for (double wy = r.bottom - r.height * 0.3; wy < r.bottom - 16; wy += 12) {
+      canvas.drawRect(Rect.fromLTWH(r.left + 8, wy, 7, 7), lit);
+      canvas.drawRect(Rect.fromLTWH(r.right - 18, wy, 7, 7), lit);
+    }
+    final lx = r.left + r.width * 0.62;
+    canvas.drawLine(
+      Offset(lx, r.bottom),
+      Offset(lx, r.top + r.height * 0.22),
+      Paint()
+        ..color = const Color(0xFF2B2233)
+        ..strokeWidth = 2.5,
+    );
+    canvas.drawCircle(
+      Offset(lx, r.top + r.height * 0.2),
+      10,
+      Paint()..color = const Color(0x55FFD98A),
+    );
+    canvas.drawCircle(
+      Offset(lx, r.top + r.height * 0.2),
+      4.5,
+      Paint()..color = const Color(0xFFFFE7A8),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left, r.bottom - 8, r.width, 8),
+      Paint()..color = const Color(0xFF3E3348),
+    );
+  }
+
+  // ---- Hospital: clinical frame, frosted glass and red cross sign ----
+
+  void _paintHospital(Canvas canvas, double w, double h) {
+    const frame = Color(0xFFF7FAFC);
+    const frameDk = Color(0xFFA7B6C2);
+    const frameHi = Color(0xFFFFFFFF);
+    _windowShadow(canvas, w, h, radius: 8);
+    _frameRect(canvas, w, h, frame, frameDk, radius: 10, thickness: 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(8),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = frameHi,
+    );
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(6));
+    _glaze(canvas, glass, _viewFrosted, reflections: false);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    _blinds(canvas, gr, 0.32, const Color(0xFFD8E4EC));
+    _drawReflections(canvas, gr);
+    // Red cross sign in the top-left corner of the glass.
+    final sign = RRect.fromRectAndRadius(
+      Rect.fromLTWH(gr.left + 8, gr.top + 8, 20, 20),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(
+      sign.shift(const Offset(1, 1.5)),
+      Paint()..color = const Color(0x22000000),
+    );
+    canvas.drawRRect(sign, Paint()..color = Colors.white);
+    canvas.drawRRect(
+      sign,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = const Color(0xFFD64541),
+    );
+    final cc = sign.outerRect.center;
+    final cross = Paint()..color = const Color(0xFFD64541);
+    canvas.drawRect(Rect.fromLTWH(cc.dx - 2.2, cc.dy - 6, 4.4, 12), cross);
+    canvas.drawRect(Rect.fromLTWH(cc.dx - 6, cc.dy - 2.2, 12, 4.4), cross);
+    canvas.restore();
+
+    // Sliding glass seam and chrome handle.
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 - 1.6, gr.top, 3.2, gr.height),
+      Paint()..color = const Color(0xFFC3D0DA),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 + 1, gr.top, 1.2, gr.height),
+      Paint()..color = const Color(0x55000000),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w / 2 + 5, gr.top + gr.height * 0.45, 3.4, 16),
+        const Radius.circular(2),
+      ),
+      Paint()..color = const Color(0xFF8C9CA8),
+    );
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = frameDk,
+    );
+    _sill(canvas, w, h, const Color(0xFFDDE7EE));
+  }
+
+  /// Soft blurry shapes seen through frosted clinical glass.
+  void _viewFrosted(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFFE6F2F8),
+      Color(0xFFCFE4EE),
+      Color(0xFFB9D6E4),
+    ]);
+    final soft = Paint()
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+    soft.color = const Color(0xFF8FBF8A);
+    canvas.drawCircle(Offset(r.left + r.width * 0.22, r.bottom - 8), 28, soft);
+    canvas.drawCircle(Offset(r.left + r.width * 0.74, r.bottom - 4), 34, soft);
+    soft.color = const Color(0xFF9AAFC4);
+    canvas.drawRect(
+      Rect.fromLTWH(
+        r.left + r.width * 0.38,
+        r.top + r.height * 0.4,
+        r.width * 0.24,
+        r.height * 0.6,
+      ),
+      soft,
+    );
+    canvas.drawRect(r, Paint()..color = Colors.white.withAlpha(110));
+    final bandPaint = Paint()..color = Colors.white.withAlpha(150);
+    for (double bx = r.left + 8; bx < r.right - 8; bx += 34) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(bx, r.top + r.height * 0.24, 22, r.height * 0.1),
+          const Radius.circular(4),
+        ),
+        bandPaint,
+      );
+    }
+  }
+
+  // ---- Restaurant: warm bistro window with cafe curtain and lights ----
+
+  void _paintRestaurant(Canvas canvas, double w, double h) {
+    const wood = Color(0xFF6B3E26);
+    const woodDk = Color(0xFF3A1E10);
+    const woodHi = Color(0xFF9F6538);
+    _windowShadow(canvas, w, h, radius: 9);
+    _frameRect(canvas, w, h, wood, woodDk, radius: 9, thickness: 8);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(4, 4, w - 8, h - 8),
+        const Radius.circular(7),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = woodHi,
+    );
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(4));
+    _glaze(canvas, glass, _viewBistroDusk);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    // Raised venetian blind stack at the top.
+    final stackBottom = gr.top + 12;
+    for (double y = gr.top + 1; y < stackBottom; y += 4) {
+      canvas.drawRect(
+        Rect.fromLTWH(gr.left, y, gr.width, 2.6),
+        Paint()..color = const Color(0xFFE8D6B8),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(gr.left, y + 2.6, gr.width, 1),
+        Paint()..color = const Color(0x33000000),
+      );
+    }
+    _stringLights(
+      canvas,
+      Rect.fromLTWH(gr.left, gr.top + 24, gr.width, gr.height - 24),
+      sag: 12,
+    );
+    // Cafe half-curtain across the bottom third.
+    final curtainTop = gr.top + gr.height * 0.68;
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, curtainTop, gr.width, gr.bottom - curtainTop),
+      Paint()..color = const Color(0xE6F6E8D2),
+    );
+    final stripe = Paint()
+      ..color = const Color(0x33B03A2E)
+      ..strokeWidth = 1.6;
+    for (double x = gr.left + 5; x < gr.right; x += 9) {
+      canvas.drawLine(Offset(x, curtainTop + 2), Offset(x, gr.bottom), stripe);
+    }
+    for (double x = gr.left + 6; x < gr.right; x += 12) {
+      canvas.drawCircle(
+        Offset(x, curtainTop),
+        6,
+        Paint()..color = const Color(0xE6F6E8D2),
+      );
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(gr.left, curtainTop - 1.5, gr.width, 3),
+      Paint()..color = woodHi,
+    );
+    canvas.restore();
+
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 - 3, gr.top, 6, gr.height),
+      Paint()..color = wood,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(w / 2 - 3, gr.top, 1.3, gr.height),
+      Paint()..color = woodHi,
+    );
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = woodDk,
+    );
+    _sill(canvas, w, h, woodHi);
+  }
+
+  // ---- Laundry shop: steel porthole with soap bubbles ----
+
+  void _paintLaundry(Canvas canvas, double w, double h) {
+    final outerR = math.min(w, h) * 0.48;
+    final innerR = outerR - 7;
+    final center = Offset(w / 2, h / 2);
+    canvas.drawCircle(
+      center + const Offset(4, 6),
+      outerR,
+      Paint()..color = const Color(0x22000000),
+    );
+    canvas.drawCircle(center, outerR, Paint()..color = const Color(0xFF7C8996));
+    canvas.drawCircle(
+      center,
+      outerR - 2.5,
+      Paint()..color = const Color(0xFFDCE4EC),
+    );
+    canvas.drawCircle(
+      center,
+      outerR - 5,
+      Paint()..color = const Color(0xFFB4C0CC),
+    );
+    const rivets = 10;
+    for (int i = 0; i < rivets; i++) {
+      final a = i * 2 * math.pi / rivets;
+      final p =
+          center +
+          Offset(math.cos(a) * (outerR - 3.8), math.sin(a) * (outerR - 3.8));
+      canvas.drawCircle(p, 2.1, Paint()..color = const Color(0xFF6E7A88));
+      canvas.drawCircle(
+        p + const Offset(-0.5, -0.5),
+        0.9,
+        Paint()..color = const Color(0xFFE8EEF4),
+      );
+    }
+    final glass = RRect.fromRectAndRadius(
+      Rect.fromCircle(center: center, radius: innerR),
+      Radius.circular(innerR),
+    );
+    _glaze(canvas, glass, _viewLaundryBubbles);
+    canvas.drawCircle(
+      center,
+      innerR,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = const Color(0xFF69757F),
+    );
+    canvas.drawCircle(
+      center,
+      innerR - 2.5,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withAlpha(110),
+    );
+  }
+
+  /// Soapy water and floating bubbles behind the round glass.
+  void _viewLaundryBubbles(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFFD8F4FC),
+      Color(0xFFA9E1F2),
+      Color(0xFF79C6E0),
+    ]);
+    final wave = Paint()
+      ..color = Colors.white.withAlpha(80)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5;
+    for (double y = r.top + r.height * 0.4; y < r.bottom; y += 16) {
+      final path = Path()..moveTo(r.left, y);
+      for (double x = r.left; x < r.right; x += 20) {
+        path.quadraticBezierTo(x + 5, y - 5, x + 10, y);
+        path.quadraticBezierTo(x + 15, y + 5, x + 20, y);
+      }
+      canvas.drawPath(path, wave);
+    }
+    final bubble = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..color = Colors.white.withAlpha(220);
+    final fill = Paint()..color = Colors.white.withAlpha(45);
+    for (final s in const <List<double>>[
+      [0.28, 0.34, 9.0],
+      [0.66, 0.28, 6.0],
+      [0.52, 0.56, 12.0],
+      [0.78, 0.66, 7.5],
+      [0.34, 0.72, 5.5],
+      [0.62, 0.78, 4.0],
+    ]) {
+      final c = Offset(r.left + r.width * s[0], r.top + r.height * s[1]);
+      final rad = s[2];
+      canvas.drawCircle(c, rad, fill);
+      canvas.drawCircle(c, rad, bubble);
+      canvas.drawCircle(
+        c + Offset(-rad * 0.3, -rad * 0.3),
+        rad * 0.22,
+        Paint()..color = Colors.white.withAlpha(210),
+      );
+    }
+  }
+
+  // ---- Police station: navy frame with heavy iron bars and beacon glow ----
+
+  void _paintPolice(Canvas canvas, double w, double h) {
+    const navy = Color(0xFF1D3557);
+    const navyDk = Color(0xFF0C1A2C);
+    const navyHi = Color(0xFF4D74A8);
+    _windowShadow(canvas, w, h, radius: 5);
+    _frameRect(canvas, w, h, navy, navyDk, radius: 5, thickness: 9);
+    final gr = Rect.fromLTWH(15, 15, w - 30, h - 30);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(3));
+    _glaze(canvas, glass, _viewPoliceNight);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    final iron = Paint()..color = const Color(0xFF252A32);
+    final ironHi = Paint()..color = const Color(0xFF6A7480);
+    for (final f in const [0.2, 0.4, 0.6, 0.8]) {
+      final x = gr.left + gr.width * f - 3;
+      canvas.drawRect(
+        Rect.fromLTWH(x + 1.4, gr.top, 6, gr.height),
+        Paint()..color = const Color(0x33000000),
+      );
+      canvas.drawRect(Rect.fromLTWH(x, gr.top, 6, gr.height), iron);
+      canvas.drawRect(Rect.fromLTWH(x + 1, gr.top, 1.5, gr.height), ironHi);
+    }
+    for (final f in const [0.34, 0.68]) {
+      final y = gr.top + gr.height * f - 2.5;
+      canvas.drawRect(Rect.fromLTWH(gr.left, y, gr.width, 5), iron);
+      canvas.drawRect(Rect.fromLTWH(gr.left, y, gr.width, 1.2), ironHi);
+    }
+    canvas.restore();
+
+    // Gold shield badge on the bottom casing.
+    final sc = Offset(w / 2, h - 17);
+    final shield = Path()
+      ..moveTo(sc.dx - 9, sc.dy - 7)
+      ..lineTo(sc.dx + 9, sc.dy - 7)
+      ..lineTo(sc.dx + 9, sc.dy)
+      ..quadraticBezierTo(sc.dx + 9, sc.dy + 7, sc.dx, sc.dy + 10)
+      ..quadraticBezierTo(sc.dx - 9, sc.dy + 7, sc.dx - 9, sc.dy)
+      ..close();
+    canvas.drawPath(shield, Paint()..color = const Color(0xFFD9B75C));
+    canvas.drawPath(
+      shield,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = const Color(0xFF7A5E1E),
+    );
+    canvas.drawCircle(sc + const Offset(0, 0.5), 2.6, Paint()..color = navy);
+    canvas.drawRRect(
+      glass.inflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = navyDk,
+    );
+    _sill(canvas, w, h, navyHi);
+  }
+
+  /// Night street with red and blue police lights flashing at the edges.
+  void _viewPoliceNight(Canvas canvas, Rect r) {
+    _viewCity(canvas, r, night: true);
+    final blueGlow = Paint()
+      ..color = const Color(0x553D7BFF)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.2, r.top + r.height * 0.16),
+      16,
+      blueGlow,
+    );
+    final redGlow = Paint()
+      ..color = const Color(0x44FF4444)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.8, r.top + r.height * 0.16),
+      14,
+      redGlow,
+    );
+  }
+
+  // ---- Computer shop: neon-edged frame with HUD overlay and LED strip ----
+
+  void _paintComputer(Canvas canvas, double w, double h) {
+    const dark = Color(0xFF1B1E2A);
+    const cyan = Color(0xFF00E5FF);
+    const magenta = Color(0xFFFF2ED2);
+    _windowShadow(canvas, w, h, radius: 12);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, w, h),
+        const Radius.circular(12),
+      ),
+      Paint()..color = dark,
+    );
+    final neonRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(8, 8, w - 16, h - 16),
+      const Radius.circular(8),
+    );
+    canvas.drawRRect(
+      neonRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = cyan.withAlpha(70)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+    canvas.drawRRect(
+      neonRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = cyan,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.18, 3, w * 0.24, 3.4),
+        const Radius.circular(2),
+      ),
+      Paint()..color = magenta,
+    );
+
+    final gr = Rect.fromLTWH(14, 14, w - 28, h - 28);
+    final glass = RRect.fromRectAndRadius(gr, const Radius.circular(6));
+    _glaze(canvas, glass, _viewNeonNight);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    final scan = Paint()
+      ..color = cyan.withAlpha(26)
+      ..strokeWidth = 1;
+    for (double y = gr.top + 4; y < gr.bottom; y += 6) {
+      canvas.drawLine(Offset(gr.left, y), Offset(gr.right, y), scan);
+    }
+    final hud = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..color = cyan.withAlpha(200)
+      ..strokeCap = StrokeCap.square;
+    const b = 10.0;
+    for (int corner = 0; corner < 4; corner++) {
+      final right = corner == 1 || corner == 3;
+      final bottom = corner == 2 || corner == 3;
+      final x = right ? gr.right - 6 : gr.left + 6;
+      final y = bottom ? gr.bottom - 6 : gr.top + 6;
+      canvas.drawLine(Offset(x, y), Offset(x + (right ? -b : b), y), hud);
+      canvas.drawLine(Offset(x, y), Offset(x, y + (bottom ? -b : b)), hud);
+    }
+    final bars = Paint()..color = magenta.withAlpha(210);
+    for (int i = 0; i < 4; i++) {
+      final bh = 4.0 + i * 2.2;
+      canvas.drawRect(
+        Rect.fromLTWH(gr.right - 26 + i * 4.5, gr.bottom - 14 - bh, 2.6, bh),
+        bars,
+      );
+    }
+    canvas.restore();
+
+    _sill(canvas, w, h, const Color(0xFF2C3040));
+    // LED status lights on the bottom rail.
+    const leds = [Color(0xFF3DFF8B), cyan, magenta, Color(0xFFFFD54F)];
+    for (int i = 0; i < leds.length; i++) {
+      final p = Offset(w - 22 - i * 7.5, h - 4.5);
+      canvas.drawCircle(p, 3.4, Paint()..color = leds[i].withAlpha(70));
+      canvas.drawCircle(p, 1.9, Paint()..color = leds[i]);
+    }
+    canvas.drawRect(
+      Rect.fromLTWH(-6, h + 4, w + 12, 1.8),
+      Paint()..color = cyan.withAlpha(150),
+    );
+  }
+
+  /// Dark city skyline with bright neon signs glowing through the glass.
+  void _viewNeonNight(Canvas canvas, Rect r) {
+    _viewCity(canvas, r, night: true);
+    const signs = <List<dynamic>>[
+      [0.14, 0.3, 0.12, 0.07, Color(0xFF00E5FF)],
+      [0.52, 0.24, 0.14, 0.06, Color(0xFFFF2ED2)],
+      [0.74, 0.4, 0.1, 0.08, Color(0xFFFFD54F)],
+    ];
+    for (final s in signs) {
+      final rect = Rect.fromLTWH(
+        r.left + r.width * (s[0] as double),
+        r.top + r.height * (s[1] as double),
+        r.width * (s[2] as double),
+        r.height * (s[3] as double),
+      );
+      final color = s[4] as Color;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(2)),
+        Paint()
+          ..color = color.withAlpha(60)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(2)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = color,
+      );
+    }
+  }
+
+  // ---- Hotel: grand arched window with gold trim and velvet drapes ----
+
+  void _paintHotel(Canvas canvas, double w, double h) {
+    const gold = Color(0xFFC9A44C);
+    const goldDk = Color(0xFF7C5C1C);
+    const goldHi = Color(0xFFEAD087);
+    const velvet = Color(0xFF6D4A9C);
+    _windowShadow(canvas, w, h, radius: 22);
+    final outer = RRect.fromRectAndCorners(
+      Rect.fromLTWH(0, 0, w, h),
+      topLeft: Radius.circular(w * 0.34),
+      topRight: Radius.circular(w * 0.34),
+      bottomLeft: const Radius.circular(6),
+      bottomRight: const Radius.circular(6),
+    );
+    canvas.drawRRect(outer, Paint()..color = goldDk);
+    final middle = outer.deflate(4);
+    canvas.drawRRect(middle, Paint()..color = gold);
+    final glass = middle.deflate(8);
+    _glaze(canvas, glass, _viewHotelDusk);
+
+    canvas.save();
+    canvas.clipRRect(glass);
+    final gr = glass.outerRect;
+    final bar = Paint()..color = gold;
+    final barHi = Paint()..color = goldHi;
+    canvas.drawRect(
+      Rect.fromLTWH(gr.center.dx - 2.5, gr.top, 5, gr.height),
+      bar,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(gr.center.dx - 2.5, gr.top, 1.2, gr.height),
+      barHi,
+    );
+    final hy = gr.top + gr.height * 0.52;
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy - 2.5, gr.width, 5), bar);
+    canvas.drawRect(Rect.fromLTWH(gr.left, hy - 2.5, gr.width, 1.2), barHi);
+
+    // Velvet swag valance draped across the top of the glass.
+    final swag = Path()
+      ..moveTo(gr.left, gr.top + gr.height * 0.2)
+      ..quadraticBezierTo(
+        gr.left + gr.width * 0.14,
+        gr.top + gr.height * 0.3,
+        gr.left + gr.width * 0.26,
+        gr.top + gr.height * 0.14,
+      )
+      ..quadraticBezierTo(
+        gr.center.dx,
+        gr.top + gr.height * 0.34,
+        gr.right - gr.width * 0.26,
+        gr.top + gr.height * 0.14,
+      )
+      ..quadraticBezierTo(
+        gr.right - gr.width * 0.14,
+        gr.top + gr.height * 0.3,
+        gr.right,
+        gr.top + gr.height * 0.2,
+      )
+      ..lineTo(gr.right, gr.top)
+      ..lineTo(gr.left, gr.top)
+      ..close();
+    canvas.drawPath(swag, Paint()..color = velvet);
+    canvas.drawPath(
+      swag,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..color = goldHi,
+    );
+    for (final f in const [0.08, 0.26, 0.5, 0.74, 0.92]) {
+      final x = gr.left + gr.width * f;
+      final y = gr.top + gr.height * 0.18;
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x, y + 7),
+        Paint()
+          ..color = goldHi
+          ..strokeWidth = 1.4,
+      );
+      canvas.drawCircle(Offset(x, y + 8.5), 2.2, Paint()..color = gold);
+    }
+    canvas.restore();
+    canvas.drawRRect(
+      glass.inflate(0.6),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..color = goldDk,
+    );
+    _drawHotelDrapes(canvas, w, h, velvet, goldHi, goldDk);
+    _sill(canvas, w, h, goldHi);
+  }
+
+  /// Sunset courtyard with a palm tree and a sparkling pool.
+  void _viewHotelDusk(Canvas canvas, Rect r) {
+    _sky(canvas, r, const [
+      Color(0xFF5C4B8E),
+      Color(0xFFC77A7A),
+      Color(0xFFFFC98A),
+    ]);
+    canvas.drawCircle(
+      Offset(r.left + r.width * 0.72, r.top + r.height * 0.56),
+      15,
+      Paint()..color = const Color(0xFFFFE6A0),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left, r.bottom - 26, r.width, 26),
+      Paint()..color = const Color(0xFF6E4F86),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(r.left, r.bottom - 14, r.width, 14),
+      Paint()..color = const Color(0xFF57C4D8),
+    );
+    final glint = Paint()..color = Colors.white.withAlpha(130);
+    for (double gx = r.left + 8; gx < r.right; gx += 22) {
+      canvas.drawRect(Rect.fromLTWH(gx, r.bottom - 10, 12, 1.6), glint);
+    }
+    final px = r.left + r.width * 0.2;
+    final trunk = Path()
+      ..moveTo(px, r.bottom - 12)
+      ..quadraticBezierTo(
+        px + 8,
+        r.bottom - r.height * 0.42,
+        px + 3,
+        r.top + r.height * 0.28,
+      );
+    canvas.drawPath(
+      trunk,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0xFF3A2B4A),
+    );
+    final frond = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFF2E4A3A);
+    final crown = Offset(px + 3, r.top + r.height * 0.28);
+    for (final ang in const [-2.7, -2.1, -1.5, -0.9, -0.3, 0.3]) {
+      final end = crown + Offset(math.cos(ang) * 24, math.sin(ang) * 16 + 7);
+      final path = Path()
+        ..moveTo(crown.dx, crown.dy)
+        ..quadraticBezierTo(
+          (crown.dx + end.dx) / 2,
+          crown.dy - 8,
+          end.dx,
+          end.dy,
+        );
+      canvas.drawPath(path, frond);
+    }
+  }
+
+  /// Rich velvet drapes tied back with gold cords at both sides.
+  void _drawHotelDrapes(
+    Canvas canvas,
+    double w,
+    double h,
+    Color velvet,
+    Color goldHi,
+    Color goldDk,
+  ) {
+    const rodY = -12.0;
+    final rod = Paint()
+      ..color = goldDk
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-18, rodY), Offset(w + 18, rodY), rod);
+    canvas.drawCircle(const Offset(-18, rodY), 5, Paint()..color = goldHi);
+    canvas.drawCircle(Offset(w + 18, rodY), 5, Paint()..color = goldHi);
+
+    final fabric = Paint()..color = velvet.withAlpha(235);
+    final fold = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..color = const Color(0x33000000);
+    final left = Path()
+      ..moveTo(-14, 4)
+      ..lineTo(20, 4)
+      ..quadraticBezierTo(16, h * 0.56, 24, h + 2)
+      ..lineTo(-20, h + 2)
+      ..quadraticBezierTo(-12, h * 0.5, -14, 4)
+      ..close();
+    canvas.drawPath(left, fabric);
+    for (final f in const [0.0, 0.45, 0.9]) {
+      final x = -14 + f * 32;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, 8)
+          ..quadraticBezierTo(x + 5, h * 0.52, x + 2, h - 2),
+        fold,
+      );
+    }
+    final right = Path()
+      ..moveTo(w + 14, 4)
+      ..lineTo(w - 20, 4)
+      ..quadraticBezierTo(w - 16, h * 0.56, w - 24, h + 2)
+      ..lineTo(w + 20, h + 2)
+      ..quadraticBezierTo(w + 12, h * 0.5, w + 14, 4)
+      ..close();
+    canvas.drawPath(right, fabric);
+    for (final f in const [0.0, 0.45, 0.9]) {
+      final x = w + 14 - f * 32;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, 8)
+          ..quadraticBezierTo(x - 5, h * 0.52, x - 2, h - 2),
+        fold,
+      );
+    }
+    for (final x in [8.0, w - 8.0]) {
+      final tie = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x - 10, h * 0.55, 20, 6),
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(tie, Paint()..color = goldHi);
+      canvas.drawRRect(
+        tie,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = goldDk,
+      );
+    }
+  }
+
+  /// A terracotta flower box on the home windowsill: leaves and blooms.
+  void _drawFlowerBox(Canvas canvas, double w, double h) {
+    final box = Rect.fromLTWH(w * 0.18, h + 7, w * 0.64, 12);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        box.shift(const Offset(0, 3)),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(box, const Radius.circular(3)),
+      Paint()..color = const Color(0xFFB4673E),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(box.left + 3, box.top + 1.5, box.width - 6, 2.2),
+      Paint()..color = const Color(0xFFD88E62),
+    );
+    final leaf = Paint()..color = const Color(0xFF5E9E54);
+    const bloom = [
+      Color(0xFFE9667A),
+      Color(0xFFF5C451),
+      Color(0xFFE9667A),
+      Color(0xFFB98BE0),
+      Color(0xFFF5C451),
+    ];
+    const count = 5;
+    for (int i = 0; i < count; i++) {
+      final f = (i + 0.5) / count;
+      final x = box.left + box.width * f;
+      final top = box.top - 6 - (i.isEven ? 3 : 0);
+      canvas.drawOval(Rect.fromLTWH(x - 7, top + 2, 7, 9), leaf);
+      canvas.drawOval(Rect.fromLTWH(x, top + 2, 7, 9), leaf);
+      canvas.drawCircle(Offset(x, top), 3.6, Paint()..color = bloom[i]);
+      canvas.drawCircle(
+        Offset(x, top),
+        1.3,
+        Paint()..color = const Color(0xFFFFF3B0),
       );
     }
   }

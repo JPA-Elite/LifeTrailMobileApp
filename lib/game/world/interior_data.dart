@@ -2163,9 +2163,9 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
           ),
           InteriorProp(
             x: 1158,
-            y: 730,
+            y: 700,
             w: 320,
-            h: 46,
+            h: 100,
             color: 0xFFC79A6B,
             art: 'mall_bench.png',
             label: 'BENCH',
@@ -3881,6 +3881,7 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             label: 'WAITING CHAIRS',
             interactLabel: 'Sit on the waiting chairs',
             message: 'Comfortable chairs. The queue is short today.',
+            townRelax: 'hospital',
           ),
           InteriorProp(
             x: 60,
@@ -5477,8 +5478,8 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             message: 'Floors 1 to 12. You stay on 1.',
           ),
           InteriorProp(
-            x: 990,
-            y: 610,
+            x: 930,
+            y: 240,
             w: 136,
             h: 146,
             color: 0xFF7E57C2,
