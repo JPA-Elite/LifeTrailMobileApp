@@ -9,10 +9,10 @@ const double kWorldHeight = 2900;
 // --- Highways -------------------------------------------------------------
 
 /// Five parallel town bands, each split by its own east-west highway.
-/// 3rd-row grass enlarged: highways 3+4 pushed down 60px.
-const double kHighwayHeight = 160;
+/// Each highway is 200px wide (25% wider than the earlier 160px road).
+const double kHighwayHeight = 200;
 const double kSidewalkHeight = 46;
-const List<double> kHighwayTops = [430, 990, 1650, 2250];
+const List<double> kHighwayTops = [380, 1000, 1655, 2295];
 
 /// Bottom edge of the highway starting at [top].
 double highwayBottom(double top) => top + kHighwayHeight;
@@ -64,8 +64,9 @@ bool isOnVerticalStreet(double x, {double margin = 0}) => kVerticalStreetLefts
 
 /// Each highway carries two lanes: eastbound (+1) on the north half,
 /// westbound (-1) on the south half.
-double laneCenterY(double highwayTop, int dir) =>
-    dir > 0 ? highwayTop + 40 : highwayTop + 120;
+double laneCenterY(double highwayTop, int dir) => dir > 0
+    ? highwayTop + kHighwayHeight * 0.25
+    : highwayTop + kHighwayHeight * 0.75;
 
 /// X of the stop line a [dir] vehicle must halt behind at the junction.
 double stopLineX(int dir) =>
@@ -157,7 +158,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'repair',
     name: 'Repair Shop',
     x: 60,
-    y: 90,
+    y: 40,
     w: 440,
     h: 280,
     color: 0xFF8E9E9E,
@@ -166,7 +167,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'bookstore',
     name: 'Book Store',
     x: 1050,
-    y: 90,
+    y: 40,
     w: 440,
     h: 280,
     color: 0xFFB45F06,
@@ -175,7 +176,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'supermarket',
     name: 'Super Market',
     x: 1900,
-    y: 90,
+    y: 40,
     w: 560,
     h: 280,
     color: 0xFF6AA84F,
@@ -184,7 +185,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'pizzahut',
     name: 'Pizza Hut',
     x: 3020,
-    y: 90,
+    y: 40,
     w: 480,
     h: 280,
     color: 0xFFE06666,
@@ -194,7 +195,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'hospital',
     name: 'Hospital',
     x: 60,
-    y: 650,
+    y: 640,
     w: 440,
     h: 280,
     color: 0xFFF1F1F1,
@@ -203,7 +204,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'restaurant',
     name: 'Restaurant',
     x: 60,
-    y: 1205,
+    y: 1260,
     w: 440,
     h: 260,
     color: 0xFFE69138,
@@ -212,7 +213,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'laundry',
     name: 'Laundry Shop',
     x: 60,
-    y: 1870,
+    y: 1915,
     w: 440,
     h: 280,
     color: 0xFF6FA8DC,
@@ -222,7 +223,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'school',
     name: 'School',
     x: 2080,
-    y: 650,
+    y: 640,
     w: 440,
     h: 280,
     color: 0xFF6FA8DC,
@@ -231,7 +232,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'church',
     name: 'Church',
     x: 920,
-    y: 650,
+    y: 640,
     w: 380,
     h: 260,
     color: 0xFFD9D2E9,
@@ -240,7 +241,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'park',
     name: 'Park',
     x: 3100,
-    y: 650,
+    y: 640,
     w: 420,
     h: 300,
     color: 0xFF6AA84F,
@@ -250,7 +251,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'home',
     name: 'Home',
     x: 1340,
-    y: 1260,
+    y: 1315,
     w: 440,
     h: 280,
     color: 0xFFE6B8AF,
@@ -260,7 +261,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'plaza',
     name: 'Plaza',
     x: 2120,
-    y: 1205,
+    y: 1260,
     w: 460,
     h: 335,
     color: 0xFF93C47D,
@@ -270,7 +271,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'workplace',
     name: 'Café',
     x: 3220,
-    y: 1205,
+    y: 1260,
     w: 600,
     h: 335,
     color: 0xFFFFD966,
@@ -281,7 +282,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'bank',
     name: 'Bank',
     x: 800,
-    y: 1870,
+    y: 1915,
     w: 460,
     h: 300,
     color: 0xFFB7C9E2,
@@ -290,7 +291,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'mall',
     name: 'Mall',
     x: 3020,
-    y: 1870,
+    y: 1915,
     w: 560,
     h: 320,
     color: 0xFFD5A6BD,
@@ -299,7 +300,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'police',
     name: 'Police Station',
     x: 2120,
-    y: 1870,
+    y: 1915,
     w: 460,
     h: 280,
     color: 0xFF4A86E8,
@@ -309,7 +310,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'computer',
     name: 'Computer Center',
     x: 60,
-    y: 2470,
+    y: 2555,
     w: 440,
     h: 300,
     color: 0xFF8E7CC3,
@@ -319,7 +320,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'amusement',
     name: 'Amusement Park',
     x: 800,
-    y: 2470,
+    y: 2555,
     w: 560,
     h: 300,
     color: 0xFFFFD966,
@@ -329,7 +330,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'beach',
     name: 'Beach',
     x: 1400,
-    y: 2470,
+    y: 2555,
     w: 480,
     h: 300,
     color: 0xFF4DD0E1,
@@ -339,7 +340,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'fishing',
     name: 'Fishing Area',
     x: 2020,
-    y: 2470,
+    y: 2555,
     w: 480,
     h: 300,
     color: 0xFF6D9EEB,
@@ -349,7 +350,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'hotel',
     name: 'Hotel',
     x: 3020,
-    y: 2470,
+    y: 2555,
     w: 560,
     h: 300,
     color: 0xFFB39DDB,
@@ -448,8 +449,8 @@ List<TownDecoration> buildTownDecorations() {
       }
     }
   }
-  out.add(const TownDecoration('hydrant', 920, 1216, 44));
-  out.add(const TownDecoration('hydrant', 3300, 1564, 44));
+  out.add(const TownDecoration('hydrant', 920, 1266, 44));
+  out.add(const TownDecoration('hydrant', 3300, 1619, 44));
 
   // A few trash bins along the sidewalks. Deterministic so every run matches,
   // sparse so they stay eye-catching rather than crowded. Each one is a
@@ -476,36 +477,41 @@ List<TownDecoration> buildTownDecorations() {
 
 /// Where the wanderers of the town are allowed to roam: the sidewalks of
 /// every highway plus both vertical streets' pavement between them.
-List<Rect> buildPedestrianBands() => [
-  for (final top in kHighwayTops) ...[
-    Rect.fromLTRB(140, top - 42, 3760, top - 4),
-    Rect.fromLTRB(
-      140,
-      top + kHighwayHeight + 4,
-      3760,
-      top + kHighwayHeight + 42,
-    ),
-  ],
-  for (final left in kVerticalStreetLefts) ...[
-    for (final band in const [
-      (top: 60.0, bottom: 400.0),
-      (top: 640.0, bottom: 960.0),
-      (top: 1210.0, bottom: 1620.0),
-      (top: 1870.0, bottom: 2220.0),
-      (top: 2470.0, bottom: 2840.0),
-    ]) ...[
+List<Rect> buildPedestrianBands() {
+  // Vertical pavement runs between the highway corridors.
+  final verticalBands = <({double top, double bottom})>[];
+  var bandTop = 60.0;
+  for (final top in kHighwayTops) {
+    verticalBands.add((top: bandTop, bottom: top - 30));
+    bandTop = top + kHighwayHeight + 50;
+  }
+  verticalBands.add((top: bandTop, bottom: kWorldHeight - 60));
+
+  return [
+    for (final top in kHighwayTops) ...[
+      Rect.fromLTRB(140, top - 42, 3760, top - 4),
       Rect.fromLTRB(
-        left - kVerticalSidewalkWidth + 4,
-        band.top,
-        left - 4,
-        band.bottom,
-      ),
-      Rect.fromLTRB(
-        left + kCrossStreetWidth + 4,
-        band.top,
-        left + kCrossStreetWidth + kVerticalSidewalkWidth - 4,
-        band.bottom,
+        140,
+        top + kHighwayHeight + 4,
+        3760,
+        top + kHighwayHeight + 42,
       ),
     ],
-  ],
-];
+    for (final left in kVerticalStreetLefts) ...[
+      for (final band in verticalBands) ...[
+        Rect.fromLTRB(
+          left - kVerticalSidewalkWidth + 4,
+          band.top,
+          left - 4,
+          band.bottom,
+        ),
+        Rect.fromLTRB(
+          left + kCrossStreetWidth + 4,
+          band.top,
+          left + kCrossStreetWidth + kVerticalSidewalkWidth - 4,
+          band.bottom,
+        ),
+      ],
+    ],
+  ];
+}

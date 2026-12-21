@@ -55,9 +55,49 @@ class TrafficSystem {
   }
 }
 
-enum VehicleKind { car, bicycle }
+enum VehicleKind {
+  car,
+  bicycle,
+  tractor,
+  bus,
+  truck,
+  ambulance,
+  fireTruck,
+  van,
+}
 
-/// A car or bicycle cruising its highway lane. Stops for red/yellow
+// Base lane box sizes (front along +x) before scaling. Each box mirrors its
+// sprite's proportions; cars are wider so they read chunkier on the road.
+const double _sizeScale = 1.15;
+const Map<VehicleKind, (double, double)> _baseSizes = {
+  VehicleKind.car: (120, 58),
+  VehicleKind.bicycle: (76, 22),
+  VehicleKind.tractor: (96, 60),
+  VehicleKind.bus: (150, 56),
+  VehicleKind.truck: (190, 56),
+  VehicleKind.ambulance: (126, 60),
+  VehicleKind.fireTruck: (150, 62),
+  VehicleKind.van: (110, 62),
+};
+
+Vector2 _laneSizeFor(VehicleKind kind) {
+  final (length, width) = _baseSizes[kind]!;
+  return Vector2(length * _sizeScale, width * _sizeScale);
+}
+
+Vector2 _verticalSizeFor(VehicleKind kind) {
+  final s = _laneSizeFor(kind);
+  return Vector2(s.y, s.x);
+}
+
+/// One puff of tractor exhaust smoke that drifts up and fades.
+class _SmokePuff {
+  double x, y, age = 0;
+  final double vx, vy, size, life;
+  _SmokePuff(this.x, this.y, this.vx, this.vy, this.size, this.life);
+}
+
+/// A vehicle cruising its highway lane. Stops for red/yellow
 /// signals, for the player on the crosswalk, and for the vehicle ahead;
 /// wraps around the world edges. Never blocks the player physically
 /// (roads stay walkable) — the stop behavior is the interaction.
@@ -72,6 +112,20 @@ class VehicleComponent extends PositionComponent {
 
   double speed = 0;
 
+  /// True while the vehicle is slowing down or waiting at a stop, so its
+  /// brake lights glow on the sprite.
+  bool braking = false;
+
+  /// Painted sprite for this vehicle; null until the art decodes, in which
+  /// case the procedural drawing is used as a fallback.
+  Sprite? _sprite;
+  bool _spriteLoadStarted = false;
+
+  // Tractor exhaust smoke puffs (local lane coordinates).
+  final List<_SmokePuff> _smoke = [];
+  double _smokeClock = 0;
+  static const double _smokeInterval = 0.1;
+
   VehicleComponent({
     required this.host,
     required this.kind,
@@ -83,7 +137,7 @@ class VehicleComponent extends PositionComponent {
     required this.color,
   }) : super(
          position: spawn.clone(),
-         size: kind == VehicleKind.car ? Vector2(120, 52) : Vector2(76, 22),
+         size: _laneSizeFor(kind),
          anchor: Anchor.center,
          priority: 50,
        ) {
@@ -93,14 +147,176 @@ class VehicleComponent extends PositionComponent {
 
   static final Random _kRandom = Random();
 
+  // Paint colour -> sprite. Every car is a glossy top-down picture; the
+  // nearest paint colour in the spawn palette picks the right one.
+  static const List<(int, String)> _carSkins = [
+    (0xFFCC4125, 'vehicles/car_red.png'),
+    (0xFF4A86E8, 'vehicles/car_blue.png'),
+    (0xFFBDC3C7, 'vehicles/car_silver.png'),
+    (0xFF1F1A17, 'vehicles/car_black.png'),
+    (0xFFFFD966, 'vehicles/car_taxi.png'),
+    (0xFF8E7CC3, 'vehicles/car_purple.png'),
+  ];
+
+  /// Loaded sprites shared by every vehicle of the same colour.
+  static final Map<String, Sprite> _spriteCache = {};
+
+  // Region of the bicycle sprite around the 76x22 lane box. The rider is
+  // taller than the box, so the picture keeps transparent space above it.
+  static const double _bikeSpriteLeft = -2 * _sizeScale;
+  static const double _bikeSpriteTop = -46 * _sizeScale;
+  static const double _bikeSpriteWidth = 80 * _sizeScale;
+  static const double _bikeSpriteHeight = 72 * _sizeScale;
+
+  // Kinds with one fixed painted sprite (no paint-colour variants).
+  static const Map<VehicleKind, String> _fixedAssets = {
+    VehicleKind.bicycle: 'vehicles/bicycle.png',
+    VehicleKind.tractor: 'vehicles/tractor.png',
+    VehicleKind.bus: 'vehicles/bus.png',
+    VehicleKind.truck: 'vehicles/truck.png',
+    VehicleKind.ambulance: 'vehicles/ambulance.png',
+    VehicleKind.fireTruck: 'vehicles/firetruck.png',
+    VehicleKind.van: 'vehicles/van.png',
+  };
+
+  /// Sprite asset for a vehicle, chosen from its kind and paint colour.
+  static String spriteAssetFor(VehicleKind kind, Color color) {
+    final fixed = _fixedAssets[kind];
+    if (fixed != null) return fixed;
+    final r = (color.r * 255).round();
+    final g = (color.g * 255).round();
+    final b = (color.b * 255).round();
+    var best = _carSkins.first.$2;
+    var bestDist = 1 << 30;
+    for (final (hex, asset) in _carSkins) {
+      final dr = ((hex >> 16) & 0xFF) - r;
+      final dg = ((hex >> 8) & 0xFF) - g;
+      final db = (hex & 0xFF) - b;
+      final d = dr * dr + dg * dg + db * db;
+      if (d < bestDist) {
+        bestDist = d;
+        best = asset;
+      }
+    }
+    return best;
+  }
+
+  /// Sprite asset for this vehicle. Vertical-street vehicles override this
+  /// to use art drawn from straight above, so it reads right when rotated.
+  String get spriteAsset => spriteAssetFor(kind, color);
+
+  /// Starts loading the sprite in the background; gameplay never waits.
+  void _loadSprite() {
+    if (_spriteLoadStarted) return;
+    _spriteLoadStarted = true;
+    final asset = spriteAsset;
+    final cached = _spriteCache[asset];
+    if (cached != null) {
+      _sprite = cached;
+      return;
+    }
+    Sprite.load(asset)
+        .then((sprite) {
+          _spriteCache[asset] = sprite;
+          _sprite = sprite;
+        })
+        .catchError((_) {});
+  }
+
+  @override
+  Future<void> onLoad() async {
+    _loadSprite();
+  }
+
   double get halfLen => size.x / 2;
 
-  double get _accel => kind == VehicleKind.car ? 170 : 95;
-  double get _brake => kind == VehicleKind.car ? 400 : 260;
+  double get _accel => switch (kind) {
+    VehicleKind.bicycle => 95,
+    VehicleKind.tractor => 80,
+    VehicleKind.bus || VehicleKind.truck || VehicleKind.fireTruck => 120,
+    _ => 170,
+  };
+  double get _brake => switch (kind) {
+    VehicleKind.bicycle => 260,
+    VehicleKind.tractor => 300,
+    _ => 400,
+  };
+
+  /// Ages and emits tractor exhaust smoke. Runs for any tractor, stopped or
+  /// rolling, so the pipe keeps chugging at red lights.
+  void _updateSmoke(double dt) {
+    if (kind != VehicleKind.tractor) return;
+    for (final p in _smoke) {
+      p.age += dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    _smoke.removeWhere((p) => p.age >= p.life);
+    _smokeClock += dt;
+    final lane = _laneSizeFor(kind);
+    while (_smokeClock >= _smokeInterval) {
+      _smokeClock -= _smokeInterval;
+      _smoke.add(
+        _SmokePuff(
+          lane.x * 0.86 + (_kRandom.nextDouble() - 0.5) * 4,
+          lane.y * 0.46 + (_kRandom.nextDouble() - 0.5) * 4,
+          -18 - _kRandom.nextDouble() * 22,
+          -8 - _kRandom.nextDouble() * 14,
+          3.6 + _kRandom.nextDouble() * 2.6,
+          0.85 + _kRandom.nextDouble() * 0.35,
+        ),
+      );
+    }
+  }
+
+  /// Draws hand-drawn cartoon smoke puffs (ink rim, grey shade, white gloss)
+  /// that grow and fade as they drift off the exhaust pipe.
+  void _renderSmoke(Canvas canvas) {
+    for (final p in _smoke) {
+      final t = (p.age / p.life).clamp(0.0, 1.0);
+      final r = p.size * (1.0 + 2.2 * t);
+      final a = (1.0 - t) * (1.0 - t) * 0.92;
+      if (a <= 0.02) continue;
+      final c = Offset(p.x, p.y);
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()..color = Color.fromRGBO(240, 238, 232, a),
+      );
+      // Soft grey underside.
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r * 0.8),
+        0.35,
+        2.4,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r * 0.34
+          ..strokeCap = StrokeCap.round
+          ..color = Color.fromRGBO(150, 146, 140, a * 0.7),
+      );
+      // Ink rim, matching the hand-drawn sprites.
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = max(1.1, r * 0.18)
+          ..color = Color.fromRGBO(31, 26, 23, a * 0.65),
+      );
+      // Glossy dot.
+      canvas.drawCircle(
+        c + Offset(-r * 0.32, -r * 0.34),
+        r * 0.24,
+        Paint()..color = Color.fromRGBO(255, 255, 255, a * 0.85),
+      );
+    }
+  }
 
   @override
   void update(double dt) {
     super.update(dt);
+    _updateSmoke(dt);
 
     var target = cruiseSpeed;
     double? holdAt; // max forward step: stop lines and people cap motion.
@@ -130,6 +346,9 @@ class VehicleComponent extends PositionComponent {
       target = min(target, host.speedAhead(this) ?? 0);
       if (gap < 90) target = 0;
     }
+
+    // Brake lights glow while slowing down or waiting at a stop.
+    braking = target < speed - 1 || (target <= 0 && speed < 30);
 
     // 3. Ease toward target, then roll. Never cross a stop line or a
     // person: both cap the forward step.
@@ -168,15 +387,74 @@ class VehicleComponent extends PositionComponent {
       canvas.translate(size.x, 0);
       canvas.scale(-1, 1);
     }
-    if (kind == VehicleKind.car) {
-      _renderCar(canvas, size.x, size.y);
-    } else {
-      _renderBicycle(canvas, size.x, size.y);
-    }
+    _paintBody(canvas, size.x, size.y);
     canvas.restore();
   }
 
-  void _renderCar(Canvas canvas, double w, double h) {
+  /// Draws the loaded sprite when available; the procedural art below is
+  /// only a fallback for the moment before the image finishes decoding.
+  void _paintBody(Canvas canvas, double w, double h) {
+    final sprite = _sprite;
+    if (sprite != null) {
+      final dst = kind == VehicleKind.bicycle
+          ? const Rect.fromLTWH(
+              _bikeSpriteLeft,
+              _bikeSpriteTop,
+              _bikeSpriteWidth,
+              _bikeSpriteHeight,
+            )
+          : Rect.fromLTWH(0, 0, w, h);
+      sprite.render(
+        canvas,
+        position: Vector2(dst.left, dst.top),
+        size: Vector2(dst.width, dst.height),
+      );
+      _renderBrakeLights(canvas, w, h);
+      _renderSmoke(canvas);
+      return;
+    }
+    if (kind == VehicleKind.bicycle) {
+      _renderBicycle(canvas, w, h);
+    } else {
+      _renderCar(
+        canvas,
+        w,
+        h,
+        paint: kind == VehicleKind.car ? null : _fallbackColor(kind),
+      );
+    }
+    _renderSmoke(canvas);
+  }
+
+  /// Flat body paint for the brief moment before a fixed sprite decodes.
+  static Color _fallbackColor(VehicleKind kind) => switch (kind) {
+    VehicleKind.tractor => const Color(0xFF5CB82E),
+    VehicleKind.bus => const Color(0xFFFFC61A),
+    VehicleKind.truck => const Color(0xFFFF8A2B),
+    VehicleKind.ambulance => const Color(0xFFF4F1EC),
+    VehicleKind.fireTruck => const Color(0xFFD5281E),
+    VehicleKind.van => const Color(0xFF7FD8C8),
+    _ => const Color(0xFFCC4125),
+  };
+
+  /// Soft red brake-light glow at the rear corners while braking.
+  void _renderBrakeLights(Canvas canvas, double w, double h) {
+    if (kind != VehicleKind.car || !braking) return;
+    final glow = Paint()
+      ..color = const Color(0xAAFF2A1A)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3.4);
+    final core = Paint()..color = const Color(0xFFFFE2D2);
+    for (final fy in const [0.327, 0.673]) {
+      final c = Offset(w * 0.095, h * fy);
+      canvas.drawCircle(c, 5.4, glow);
+      canvas.drawOval(
+        Rect.fromCenter(center: c, width: 4.4, height: 6.0),
+        core,
+      );
+    }
+  }
+
+  void _renderCar(Canvas canvas, double w, double h, {Color? paint}) {
     // Wheels.
     final wheel = Paint()..color = const Color(0xFF1F1A17);
     for (final wx in [w * 0.22, w * 0.78]) {
@@ -196,7 +474,7 @@ class VehicleComponent extends PositionComponent {
         Rect.fromLTWH(0, 0, w, h),
         const Radius.circular(13),
       ),
-      Paint()..color = color,
+      Paint()..color = paint ?? color,
     );
     // Roof + windshield.
     canvas.drawRRect(
@@ -628,6 +906,16 @@ class CrossStreetVehicle extends VehicleComponent {
   /// Left edge of the north-south street this vehicle drives on.
   final double streetLeft;
 
+  /// North-south art for kinds whose highway sprite is drawn in a 3/4 view
+  /// (the visible side would tip sideways when the sprite is rotated).
+  static const Map<VehicleKind, String> _verticalAssets = {
+    VehicleKind.tractor: 'vehicles/tractor_top.png',
+    VehicleKind.van: 'vehicles/van_top.png',
+  };
+
+  @override
+  String get spriteAsset => _verticalAssets[kind] ?? super.spriteAsset;
+
   /// Whether junction [junction] is currently unsafe to enter.
   final bool Function(int junction)? junctionBlocked;
 
@@ -649,7 +937,7 @@ class CrossStreetVehicle extends VehicleComponent {
     // Highway fields are unused on a vertical vehicle, but the shared
     // kind/speed/collision plumbing lives on the base class.
   }) : super(highwayTop: -1, junction: 0) {
-    size = kind == VehicleKind.car ? Vector2(52, 120) : Vector2(22, 76);
+    size = _verticalSizeFor(kind);
   }
 
   @override
@@ -688,6 +976,9 @@ class CrossStreetVehicle extends VehicleComponent {
       if (cap == null || holdAt < cap) cap = holdAt;
     }
 
+    braking = target < speed - 1 || (target <= 0 && speed < 30);
+    _updateSmoke(dt);
+
     if (target < speed) {
       speed = max(0.0, speed - _brake * dt);
     } else {
@@ -710,18 +1001,15 @@ class CrossStreetVehicle extends VehicleComponent {
 
   @override
   void render(Canvas canvas) {
-    final length = kind == VehicleKind.car ? 120.0 : 76.0;
-    final width = kind == VehicleKind.car ? 52.0 : 22.0;
+    final box = _laneSizeFor(kind);
+    final length = box.x;
+    final width = box.y;
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
     // Local +x maps onto the direction of travel.
     canvas.rotate(dir > 0 ? pi / 2 : -pi / 2);
     canvas.translate(-length / 2, -width / 2);
-    if (kind == VehicleKind.car) {
-      _renderCar(canvas, length, width);
-    } else {
-      _renderBicycle(canvas, length, width);
-    }
+    _paintBody(canvas, length, width);
     canvas.restore();
   }
 }
@@ -732,34 +1020,135 @@ class TrafficLightProp extends PositionComponent {
   final TrafficHost host;
   final int junction;
 
+  // Hand-drawn signal sprite (63x512): drawn 20px wide, the same housing
+  // width as before, on a taller pole that matches the street lamps.
+  static const double _drawWidth = 20;
+  static const double _spriteAspect = 512 / 63;
+
+  /// Painted sprite; null until the art decodes, so the procedural signal
+  /// below is used as a fallback in the meantime.
+  Sprite? _sprite;
+
+  // Lens centres and radius as fractions of the sprite box, measured from
+  // the art: red on top, yellow middle, green bottom.
+  static const double _lensX = 0.483;
+  static const double _lensRadius = 0.335;
+  static const List<double> _lensY = [0.066, 0.1715, 0.277];
+
   TrafficLightProp({
     required this.host,
     required this.junction,
     required Vector2 at,
   }) : super(
          position: at.clone(),
-         size: Vector2(20, 76),
+         size: Vector2(_drawWidth, _drawWidth * _spriteAspect),
          anchor: Anchor.bottomCenter,
          priority: 55,
        );
 
   @override
+  Future<void> onLoad() async {
+    Sprite.load('vehicles/traffic_light.png')
+        .then((sprite) {
+          _sprite = sprite;
+        })
+        .catchError((_) {});
+  }
+
+  /// Glow, base and rim colours for each lit lamp.
+  static const Map<LightPhase, (Color, Color, Color)> _lampColors = {
+    LightPhase.red: (Color(0xFFFFE0D0), Color(0xFFFF4A36), Color(0xFFB51E10)),
+    LightPhase.yellow: (
+      Color(0xFFFFF7CC),
+      Color(0xFFFFCC33),
+      Color(0xFFC98A10),
+    ),
+    LightPhase.green: (Color(0xFFDCFFE6), Color(0xFF3FE06A), Color(0xFF14893A)),
+  };
+
+  @override
   void render(Canvas canvas) {
     final phase = host.phaseAtJunction(junction);
-    // Pole.
+    final sprite = _sprite;
+    if (sprite == null) {
+      _renderFallback(canvas, phase);
+      return;
+    }
+    final index = switch (phase) {
+      LightPhase.red => 0,
+      LightPhase.yellow => 1,
+      LightPhase.green => 2,
+    };
+    final center = Offset(_lensX * size.x, _lensY[index] * size.y);
+    final radius = _lensRadius * size.x;
+    final (highlight, base, rim) = _lampColors[phase]!;
+
+    // Soft coloured halo behind the housing.
+    final haloR = radius * 2.2;
+    canvas.drawCircle(
+      center,
+      haloR,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [base.withValues(alpha: 0.55), base.withValues(alpha: 0)],
+        ).createShader(Rect.fromCircle(center: center, radius: haloR)),
+    );
+
+    // Signal pole, housing and unlit lenses.
+    sprite.render(canvas, position: Vector2.zero(), size: size);
+
+    // Lit lens with a glassy gradient.
+    final lens = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.32, -0.38),
+          radius: 1.05,
+          colors: [highlight, base, rim],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(lens),
+    );
+    // Thin dark rim so the lamp reads as glass inside the housing.
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = radius * 0.14
+        ..color = const Color(0x66000000),
+    );
+    // Glossy highlight, upper-right like the art's glass streak.
+    canvas.drawLine(
+      center + Offset(radius * 0.18, -radius * 0.42),
+      center + Offset(radius * 0.5, -radius * 0.2),
+      Paint()
+        ..color = const Color(0xCCFFFFFF)
+        ..strokeWidth = radius * 0.13
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  /// Simple drawn signal used for the moment before the sprite loads.
+  void _renderFallback(Canvas canvas, LightPhase phase) {
+    const w = 20.0;
+    const h = 76.0;
+    final scale = _drawWidth / w;
+    canvas.save();
+    canvas.translate(0, size.y - h * scale);
+    canvas.scale(scale);
     canvas.drawRect(
-      Rect.fromLTWH(size.x / 2 - 3, 18, 6, size.y - 18),
+      Rect.fromLTWH(w / 2 - 3, 18, 6, h - 18),
       Paint()..color = const Color(0xFF4A4A4A),
     );
-    // Head box.
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, size.x, 34),
+        Rect.fromLTWH(0, 0, w, 34),
         const Radius.circular(6),
       ),
       Paint()..color = const Color(0xFF1F1A17),
     );
-    // Lamps: red on top, yellow middle, green bottom.
     final lamps = [LightPhase.red, LightPhase.yellow, LightPhase.green];
     for (var i = 0; i < 3; i++) {
       final on = phase == lamps[i];
@@ -769,17 +1158,18 @@ class TrafficLightProp extends PositionComponent {
         LightPhase.green => const Color(0xFF6AA84F),
       };
       canvas.drawCircle(
-        Offset(size.x / 2, 6 + i * 11),
+        Offset(w / 2, 6 + i * 11),
         4.5,
         Paint()..color = on ? c : c.withValues(alpha: 0.25),
       );
     }
     if (phase == LightPhase.green) {
       canvas.drawCircle(
-        Offset(size.x / 2, 28),
+        Offset(w / 2, 28),
         7,
         Paint()..color = const Color(0xFF6AA84F).withValues(alpha: 0.3),
       );
     }
+    canvas.restore();
   }
 }

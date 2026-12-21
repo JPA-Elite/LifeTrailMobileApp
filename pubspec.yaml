@@ -30,6 +30,22 @@ flutter:
     - assets/images/street_bench.png
     - assets/images/street_bench_north.png
     - assets/images/street_lamp.png
+    - assets/images/vehicles/car_red.png
+    - assets/images/vehicles/car_blue.png
+    - assets/images/vehicles/car_silver.png
+    - assets/images/vehicles/car_black.png
+    - assets/images/vehicles/car_taxi.png
+    - assets/images/vehicles/car_purple.png
+    - assets/images/vehicles/bicycle.png
+    - assets/images/vehicles/traffic_light.png
+    - assets/images/vehicles/tractor.png
+    - assets/images/vehicles/bus.png
+    - assets/images/vehicles/truck.png
+    - assets/images/vehicles/ambulance.png
+    - assets/images/vehicles/firetruck.png
+    - assets/images/vehicles/van.png
+    - assets/images/vehicles/tractor_top.png
+    - assets/images/vehicles/van_top.png
     - assets/images/grass_tile.png
     - assets/images/plaza.jpg
     - assets/images/cafe.png

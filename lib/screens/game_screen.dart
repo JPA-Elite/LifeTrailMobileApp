@@ -277,11 +277,17 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           gs.addHappiness(-2);
           HapticFeedback.heavyImpact();
           AudioService().interact();
-          _flashMessage(
-            kind == VehicleKind.bicycle
-                ? 'A bicycle hit you! -1 health, -2 mood.'
-                : 'A car hit you! -1 health, -2 mood.',
-          );
+          final what = switch (kind) {
+            VehicleKind.bicycle => 'bicycle',
+            VehicleKind.tractor => 'tractor',
+            VehicleKind.bus => 'bus',
+            VehicleKind.truck => 'truck',
+            VehicleKind.ambulance => 'ambulance',
+            VehicleKind.fireTruck => 'fire truck',
+            VehicleKind.van => 'van',
+            VehicleKind.car => 'car',
+          };
+          _flashMessage('A $what hit you! -1 health, -2 mood.');
         },
       );
       if (mounted) setState(() {});

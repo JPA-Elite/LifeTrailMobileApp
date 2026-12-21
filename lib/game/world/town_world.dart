@@ -459,9 +459,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
   double? pedestrianAhead(VehicleComponent self) {
     double? best;
     void consider(Vector2 p) {
-      // Lane bodies are 80px tall with 52px cars inside: 30px keeps
-      // sidewalk walkers (44px+ from center) out of the yield check.
-      if ((p.y - self.position.y).abs() > 30) return;
+      // Lane bodies are 100px tall with 67px cars inside: 34px keeps
+      // sidewalk walkers (50px+ from center) out of the yield check.
+      if ((p.y - self.position.y).abs() > 34) return;
       final d = (p.x - self.position.x) * self.dir - self.halfLen;
       if (d > -6 && d < 300 && (best == null || d < best!)) best = d;
     }
@@ -517,6 +517,30 @@ class TownWorld extends LifeWorld implements TrafficHost {
       Color(0xFFFFD966),
       Color(0xFF8E7CC3),
     ];
+    // The second slot on every lane cycles through these rides so each
+    // highway shows a mix without adding more traffic.
+    const specialKinds = [
+      VehicleKind.bus,
+      VehicleKind.tractor,
+      VehicleKind.truck,
+      VehicleKind.ambulance,
+      VehicleKind.fireTruck,
+      VehicleKind.van,
+    ];
+    double cruiseFor(VehicleKind kind) {
+      final r = random.nextDouble();
+      return switch (kind) {
+        VehicleKind.bicycle => 90 + r * 30,
+        VehicleKind.tractor => 72 + r * 20,
+        VehicleKind.truck => 118 + r * 22,
+        VehicleKind.bus => 135 + r * 25,
+        VehicleKind.ambulance => 170 + r * 28,
+        VehicleKind.fireTruck => 160 + r * 25,
+        VehicleKind.van => 150 + r * 30,
+        VehicleKind.car => 170 + r * 50,
+      };
+    }
+
     for (var j = 0; j < kHighwayTops.length; j++) {
       final top = kHighwayTops[j];
       final bottom = top + kHighwayHeight;
@@ -541,10 +565,13 @@ class TownWorld extends LifeWorld implements TrafficHost {
           final x =
               kWorldWidth * (0.18 + 0.42 * k) +
               (random.nextDouble() - 0.5) * 240;
+          final kind = k == 0
+              ? VehicleKind.car
+              : specialKinds[(j * 2 + (dir > 0 ? 0 : 1)) % specialKinds.length];
           vehicles.add(
             VehicleComponent(
               host: this,
-              kind: VehicleKind.car,
+              kind: kind,
               highwayTop: top,
               junction: j,
               dir: dir,
@@ -552,7 +579,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
                 x.clamp(120.0, kWorldWidth - 120),
                 laneCenterY(top, dir),
               ),
-              cruiseSpeed: 170 + random.nextDouble() * 50,
+              cruiseSpeed: cruiseFor(kind),
               color:
                   carColors[(j * 2 + (dir > 0 ? k : k + 1)) % carColors.length],
             ),
@@ -573,7 +600,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
                 ),
                 laneCenterY(top, dir) + (dir > 0 ? 22 : -22),
               ),
-              cruiseSpeed: 90 + random.nextDouble() * 30,
+              cruiseSpeed: cruiseFor(VehicleKind.bicycle),
               color: const Color(0xFFE69138),
             ),
           );
@@ -609,23 +636,23 @@ class TownWorld extends LifeWorld implements TrafficHost {
       (
         left: kWestStreetLeft,
         dir: -1,
-        y: 1950.0,
-        kind: VehicleKind.car,
-        color: Color(0xFFBDC3C7),
+        y: 1990.0,
+        kind: VehicleKind.tractor,
+        color: Color(0xFF5CB82E),
       ),
       (
         left: kCrossStreetLeft,
         dir: 1,
-        y: 1250.0,
-        kind: VehicleKind.car,
-        color: Color(0xFFCC4125),
+        y: 1360.0,
+        kind: VehicleKind.bus,
+        color: Color(0xFFFFD966),
       ),
       (
         left: kCrossStreetLeft,
         dir: -1,
         y: 2650.0,
-        kind: VehicleKind.car,
-        color: Color(0xFF1F1A17),
+        kind: VehicleKind.van,
+        color: Color(0xFF7FD8C8),
       ),
     ];
     for (final spec in specs) {
@@ -636,9 +663,13 @@ class TownWorld extends LifeWorld implements TrafficHost {
         streetLeft: spec.left,
         dir: spec.dir,
         spawn: Vector2(crossLaneCenterX(spec.left, spec.dir), spec.y),
-        cruiseSpeed: spec.kind == VehicleKind.car
-            ? 120 + random.nextDouble() * 40
-            : 80 + random.nextDouble() * 20,
+        cruiseSpeed: switch (spec.kind) {
+          VehicleKind.tractor => 62 + random.nextDouble() * 16,
+          VehicleKind.bus => 100 + random.nextDouble() * 20,
+          VehicleKind.van => 110 + random.nextDouble() * 24,
+          VehicleKind.bicycle => 80 + random.nextDouble() * 20,
+          _ => 120 + random.nextDouble() * 40,
+        },
         color: spec.color,
         junctionBlocked: (junction) =>
             _crossJunctionBlocked(spec.left, signalized, junction),
@@ -678,7 +709,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
   double? _playerAheadOfCross(CrossStreetVehicle self) {
     double? best;
     void consider(Vector2 p) {
-      if ((p.x - self.position.x).abs() > 30) return;
+      if ((p.x - self.position.x).abs() > 34) return;
       final distance = (p.y - self.position.y) * self.dir - self.halfLen;
       if (distance > -6 &&
           distance < 300 &&
@@ -1038,11 +1069,11 @@ class TownBackdrop extends PositionComponent {
       final stopPaint = Paint()
         ..color = const Color(0xFFF2F2F2).withValues(alpha: 0.85);
       canvas.drawRect(
-        Rect.fromLTWH(stopLineX(1) - 5, top + 10, 10, 60),
+        Rect.fromLTWH(stopLineX(1) - 5, laneCenterY(top, 1) - 30, 10, 60),
         stopPaint,
       );
       canvas.drawRect(
-        Rect.fromLTWH(stopLineX(-1) - 5, top + 90, 10, 60),
+        Rect.fromLTWH(stopLineX(-1) - 5, laneCenterY(top, -1) - 30, 10, 60),
         stopPaint,
       );
     }
