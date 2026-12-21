@@ -30,6 +30,10 @@ enum RelaxSpot {
 
   /// A park bench in town.
   bench,
+
+  /// A seat in the repair shop (workbench or waiting chair): same display as
+  /// the home sofa, with the repair shop as the environment.
+  repair,
 }
 
 /// Opt-in marker for seats that should open the dedicated relaxation scene

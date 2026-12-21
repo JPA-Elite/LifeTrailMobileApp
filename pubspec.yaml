@@ -108,9 +108,24 @@ flutter:
     - assets/images/police_cells.png
     - assets/images/police_desk.png
     - assets/images/police_notice.png
+    - assets/images/repair_bell_wall.png
     - assets/images/repair_bike.png
+    - assets/images/repair_cat.png
+    - assets/images/repair_chalkboard.png
+    - assets/images/repair_compressor.png
+    - assets/images/repair_counter.png
+    - assets/images/repair_job_board.png
+    - assets/images/repair_oil_drum.png
+    - assets/images/repair_phone.png
+    - assets/images/repair_pump.png
+    - assets/images/repair_radio.png
+    - assets/images/repair_shelves.png
     - assets/images/repair_spares.png
+    - assets/images/repair_tip_jar.png
+    - assets/images/repair_tire_rack.png
+    - assets/images/repair_waiting_chairs.png
     - assets/images/repair_workbench.png
+    - assets/images/repair_wrench.png
     - assets/images/restaurant_counter.png
     - assets/images/restaurant_table.png
     - assets/images/school_blackboard.png

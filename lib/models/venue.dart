@@ -55,6 +55,9 @@ enum VenueSpecial {
 
   /// Sleeps in a hotel room until the next morning.
   bookRoom,
+
+  /// A bike repair. Applies the parts discount flag when the player has one.
+  repairBike,
 }
 
 /// One thing the player can do inside a venue scene.
@@ -86,6 +89,12 @@ class VenueAction {
     this.relationshipNpc,
     this.relationshipDelta = 0,
     this.special = VenueSpecial.none,
+    this.oncePerDay = false,
+    this.onceMessage,
+    this.incrementFlag,
+    this.stampDayFlag,
+    this.clearFlag,
+    this.dailyCounter,
   });
 
   final String id;
@@ -117,6 +126,25 @@ class VenueAction {
   final int relationshipDelta;
   final VenueSpecial special;
 
+  /// When true the action can be done only once per in-game day.
+  final bool oncePerDay;
+
+  /// Message shown when a once-per-day action is already done today.
+  final String? onceMessage;
+
+  /// On success, adds 1 to this flag counter (e.g. a progress tally).
+  final String? incrementFlag;
+
+  /// On success, stores the current day number in this flag.
+  final String? stampDayFlag;
+
+  /// On success, clears this flag.
+  final String? clearFlag;
+
+  /// On success, counts the action in a per-day counter stored as
+  /// `<key>_day` / `<key>_total`. Resets on the next day.
+  final String? dailyCounter;
+
   /// Compact chips shown on the action tile, e.g. `₱70 · 30 min · +10 energy`.
   List<String> get costChips {
     final chips = <String>[];
@@ -145,7 +173,11 @@ class VenueAction {
     if (id.isEmpty) return 'item';
     return id
         .split('_')
-        .map((part) => part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}')
+        .map(
+          (part) => part.isEmpty
+              ? part
+              : '${part[0].toUpperCase()}${part.substring(1)}',
+        )
         .join(' ');
   }
 }
@@ -217,7 +249,8 @@ class VenueCatalog {
         id: 'attend_class',
         label: 'Sit through class',
         detail: 'Notes, bell, and a quiz you are almost ready for.',
-        blurb: 'You fill two pages of notes before the bell. Education +2, Intelligence +1.',
+        blurb:
+            'You fill two pages of notes before the bell. Education +2, Intelligence +1.',
         icon: Icons.co_present_rounded,
         minutes: 90,
         energyDelta: -8,
@@ -229,7 +262,8 @@ class VenueCatalog {
         id: 'study_window',
         label: 'Study by the window',
         detail: 'Warm glass, quiet page turns.',
-        blurb: 'The window light makes the algebra almost pleasant. Intelligence +1, Education +1.',
+        blurb:
+            'The window light makes the algebra almost pleasant. Intelligence +1, Education +1.',
         icon: Icons.menu_book_rounded,
         minutes: 60,
         energyDelta: -10,
@@ -242,7 +276,8 @@ class VenueCatalog {
         id: 'ask_teacher',
         label: 'Ask the teacher for help',
         detail: 'She draws the proof out one line at a time.',
-        blurb: 'A five-minute question becomes twenty. Something finally clicks.',
+        blurb:
+            'A five-minute question becomes twenty. Something finally clicks.',
         icon: Icons.help_center_rounded,
         minutes: 25,
         energyDelta: -2,
@@ -282,7 +317,8 @@ class VenueCatalog {
         id: 'make_wish',
         label: 'Toss a coin in the fountain',
         detail: 'One wish, no receipt.',
-        blurb: 'The coin turns over twice and vanishes. You feel a little lighter.',
+        blurb:
+            'The coin turns over twice and vanishes. You feel a little lighter.',
         icon: Icons.water_drop_rounded,
         moneyCost: 5,
         minutes: 5,
@@ -292,7 +328,8 @@ class VenueCatalog {
         id: 'find_wallet',
         label: 'Search the benches for Maria\'s wallet',
         detail: 'If she really did sit here.',
-        blurb: 'You search under the benches. Crumbs, a bus ticket, and a coin.',
+        blurb:
+            'You search under the benches. Crumbs, a bus ticket, and a coin.',
         icon: Icons.search_rounded,
         minutes: 20,
         special: VenueSpecial.walletSearch,
@@ -341,7 +378,8 @@ class VenueCatalog {
         id: 'light_candle',
         label: 'Light a candle',
         detail: 'A small flame for a large hope.',
-        blurb: 'The wick catches. You stand there until the flame stops shaking.',
+        blurb:
+            'The wick catches. You stand there until the flame stops shaking.',
         icon: Icons.local_fire_department_rounded,
         moneyCost: 10,
         minutes: 10,
@@ -352,7 +390,8 @@ class VenueCatalog {
         id: 'attend_service',
         label: 'Attend the service',
         detail: 'Hymns you half-remember.',
-        blurb: 'You follow the familiar words. Charm +1, and the day feels slower.',
+        blurb:
+            'You follow the familiar words. Charm +1, and the day feels slower.',
         icon: Icons.self_improvement_rounded,
         minutes: 90,
         energyDelta: -5,
@@ -550,7 +589,8 @@ class VenueCatalog {
         id: 'open_savings',
         label: 'Open a student savings account',
         detail: 'A passbook and a promise to yourself.',
-        blurb: 'You sign three forms and receive a passbook with your name in it.',
+        blurb:
+            'You sign three forms and receive a passbook with your name in it.',
         icon: Icons.savings_rounded,
         minutes: 30,
         charm: 1,
@@ -615,7 +655,8 @@ class VenueCatalog {
         id: 'window_shop',
         label: 'Window-shop the boutiques',
         detail: 'Try on confidence, leave the tags.',
-        blurb: 'You build three outfits in your head and buy none of them. Charm +1.',
+        blurb:
+            'You build three outfits in your head and buy none of them. Charm +1.',
         icon: Icons.shopping_bag_rounded,
         minutes: 30,
         energyDelta: -4,
@@ -663,11 +704,13 @@ class VenueCatalog {
         id: 'repair_bike',
         label: 'Have your bike repaired',
         detail: 'New chain, true wheel, honest price.',
-        blurb: 'The mechanic spins the wheel and nods. Your bike rides like new.',
+        blurb:
+            'The mechanic spins the wheel and nods. Your bike rides like new.',
         icon: Icons.pedal_bike_rounded,
         moneyCost: 80,
         minutes: 30,
         setFlag: 'bike_tuned',
+        special: VenueSpecial.repairBike,
       ),
       VenueAction(
         id: 'help_repairs',
@@ -679,12 +722,14 @@ class VenueCatalog {
         energyDelta: -8,
         strength: 1,
         moneyGain: 40,
+        dailyCounter: 'repair_tips',
       ),
       VenueAction(
         id: 'browse_parts',
         label: 'Browse the spare-parts wall',
         detail: 'Bells, chains, and one very old horn.',
-        blurb: 'You find a bell that sounds like a tiny doorbell. You do not buy it.',
+        blurb:
+            'You find a bell that sounds like a tiny doorbell. You do not buy it.',
         icon: Icons.settings_rounded,
         minutes: 10,
       ),
@@ -730,7 +775,8 @@ class VenueCatalog {
         id: 'study_guide',
         label: 'Work through a study guide',
         detail: 'The answers are in the back. You do not look.',
-        blurb: 'Two chapters, one highlighter, zero distractions. Intelligence +1, Education +1.',
+        blurb:
+            'Two chapters, one highlighter, zero distractions. Intelligence +1, Education +1.',
         icon: Icons.menu_book_rounded,
         minutes: 60,
         energyDelta: -10,
@@ -741,7 +787,8 @@ class VenueCatalog {
         id: 'buy_notebook',
         label: 'Buy a fresh notebook',
         detail: 'Blank pages are a kind of promise.',
-        blurb: 'You pick a green one. The first page stays blank a little longer.',
+        blurb:
+            'You pick a green one. The first page stays blank a little longer.',
         icon: Icons.edit_note_rounded,
         moneyCost: 20,
         minutes: 5,
@@ -837,7 +884,8 @@ class VenueCatalog {
         id: 'eat_pizza',
         label: 'Order a personal pizza',
         detail: 'Extra cheese, no regrets.',
-        blurb: 'The first slice burns the roof of your mouth. Worth it. Energy +10.',
+        blurb:
+            'The first slice burns the roof of your mouth. Worth it. Energy +10.',
         icon: Icons.local_pizza_rounded,
         moneyCost: 70,
         minutes: 30,
@@ -896,7 +944,8 @@ class VenueCatalog {
         id: 'checkup',
         label: 'Get a check-up',
         detail: 'Height, blood pressure, a tsk of concern.',
-        blurb: 'The doctor signs you off with a clean bill. Energy +15, Health +5.',
+        blurb:
+            'The doctor signs you off with a clean bill. Energy +15, Health +5.',
         icon: Icons.medical_services_rounded,
         moneyCost: 100,
         minutes: 30,
@@ -918,7 +967,8 @@ class VenueCatalog {
         id: 'hospital_volunteer',
         label: 'Volunteer for an hour',
         detail: 'Fold linen, refill water jugs, listen.',
-        blurb: 'A patient thanks you for the water. The day feels useful. Charm +1.',
+        blurb:
+            'A patient thanks you for the water. The day feels useful. Charm +1.',
         icon: Icons.volunteer_activism_rounded,
         minutes: 60,
         energyDelta: -8,
@@ -929,7 +979,8 @@ class VenueCatalog {
         id: 'waiting_chair',
         label: 'Rest in the waiting room',
         detail: 'The chairs are terrible. The quiet is not.',
-        blurb: 'You close your eyes to the beeps and open them ten minutes later.',
+        blurb:
+            'You close your eyes to the beeps and open them ten minutes later.',
         icon: Icons.event_seat_rounded,
         minutes: 20,
         energyDelta: 5,
@@ -956,7 +1007,8 @@ class VenueCatalog {
         id: 'dinner',
         label: 'Order the house dinner',
         detail: 'Soup, something garlicky, a warm plate.',
-        blurb: 'You eat slowly, because nobody is waiting for the table. Energy +10.',
+        blurb:
+            'You eat slowly, because nobody is waiting for the table. Energy +10.',
         icon: Icons.dinner_dining_rounded,
         moneyCost: 60,
         minutes: 45,
@@ -977,7 +1029,8 @@ class VenueCatalog {
         id: 'compliment_chef',
         label: 'Compliment the chef',
         detail: 'Through the pass, briefly.',
-        blurb: 'The chef looks up, surprised, then nods once. Charm +1, mood +1.',
+        blurb:
+            'The chef looks up, surprised, then nods once. Charm +1, mood +1.',
         icon: Icons.thumb_up_rounded,
         minutes: 10,
         charm: 1,
@@ -1035,7 +1088,8 @@ class VenueCatalog {
         id: 'warm_up',
         label: 'Warm up by the dryers',
         detail: 'The best free heater in town.',
-        blurb: 'You stand in the warm exhaust until your fingers thaw. Energy +5.',
+        blurb:
+            'You stand in the warm exhaust until your fingers thaw. Energy +5.',
         icon: Icons.air_rounded,
         minutes: 15,
         energyDelta: 5,
@@ -1072,7 +1126,8 @@ class VenueCatalog {
         id: 'file_report',
         label: 'File a report',
         detail: 'Lost phone, found lead, long form.',
-        blurb: 'The officer stamps the form and slides it into a tray. Charm +1.',
+        blurb:
+            'The officer stamps the form and slides it into a tray. Charm +1.',
         icon: Icons.assignment_rounded,
         minutes: 20,
         charm: 1,
@@ -1100,7 +1155,8 @@ class VenueCatalog {
         id: 'ask_safety',
         label: 'Ask about neighborhood safety',
         detail: 'Which streets, which hours.',
-        blurb: 'The officer draws a small map on a sticky note. Intelligence +1.',
+        blurb:
+            'The officer draws a small map on a sticky note. Intelligence +1.',
         icon: Icons.shield_rounded,
         minutes: 15,
         intelligence: 1,
@@ -1128,7 +1184,8 @@ class VenueCatalog {
         id: 'internet_hour',
         label: 'Rent an internet hour',
         detail: 'Tutorials, forums, and typing drills.',
-        blurb: 'You surface sixty minutes later with three useful tabs. Intelligence +1.',
+        blurb:
+            'You surface sixty minutes later with three useful tabs. Intelligence +1.',
         icon: Icons.language_rounded,
         moneyCost: 25,
         minutes: 60,
@@ -1158,7 +1215,8 @@ class VenueCatalog {
         id: 'fix_printer',
         label: 'Help untangle the printer',
         detail: 'Paper, patience, and a paperclip.',
-        blurb: 'You clear the jam. The attendant gives you a free half-hour. +₱35.',
+        blurb:
+            'You clear the jam. The attendant gives you a free half-hour. +₱35.',
         icon: Icons.build_circle_rounded,
         minutes: 30,
         energyDelta: -5,
@@ -1187,7 +1245,8 @@ class VenueCatalog {
         id: 'roller_coaster',
         label: 'Ride the roller coaster',
         detail: 'Front row, eyes open, mostly.',
-        blurb: 'The first drop steals your voice. You get it back at the brake run. Charm +1.',
+        blurb:
+            'The first drop steals your voice. You get it back at the brake run. Charm +1.',
         icon: Icons.roller_skating_rounded,
         moneyCost: 50,
         minutes: 60,
@@ -1208,7 +1267,8 @@ class VenueCatalog {
         id: 'cotton_candy',
         label: 'Buy cotton candy',
         detail: 'Pink, enormous, gone in minutes.',
-        blurb: 'It dissolves before you can decide if it was worth it. Mood +1, Energy +2.',
+        blurb:
+            'It dissolves before you can decide if it was worth it. Mood +1, Energy +2.',
         icon: Icons.icecream_rounded,
         moneyCost: 15,
         minutes: 10,
@@ -1322,7 +1382,8 @@ class VenueCatalog {
         id: 'cast_for_fun',
         label: 'Cast and release',
         detail: 'No bucket, no pressure.',
-        blurb: 'You catch a small silver fish, hold it up, and let it go. Mood +2.',
+        blurb:
+            'You catch a small silver fish, hold it up, and let it go. Mood +2.',
         icon: Icons.waves_rounded,
         minutes: 20,
         energyDelta: -3,
@@ -1370,7 +1431,8 @@ class VenueCatalog {
         id: 'lobby_rest',
         label: 'Rest in a lobby armchair',
         detail: 'Deep cushions, quiet jazz.',
-        blurb: 'You sink into the chair and let the piano do the thinking. Energy +30.',
+        blurb:
+            'You sink into the chair and let the piano do the thinking. Energy +30.',
         icon: Icons.chair_rounded,
         moneyCost: 150,
         minutes: 60,
@@ -1381,7 +1443,8 @@ class VenueCatalog {
         id: 'room_service',
         label: 'Order room service',
         detail: 'A covered tray and a tiny flower.',
-        blurb: 'The sandwich is cut into triangles. It tastes like a holiday. Energy +15.',
+        blurb:
+            'The sandwich is cut into triangles. It tastes like a holiday. Energy +15.',
         icon: Icons.room_service_rounded,
         moneyCost: 80,
         minutes: 30,
@@ -1392,7 +1455,8 @@ class VenueCatalog {
         id: 'book_room',
         label: 'Book a room for the night',
         detail: 'Check in now, wake up tomorrow.',
-        blurb: 'You sleep until morning in a bed that is too big for one. Energy restored.',
+        blurb:
+            'You sleep until morning in a bed that is too big for one. Energy restored.',
         icon: Icons.bed_rounded,
         moneyCost: 300,
         special: VenueSpecial.bookRoom,

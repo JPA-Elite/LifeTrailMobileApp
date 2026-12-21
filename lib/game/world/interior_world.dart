@@ -694,10 +694,14 @@ class InteriorPropBlock extends RectangleComponent
       _benchWord.hasMatch((prop.interactLabel ?? '').toLowerCase());
 
   @override
-  bool get opensRelaxScene => prop.relaxScene || _isBench;
+  bool get opensRelaxScene => prop.relaxScene || prop.repairRelax || _isBench;
 
   @override
-  RelaxSpot get relaxSpot => prop.relaxScene ? RelaxSpot.sofa : RelaxSpot.bench;
+  RelaxSpot get relaxSpot => prop.relaxScene
+      ? RelaxSpot.sofa
+      : prop.repairRelax
+      ? RelaxSpot.repair
+      : RelaxSpot.bench;
 
   @override
   bool get opensWardrobe => prop.wardrobe;
@@ -711,21 +715,22 @@ class InteriorPropBlock extends RectangleComponent
   @override
   bool get opensDiningScene => prop.diningScene;
 
-  /// Secondary furniture feature (from [PropFeatureCatalog]) when this prop
-  /// has no other dedicated scene or seat action. Home props keep their own
-  /// scenes and return null here.
-  PropFeature? get _feature => PropFeatureCatalog.forArt(prop.art);
+  /// Secondary furniture feature key (from [PropFeatureCatalog] or the
+  /// stateful repair-shop scenes) when this prop has no other dedicated scene
+  /// or seat action. Home props keep their own scenes and return null here.
+  String? get _featureKey =>
+      PropFeatureCatalog.isFeatureArt(prop.art) ? prop.art : null;
 
   @override
   bool get opensVenueScene =>
-      prop.venueScene || (_feature != null && !_sittable && !_isBench);
+      prop.venueScene || (_featureKey != null && !_sittable && !_isBench);
 
   @override
   String get venueId => locationId;
 
   @override
   String? get venuePropId =>
-      (_sittable || _isBench || prop.venueScene) ? null : _feature?.key;
+      (_sittable || _isBench || prop.venueScene) ? null : _featureKey;
 
   @override
   String get interactId =>
@@ -861,6 +866,9 @@ class _FloorBackdrop extends PositionComponent {
     _paintFloor(c);
     for (final p in layout.paths) {
       _paintPath(c, p);
+    }
+    for (final mark in layout.floorMarks) {
+      _paintFloorMark(c, mark);
     }
     for (final label in layout.roomLabels) {
       c.save();
@@ -1295,6 +1303,158 @@ class _FloorBackdrop extends PositionComponent {
         break;
     }
   }
+
+  /// Paints one floor detail on top of the floor finish: painted bay lines,
+  /// hazard tape, oil stains, tire marks, or a warm pool under a hanging lamp.
+  void _paintFloorMark(Canvas canvas, InteriorFloorMark m) {
+    final rect = Rect.fromLTWH(m.x, m.y, m.w, m.h);
+    final color = Color(m.color);
+    switch (m.kind) {
+      case FloorMarkKind.safetyLine:
+        canvas.drawRect(
+          rect.inflate(1.5),
+          Paint()..color = color.withValues(alpha: 0.25),
+        );
+        canvas.drawRect(rect, Paint()..color = color.withValues(alpha: 0.85));
+        break;
+      case FloorMarkKind.bayOutline:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 6
+            ..color = color.withValues(alpha: 0.65),
+        );
+        break;
+      case FloorMarkKind.hazardTape:
+        canvas.save();
+        canvas.clipRect(rect);
+        canvas.drawRect(rect, Paint()..color = const Color(0xFF232323));
+        final stripe = Paint()..color = color;
+        const stripeW = 12.0;
+        for (
+          double x = rect.left - rect.height;
+          x < rect.right + rect.height;
+          x += stripeW * 2
+        ) {
+          final path = Path()
+            ..moveTo(x, rect.bottom)
+            ..lineTo(x + rect.height, rect.top)
+            ..lineTo(x + rect.height + stripeW, rect.top)
+            ..lineTo(x + stripeW, rect.bottom)
+            ..close();
+          canvas.drawPath(path, stripe);
+        }
+        canvas.restore();
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = const Color(0x66000000),
+        );
+        break;
+      case FloorMarkKind.oilStain:
+        final rnd = math.Random((m.x * 31 + m.y * 17).round());
+        for (var i = 0; i < 5; i++) {
+          final cx =
+              rect.center.dx + (rnd.nextDouble() - 0.5) * rect.width * 0.45;
+          final cy =
+              rect.center.dy + (rnd.nextDouble() - 0.5) * rect.height * 0.4;
+          final rw = rect.width * (0.35 + rnd.nextDouble() * 0.35);
+          final rh = rect.height * (0.35 + rnd.nextDouble() * 0.3);
+          canvas.drawOval(
+            Rect.fromCenter(center: Offset(cx, cy), width: rw, height: rh),
+            Paint()..color = color.withValues(alpha: 0.16),
+          );
+        }
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: rect.center - Offset(rect.width * 0.08, rect.height * 0.1),
+            width: rect.width * 0.28,
+            height: rect.height * 0.12,
+          ),
+          Paint()..color = const Color(0x14FFFFFF),
+        );
+        break;
+      case FloorMarkKind.tireTrack:
+        final vertical = m.h >= m.w;
+        final band = Paint()..color = color.withValues(alpha: 0.32);
+        final tread = Paint()
+          ..color = color.withValues(alpha: 0.52)
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round;
+        if (vertical) {
+          final bw = rect.width * 0.16;
+          final x1 = rect.left + rect.width * 0.20;
+          final x2 = rect.left + rect.width * 0.64;
+          for (final x in [x1, x2]) {
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                Rect.fromLTWH(x, rect.top, bw, rect.height),
+                const Radius.circular(5),
+              ),
+              band,
+            );
+            for (double y = rect.top + 8; y < rect.bottom; y += 14) {
+              canvas.drawLine(Offset(x + 1, y), Offset(x + bw - 1, y), tread);
+            }
+          }
+        } else {
+          final bh = rect.height * 0.16;
+          final y1 = rect.top + rect.height * 0.20;
+          final y2 = rect.top + rect.height * 0.64;
+          for (final y in [y1, y2]) {
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                Rect.fromLTWH(rect.left, y, rect.width, bh),
+                const Radius.circular(5),
+              ),
+              band,
+            );
+            for (double x = rect.left + 8; x < rect.right; x += 14) {
+              canvas.drawLine(Offset(x, y + 1), Offset(x, y + bh - 1), tread);
+            }
+          }
+        }
+        break;
+      case FloorMarkKind.lamp:
+        final c = rect.center;
+        final radius = math.max(rect.width, rect.height) / 2;
+        canvas.drawOval(
+          rect,
+          Paint()
+            ..shader = ui.Gradient.radial(
+              c,
+              radius,
+              [
+                color.withValues(alpha: 0.34),
+                color.withValues(alpha: 0.12),
+                color.withValues(alpha: 0.0),
+              ],
+              const [0.0, 0.5, 1.0],
+            ),
+        );
+        // Hanging lamp shade seen from above.
+        canvas.drawCircle(
+          Offset(c.dx + 2, c.dy + 3),
+          20,
+          Paint()..color = const Color(0x33000000),
+        );
+        canvas.drawCircle(c, 18, Paint()..color = const Color(0xFF3A3F45));
+        canvas.drawCircle(c, 14, Paint()..color = const Color(0xFFF5D27A));
+        canvas.drawCircle(c, 6, Paint()..color = const Color(0xFFFFF3C4));
+        canvas.drawCircle(
+          c,
+          18,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5
+            ..color = const Color(0xFF23272B),
+        );
+        break;
+    }
+  }
 }
 
 /// An ambient townsperson inside a room. Stands still or walks a short
@@ -1304,12 +1464,19 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
   final InteriorNpc npc;
   static const double kHeight = 72;
 
-  final Vector2 _start;
-  final Vector2 _end;
-  bool get _walks => npc.walkToX != null && npc.walkToY != null;
+  /// Walk path: a straight two-point back-and-forth, a multi-stop route, or a
+  /// single point for someone who stays put.
+  late final List<Vector2> _points;
+  late final List<double> _cum;
+  late final List<double> _pauses;
+  late final List<String> _lines;
+  int _lineIndex = 0;
 
-  double _t = 0;
-  int _dir = 1;
+  bool get _walks => _points.length > 1;
+  double get _total => _cum.isEmpty ? 0 : _cum.last;
+
+  double _s = 0;
+  double _dir = 1;
   double _pause = 0;
   double _phase = 0;
   double _stride = 0;
@@ -1318,16 +1485,33 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
   late final TextPainter _namePainter;
 
   InteriorNpcBlock({required this.npc})
-    : _start = Vector2(npc.x, npc.y),
-      _end = Vector2(npc.walkToX ?? npc.x, npc.walkToY ?? npc.y),
-      _facing = npc.facing,
+    : _facing = npc.facing,
       super(
         position: Vector2(npc.x, npc.y),
         size: Vector2(kHeight * 44 / 96, kHeight),
         anchor: Anchor.bottomCenter,
         priority: 50,
       ) {
-    if (npc.walkToX != null && npc.walkToY != null) _pause = 0.6;
+    final route = npc.route;
+    if (route != null && route.length >= 2) {
+      _points = [for (final p in route) Vector2(p.x, p.y)];
+      _pauses = [for (final p in route) p.pause];
+    } else if (npc.walkToX != null && npc.walkToY != null) {
+      _points = [Vector2(npc.x, npc.y), Vector2(npc.walkToX!, npc.walkToY!)];
+      _pauses = const [1.2, 1.2];
+    } else {
+      _points = [Vector2(npc.x, npc.y)];
+      _pauses = const [0.0];
+    }
+    _cum = [0];
+    for (var i = 1; i < _points.length; i++) {
+      _cum.add(_cum[i - 1] + _points[i - 1].distanceTo(_points[i]));
+    }
+    _lines = [npc.message, ...npc.extraLines];
+    if (_walks) {
+      _pause = 0.6;
+      position.setFrom(_points.first);
+    }
     _namePainter = TextPainter(
       text: TextSpan(
         text: npc.name,
@@ -1362,7 +1546,17 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
 
   @override
   Future<void> onInteract(LifeInteractContext ctx) async {
-    ctx.showMessage(npc.message);
+    final line = _lines[_lineIndex % _lines.length];
+    _lineIndex++;
+    ctx.showMessage(line);
+  }
+
+  /// Index of the polyline segment that holds distance [s].
+  int _segmentAt(double s) {
+    for (var i = 0; i < _points.length - 1; i++) {
+      if (s <= _cum[i + 1]) return i;
+    }
+    return _points.length - 2;
   }
 
   @override
@@ -1372,24 +1566,41 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
       if (_pause > 0) {
         _pause -= dt;
       } else {
-        final dist = _start.distanceTo(_end);
-        if (dist > 0.01) {
-          moving = true;
-          _t += _dir * npc.speed * dt / dist;
-          if (_t >= 1) {
-            _t = 1;
-            _dir = -1;
-            _pause = 1.2;
-          } else if (_t <= 0) {
-            _t = 0;
-            _dir = 1;
-            _pause = 1.2;
-          }
-          position.setFrom(_start + (_end - _start) * _t);
-          final dx = (_end.x - _start.x) * _dir;
-          if (dx.abs() > 4) _facing = dx > 0 ? 1 : -1;
-          _phase += dt * 8.4;
+        final prevSeg = _segmentAt(_s);
+        var next = _s + _dir * npc.speed * dt;
+        var hitEnd = false;
+        if (next >= _total) {
+          next = _total;
+          _dir = -1;
+          _pause = _pauses.last;
+          hitEnd = true;
+        } else if (next <= 0) {
+          next = 0;
+          _dir = 1;
+          _pause = _pauses.first;
+          hitEnd = true;
         }
+        _s = next;
+        final seg = _segmentAt(_s);
+        // Pause briefly when arriving at an intermediate route stop.
+        if (!hitEnd && seg != prevSeg) {
+          final idx = _dir > 0 ? seg : seg + 1;
+          if (idx > 0 && idx < _points.length - 1 && _pauses[idx] > 0) {
+            _pause = _pauses[idx];
+          }
+        }
+        final a = _points[seg];
+        final b = _points[seg + 1];
+        final segLen = _cum[seg + 1] - _cum[seg];
+        final t = segLen <= 0
+            ? 0.0
+            : ((_s - _cum[seg]) / segLen).clamp(0.0, 1.0);
+        final target = a + (b - a) * t;
+        if (target.distanceTo(position) > 0.01) moving = true;
+        position.setFrom(target);
+        final dx = (b.x - a.x) * _dir;
+        if (dx.abs() > 4) _facing = dx > 0 ? 1 : -1;
+        if (moving) _phase += dt * 8.4;
       }
     }
     final wanted = moving ? 1.0 : 0.0;

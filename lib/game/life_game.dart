@@ -92,6 +92,14 @@ class LifeGame extends FlameGame {
   static const double dayNightAlphaNight = 0.45;
   double nightAlpha = 0.0;
 
+  /// Current in-game day, fed in by GameScreen. Used for small day-varying
+  /// room details such as the repair shop's loose wrench.
+  int gameDay = 1;
+
+  void setGameDay(int day) {
+    if (day >= 1) gameDay = day;
+  }
+
   /// Tint drawn with [nightAlpha]. Changes per DayPeriod so morning reads
   /// bright, evening reads dusk-orange, and night reads dark blue — both
   /// in town and inside buildings (render overlay covers the active world).
@@ -260,7 +268,7 @@ class LifeGame extends FlameGame {
     }
     final hero = player;
     if (hero == null || !isLoaded || _interiorId == locationId) return;
-    final layout = buildInterior(locationId);
+    final layout = buildInterior(locationId, day: gameDay);
     final interior = InteriorWorld(
       layout: layout,
       onNearestChanged: _handleNearest,

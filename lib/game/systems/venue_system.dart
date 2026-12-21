@@ -20,8 +20,15 @@ class VenueActionOutcome {
 }
 
 /// True when the venue's doors are shut right now.
-bool venueIsClosed(GameState gs, Venue venue) =>
-    !gs.isLocationOpen(venue.id);
+bool venueIsClosed(GameState gs, Venue venue) => !gs.isLocationOpen(venue.id);
+
+/// Flag key that stores the last day [actionId] was done in [venueId].
+/// Used by once-per-day actions (chores, tips, little daily moments).
+String venueDailyFlagKey(String venueId, String actionId) =>
+    'done_${venueId}_${actionId}_day';
+
+/// Cash returned on a bike repair when the player holds the parts discount.
+const int repairPartsDiscount = 20;
 
 /// Why [action] cannot be taken right now, or null when it can.
 ///
@@ -35,6 +42,14 @@ String? venueUnavailableReason(
   if (venue != null && venueIsClosed(gs, venue)) {
     return '${venue.title} is closed. '
         'Hours: ${_hoursFor(venue.id)}.';
+  }
+
+  if (action.oncePerDay) {
+    final key = venueDailyFlagKey(venue?.id ?? '', action.id);
+    if (gs.flags[key] == gs.time.day) {
+      return action.onceMessage ??
+          'You already did that today. Come back tomorrow.';
+    }
   }
 
   switch (action.special) {
@@ -58,6 +73,7 @@ String? venueUnavailableReason(
     case VenueSpecial.walletSearch:
     case VenueSpecial.report:
     case VenueSpecial.bookRoom:
+    case VenueSpecial.repairBike:
     case VenueSpecial.none:
       break;
   }
@@ -65,8 +81,7 @@ String? venueUnavailableReason(
   if (action.moneyCost > gs.player.money) {
     return 'You need ₱${action.moneyCost} for that.';
   }
-  if (action.energyDelta < 0 &&
-      gs.player.energy + action.energyDelta < 0) {
+  if (action.energyDelta < 0 && gs.player.energy + action.energyDelta < 0) {
     return 'You are too tired for that. Rest first.';
   }
   return null;
@@ -130,6 +145,7 @@ VenueActionOutcome applyVenueAction(
   }
 
   final minutesBefore = gs.time.day * 1440 + gs.time.minutes;
+  var message = action.blurb;
 
   switch (action.special) {
     case VenueSpecial.attendance:
@@ -201,6 +217,7 @@ VenueActionOutcome applyVenueAction(
       );
     case VenueSpecial.debt:
       break;
+    case VenueSpecial.repairBike:
     case VenueSpecial.none:
       if (action.minutes > 0) gs.advanceMinutes(action.minutes);
       if (action.energyDelta != 0) gs.changeEnergy(action.energyDelta);
@@ -219,22 +236,55 @@ VenueActionOutcome applyVenueAction(
       if (action.questId != null && action.objectiveId != null) {
         gs.completeObjective(action.questId!, action.objectiveId!);
       }
-      if (action.relationshipNpc != null &&
-          action.relationshipDelta != 0) {
+      if (action.relationshipNpc != null && action.relationshipDelta != 0) {
         gs.adjustRelationship(
           action.relationshipNpc!,
           action.relationshipDelta,
         );
       }
       if (action.setFlag != null) gs.setFlag(action.setFlag!);
+      if (action.special == VenueSpecial.repairBike &&
+          (gs.flags['repair_parts_discount'] ?? 0) > 0) {
+        gs.setFlag('repair_parts_discount', 0);
+        gs.addMoney(repairPartsDiscount);
+        message =
+            '${action.blurb} Parts discount applied: '
+            '+₱$repairPartsDiscount back.';
+      }
       break;
   }
 
-  final elapsed =
-      (gs.time.day * 1440 + gs.time.minutes) - minutesBefore;
+  if (action.oncePerDay) {
+    final key = venueDailyFlagKey(venue?.id ?? '', action.id);
+    if (gs.flags[key] != gs.time.day) {
+      gs.setFlag(key, gs.time.day);
+    }
+  }
+  if (action.incrementFlag != null) {
+    final key = action.incrementFlag!;
+    gs.setFlag(key, (gs.flags[key] ?? 0) + 1);
+  }
+  if (action.stampDayFlag != null) {
+    gs.setFlag(action.stampDayFlag!, gs.time.day);
+  }
+  if (action.clearFlag != null) {
+    gs.setFlag(action.clearFlag!, 0);
+  }
+  if (action.dailyCounter != null) {
+    final key = action.dailyCounter!;
+    final dayKey = '${key}_day';
+    final totalKey = '${key}_total';
+    final count = gs.flags[dayKey] == gs.time.day
+        ? (gs.flags[totalKey] ?? 0)
+        : 0;
+    gs.setFlag(totalKey, count + 1);
+    gs.setFlag(dayKey, gs.time.day);
+  }
+
+  final elapsed = (gs.time.day * 1440 + gs.time.minutes) - minutesBefore;
   return VenueActionOutcome(
     ok: true,
-    message: action.blurb,
+    message: message,
     moneySpent: action.moneyCost,
     minutes: elapsed > 0 ? elapsed : action.minutes,
   );

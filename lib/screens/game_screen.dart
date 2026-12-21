@@ -29,6 +29,7 @@ import '../models/prop_features.dart';
 import '../models/quest_model.dart';
 import '../models/venue.dart';
 import '../game/systems/core_systems.dart';
+import '../game/systems/repair_shop_features.dart';
 import '../game/systems/venue_system.dart';
 import 'bench_relax_screen.dart';
 import 'cooking_screen.dart';
@@ -40,6 +41,7 @@ import 'phone/school_app.dart';
 import 'phone/calendar_app.dart';
 import 'phone/quests_app.dart';
 import 'relax_scene_screen.dart';
+import 'repair_relax_screen.dart';
 import 'trash_bin_screen.dart';
 import 'tv_screen.dart';
 import 'venue_scene_screen.dart';
@@ -214,6 +216,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           // Keep the room/town tint in step with activities that advance
           // the clock (TV, cooking, eating, travel).
           _game?.setDayPeriod(next.time.period);
+          _game?.setGameDay(next.time.day);
         });
       }
     });
@@ -290,7 +293,9 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       if (!mounted) return;
       if (game != null && game.isReady) {
         _refreshNpcMarkers();
-        game.setDayPeriod(ref.read(gameStateProvider).time.period);
+        final gs = ref.read(gameStateProvider);
+        game.setDayPeriod(gs.time.period);
+        game.setGameDay(gs.time.day);
         // Trigger a rebuild in case the first frame rendered
         // while the game was still loading.
         if (mounted) setState(() {});
@@ -489,8 +494,9 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     );
   }
 
-  /// Sofa or bench: open the dedicated relaxation scene. It adds happiness
-  /// every five seconds and closes itself when the bar is full.
+  /// Sofa, park bench or repair-shop seat: open the dedicated relaxation
+  /// scene. It adds happiness every five seconds and closes itself when the
+  /// bar is full.
   void _performRelax(RelaxSpot spot) {
     final gs = ref.read(gameStateProvider);
     final isBench = spot == RelaxSpot.bench;
@@ -505,11 +511,18 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     showGeneralDialog<SofaRelaxResult>(
       context: context,
       barrierDismissible: false,
-      barrierLabel: isBench ? 'Relax on the bench' : 'Relax on the sofa',
+      barrierLabel: switch (spot) {
+        RelaxSpot.bench => 'Relax on the bench',
+        RelaxSpot.repair => 'Take a break in the repair shop',
+        RelaxSpot.sofa => 'Relax on the sofa',
+      },
       barrierColor: Colors.black.withAlpha(190),
       transitionDuration: const Duration(milliseconds: 380),
-      pageBuilder: (_, animation, second) =>
-          isBench ? const BenchRelaxScreen() : const SofaRelaxScreen(),
+      pageBuilder: (_, animation, second) => switch (spot) {
+        RelaxSpot.bench => const BenchRelaxScreen(),
+        RelaxSpot.repair => const RepairShopRelaxScreen(),
+        RelaxSpot.sofa => const SofaRelaxScreen(),
+      },
       transitionBuilder: (_, animation, second, child) {
         final curved = CurvedAnimation(
           parent: animation,
@@ -535,12 +548,12 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           seconds: 4,
         );
       } else {
-        _flashMessage(
-          isBench
-              ? 'You stand up from the bench feeling refreshed.'
-              : 'You stand up feeling cozy.',
-          seconds: 4,
-        );
+        final message = switch (spot) {
+          RelaxSpot.bench => 'You stand up from the bench feeling refreshed.',
+          RelaxSpot.repair => 'You stand up from the seat feeling refreshed.',
+          RelaxSpot.sofa => 'You stand up feeling cozy.',
+        };
+        _flashMessage(message, seconds: 4);
       }
     });
   }
@@ -695,7 +708,10 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   /// Opens a secondary furniture prop's own feature scene inside its
   /// building (fountain, lockers, espresso machine, pharmacy counter...).
   Future<void> _openPropVenue(String locationId, String propId) async {
-    final venue = PropFeatureCatalog.venueFor(locationId, propId);
+    final gs = ref.read(gameStateProvider);
+    final venue =
+        repairShopFeatureVenue(gs, locationId, propId) ??
+        PropFeatureCatalog.venueFor(locationId, propId);
     if (venue == null) {
       await _openVenue(locationId);
       return;
@@ -968,6 +984,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     gs.registerBuildingEntry();
     _refreshNpcMarkers();
     _game?.setDayPeriod(gs.time.period);
+    _game?.setGameDay(gs.time.day);
     _syncState(() => _locationSheet = null);
     _flashMessage(
       'Entered ${LocationHours.name(id)} (+20m) — Day ${gs.time.day} '
@@ -982,6 +999,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final game = _game;
     if (game != null) {
       game.setDayPeriod(gs.time.period);
+      game.setGameDay(gs.time.day);
       game.setRunning(_running);
       game.setPlayerOutfit(gs.player.shirtIndex, gs.player.shortsIndex);
     }
@@ -1057,6 +1075,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             onInteract: _sitOrInteract,
             onPhone: () => _openPhone(),
             onHome: _goHome,
+            showHome: game?.currentLocationId != 'home',
             running: _running,
             onRunChanged: (v) => setState(() => _running = v),
           ),

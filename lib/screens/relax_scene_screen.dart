@@ -71,8 +71,11 @@ class _RelaxSceneScreenState extends ConsumerState<RelaxSceneScreen>
   static const int _maxHappiness = PlayerModel.happinessMax;
   static const Duration _celebrationTime = Duration(milliseconds: 1900);
 
-  _SpotStyle get _style =>
-      widget.spot == RelaxSpot.bench ? _benchStyle : _sofaStyle;
+  _SpotStyle get _style => switch (widget.spot) {
+    RelaxSpot.bench => _benchStyle,
+    RelaxSpot.repair => _repairStyle,
+    RelaxSpot.sofa => _sofaStyle,
+  };
 
   late final AnimationController _ambient;
   late final AnimationController _breath;
@@ -580,6 +583,35 @@ const _benchStyle = _SpotStyle(
     'Somewhere a dog barks, happily.',
     'Nothing to do but watch the town go by.',
     'The bench creaks as you settle in.',
+  ],
+);
+
+const _repairStyle = _SpotStyle(
+  header: 'Repair shop · Fix-It Repair',
+  tagline: 'A short break while the shop hums.',
+  quietPill: 'A quiet moment',
+  settleIn: 'Settle in and let the shop slow down…',
+  leaveLabel: 'Leave the seat',
+  icon: Icons.handyman,
+  iconGradient: [Color(0xFF4E7F8C), Color(0xFF2C4A56)],
+  iconTint: Color(0xFFFFE3B0),
+  background: Color(0xFF12191B),
+  panelBackground: Color(0xFF12191B),
+  label: Color(0xFFE4EDEC),
+  subtitle: Color(0xFFA9BDBC),
+  muted: Color(0xFF8FA3A3),
+  quote: Color(0xFFCDDDDA),
+  faint: Color(0xFF6E8484),
+  buttonColor: Color(0xFFE8A06A),
+  barColors: [Color(0xFFFF9B6B), Color(0xFFFFC46B)],
+  thoughts: [
+    'The radio murmurs an old song from the counter.',
+    'A wrench clicks softly somewhere in the workshop.',
+    'The shop cat naps on a stack of tires.',
+    'The smell of oil and rubber slowly fades.',
+    'A bike bell chimes as someone rides past the door.',
+    'Nothing to fix for the next few minutes.',
+    'The work light hums warm above you.',
   ],
 );
 

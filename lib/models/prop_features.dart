@@ -33,6 +33,22 @@ class PropFeatureCatalog {
 
   static PropFeature? forArt(String? art) => art == null ? null : _byArt[art];
 
+  /// Props that open a feature scene built from live game state (daily job
+  /// board, tip jar, parts phone, radio, chalkboard, loose wrench). Their
+  /// venue text and actions are assembled in `repairShopFeatureVenue`.
+  static const Set<String> statefulKeys = {
+    'repair_job_board.png',
+    'repair_chalkboard.png',
+    'repair_radio.png',
+    'repair_phone.png',
+    'repair_tip_jar.png',
+    'repair_wrench.png',
+  };
+
+  /// True when this art opens any feature scene (static or stateful).
+  static bool isFeatureArt(String? art) =>
+      art != null && (_byArt.containsKey(art) || statefulKeys.contains(art));
+
   /// Builds the full-screen [Venue] for [featureKey] inside [locationId],
   /// borrowing the building's scene art and palette while keeping the
   /// location's opening hours.
@@ -700,6 +716,119 @@ class PropFeatureCatalog {
         ),
       ],
     ),
+    'repair_workbench.png': const PropFeature(
+      key: 'repair_workbench.png',
+      title: 'Workbench',
+      subtitle: 'Fix-It Repair',
+      tagline: 'Wrenches lined up, radio humming.',
+      intro:
+          'A red tool chest sits open on the bench beside a row of rolled '
+          'wrenches. A jar of odd bolts waits at the corner.',
+      icon: Icons.handyman_rounded,
+      actions: [
+        VenueAction(
+          id: 'bench_help',
+          label: 'Help at the workbench',
+          detail: 'Hold this. No, the other end.',
+          blurb:
+              'You pass tools and sweep up metal shavings. '
+              'Strength +1, +₱40, Energy -8.',
+          icon: Icons.construction_rounded,
+          minutes: 45,
+          energyDelta: -8,
+          strength: 1,
+          moneyGain: 40,
+          dailyCounter: 'repair_tips',
+        ),
+        VenueAction(
+          id: 'bench_torque',
+          label: 'Check bolts and tighten them',
+          detail: 'A torque wrench and a steady hand.',
+          blurb: 'Every bolt seats with a satisfying click. Strength +1.',
+          icon: Icons.build_rounded,
+          minutes: 15,
+          energyDelta: -4,
+          strength: 1,
+        ),
+        VenueAction(
+          id: 'bench_manual',
+          label: 'Read the service manual',
+          detail: 'Diagrams for every gear.',
+          blurb: 'You study the exploded view of a hub gear. Intelligence +1.',
+          icon: Icons.menu_book_rounded,
+          minutes: 15,
+          intelligence: 1,
+        ),
+      ],
+    ),
+    'repair_cat.png': const PropFeature(
+      key: 'repair_cat.png',
+      title: 'Shop Cat',
+      subtitle: 'Fix-It Repair',
+      tagline: 'Asleep on the warm tires.',
+      intro:
+          'A grey cat is curled up on a tire in the corner. One ear turns '
+          'toward you, but the eyes stay shut.',
+      icon: Icons.pets_rounded,
+      actions: [
+        VenueAction(
+          id: 'cat_pet',
+          label: 'Pet the shop cat',
+          detail: 'Scratch behind one ear.',
+          blurb:
+              'The cat purrs like a tiny engine and leans into your hand. '
+              'Mood +1.',
+          icon: Icons.favorite_rounded,
+          minutes: 5,
+          happiness: 1,
+          oncePerDay: true,
+          onceMessage:
+              'The cat has had enough petting for today. It flips its tail '
+              'and goes back to sleep.',
+        ),
+        VenueAction(
+          id: 'cat_watch',
+          label: 'Watch the cat sleep',
+          detail: 'It twitches a whisker at some dream.',
+          blurb: 'You stand quietly for a moment. The shop feels calmer.',
+          icon: Icons.hotel_rounded,
+          minutes: 5,
+        ),
+      ],
+    ),
+    'repair_bell_wall.png': const PropFeature(
+      key: 'repair_bell_wall.png',
+      title: 'Bell Wall',
+      subtitle: 'Fix-It Repair',
+      tagline: 'Second-hand bells, each with a different voice.',
+      intro:
+          'A board of old bike bells hangs above the stand. Brass, chrome, '
+          'and one painted red.',
+      icon: Icons.notifications_active_rounded,
+      actions: [
+        VenueAction(
+          id: 'bell_ring',
+          label: 'Ring every bell on the wall',
+          detail: 'A tiny, terrible concert.',
+          blurb: 'Ding, ding, clonk. The cat opens one eye. Mood +1, Charm +1.',
+          icon: Icons.music_note_rounded,
+          minutes: 5,
+          happiness: 1,
+          charm: 1,
+          oncePerDay: true,
+          onceMessage:
+              'You have rung enough bells for today. The shop has voted.',
+        ),
+        VenueAction(
+          id: 'bell_pick',
+          label: 'Pick out a favourite bell',
+          detail: 'For next time.',
+          blurb: 'You decide the brass one sounds the friendliest.',
+          icon: Icons.star_outline_rounded,
+          minutes: 2,
+        ),
+      ],
+    ),
     'repair_bike.png': const PropFeature(
       key: 'repair_bike.png',
       title: 'Repair Bike',
@@ -791,6 +920,243 @@ class PropFeatureCatalog {
               'Intelligence +1.',
           icon: Icons.menu_book_rounded,
           minutes: 15,
+          intelligence: 1,
+        ),
+      ],
+    ),
+    'repair_compressor.png': const PropFeature(
+      key: 'repair_compressor.png',
+      title: 'Air Compressor',
+      subtitle: 'Fix-It Repair',
+      tagline: 'A tank on wheels with a hose like a snake.',
+      intro:
+          'The green compressor hums beside the workshop wall. The gauge '
+          'sits in the green band, and the hose curls over a hook.',
+      icon: Icons.air_rounded,
+      actions: [
+        VenueAction(
+          id: 'compressor_fill',
+          label: 'Fill a customer’s tire',
+          detail: 'Hold the nozzle to the valve and watch the gauge.',
+          blurb:
+              'The tire firms up and the gauge hits 40 psi. '
+              '+₱15, Strength +1.',
+          icon: Icons.tire_repair_rounded,
+          minutes: 10,
+          energyDelta: -3,
+          strength: 1,
+          moneyGain: 15,
+          dailyCounter: 'repair_tips',
+        ),
+        VenueAction(
+          id: 'compressor_blow',
+          label: 'Blow dust off the workbench',
+          detail: 'A quick blast from the nozzle.',
+          blurb:
+              'Sawdust and metal grit scatter off the bench. '
+              'The shop looks brighter. Mood +1.',
+          icon: Icons.cleaning_services_rounded,
+          minutes: 5,
+          energyDelta: -1,
+          happiness: 1,
+        ),
+        VenueAction(
+          id: 'compressor_gauge',
+          label: 'Check the tank pressure',
+          detail: 'Read the gauge and the safety tag.',
+          blurb:
+              'The gauge is steady and the safety valve is clear. '
+              'You write down the reading.',
+          icon: Icons.speed_rounded,
+          minutes: 2,
+        ),
+      ],
+    ),
+    'repair_oil_drum.png': const PropFeature(
+      key: 'repair_oil_drum.png',
+      title: 'Oil Drum',
+      subtitle: 'Fix-It Repair',
+      tagline: 'Motor oil and a grease-pencil warning.',
+      intro:
+          'A steel drum of motor oil stands in the corner. The lid reads '
+          '"DO NOT OPEN" in grease pencil, and the drain tap below is shut '
+          'tight.',
+      icon: Icons.opacity_rounded,
+      actions: [
+        VenueAction(
+          id: 'oil_check',
+          label: 'Check the drum for leaks',
+          detail: 'A slow walk around the steel with a rag.',
+          blurb:
+              'The seams are dry and the level strip reads half full. '
+              'You wipe your hands.',
+          icon: Icons.opacity_rounded,
+          minutes: 5,
+          energyDelta: -1,
+        ),
+        VenueAction(
+          id: 'oil_warn',
+          label: 'Read the grease-pencil warning',
+          detail: '"DO NOT OPEN" — there must be a reason.',
+          blurb:
+              'The note warns about fumes. You take a step back and leave '
+              'the lid alone.',
+          icon: Icons.warning_amber_rounded,
+          minutes: 2,
+        ),
+        VenueAction(
+          id: 'oil_move',
+          label: 'Help roll the spare drum to the back',
+          detail: 'A second sealed drum waits by the door.',
+          blurb:
+              'You tilt and roll the heavy drum to the back room. '
+              '+₱20, Strength +1.',
+          icon: Icons.construction_rounded,
+          minutes: 20,
+          energyDelta: -6,
+          strength: 1,
+          moneyGain: 20,
+          dailyCounter: 'repair_tips',
+        ),
+      ],
+    ),
+    'repair_shelves.png': const PropFeature(
+      key: 'repair_shelves.png',
+      title: 'Steel Shelves',
+      subtitle: 'Fix-It Repair',
+      tagline: 'Labelled bins from brake pads to odd nuts.',
+      intro:
+          'A tall steel shelf holds labelled bins: brake pads, cables, bells '
+          'and a box of mismatched nuts and bolts. A clipboard hangs from a '
+          'hook.',
+      icon: Icons.inventory_2_rounded,
+      actions: [
+        VenueAction(
+          id: 'shelves_organise',
+          label: 'Organise the labelled bins',
+          detail: 'Brake pads with brake pads, bells with bells.',
+          blurb:
+              'Every bin lines up again and the shelf looks sharp. '
+              '+₱20, Intelligence +1.',
+          icon: Icons.category_rounded,
+          minutes: 20,
+          energyDelta: -6,
+          moneyGain: 20,
+          intelligence: 1,
+          dailyCounter: 'repair_tips',
+        ),
+        VenueAction(
+          id: 'shelves_stock',
+          label: 'Count the stock on the clipboard',
+          detail: 'Ticks, numbers, and one mystery box.',
+          blurb:
+              'You mark the list and notice what is running low. '
+              'Intelligence +1.',
+          icon: Icons.fact_check_rounded,
+          minutes: 10,
+          intelligence: 1,
+        ),
+        VenueAction(
+          id: 'shelves_hunt',
+          label: 'Search for a rare part',
+          detail: 'Maybe the mismatched box hides a gem.',
+          blurb: 'You find a brass bell that still rings true. Mood +1.',
+          icon: Icons.search_rounded,
+          minutes: 10,
+          energyDelta: -2,
+          happiness: 1,
+        ),
+      ],
+    ),
+    'repair_tire_rack.png': const PropFeature(
+      key: 'repair_tire_rack.png',
+      title: 'Tire Rack',
+      subtitle: 'Fix-It Repair',
+      tagline: 'Rubber stacked and sorted by size.',
+      intro:
+          'A rack of tires leans against the bike bay wall. The rubber smells '
+          'of the road, and the top row is dusty.',
+      icon: Icons.tire_repair_rounded,
+      actions: [
+        VenueAction(
+          id: 'tires_sort',
+          label: 'Sort the tires by size',
+          detail: 'Small to large, road to off-road.',
+          blurb:
+              'You restack the rack from smallest to largest. '
+              '+₱15, Strength +1.',
+          icon: Icons.sort_rounded,
+          minutes: 15,
+          energyDelta: -5,
+          moneyGain: 15,
+          strength: 1,
+          dailyCounter: 'repair_tips',
+        ),
+        VenueAction(
+          id: 'tires_check',
+          label: 'Check the treads for wear',
+          detail: 'Run a thumb over each tire.',
+          blurb:
+              'You set two worn tires aside for the scrap pile. '
+              'Intelligence +1.',
+          icon: Icons.tire_repair_rounded,
+          minutes: 10,
+          intelligence: 1,
+        ),
+        VenueAction(
+          id: 'tires_steady',
+          label: 'Wedge the rack steady',
+          detail: 'It wobbles when the bay door opens.',
+          blurb: 'You wedge the rack still so it stops rattling. Strength +1.',
+          icon: Icons.handyman_rounded,
+          minutes: 10,
+          energyDelta: -3,
+          strength: 1,
+        ),
+      ],
+    ),
+    'repair_pump.png': const PropFeature(
+      key: 'repair_pump.png',
+      title: 'Floor Pump',
+      subtitle: 'Fix-It Repair',
+      tagline: 'A red pump with a needle at 40 psi.',
+      intro:
+          'A red floor pump stands by the bike bay. The gauge needle points '
+          'at 40 psi and the hose is looped over the handle.',
+      icon: Icons.air_rounded,
+      actions: [
+        VenueAction(
+          id: 'pump_tire',
+          label: 'Pump up a flat tire',
+          detail: 'A steady rhythm on the handle.',
+          blurb:
+              'The tire rounds out and the needle climbs to 40 psi. '
+              '+₱10, Strength +1.',
+          icon: Icons.tire_repair_rounded,
+          minutes: 10,
+          energyDelta: -3,
+          strength: 1,
+          moneyGain: 10,
+          dailyCounter: 'repair_tips',
+        ),
+        VenueAction(
+          id: 'pump_gauge',
+          label: 'Check the gauge',
+          detail: 'Read the needle on the dial.',
+          blurb: 'The needle holds steady at 40 psi. Everything looks right.',
+          icon: Icons.speed_rounded,
+          minutes: 2,
+        ),
+        VenueAction(
+          id: 'pump_practice',
+          label: 'Practice a quick tire change',
+          detail: 'Off, patch, back on, all against the clock.',
+          blurb:
+              'You beat your own time and get the tire on clean. '
+              'Intelligence +1.',
+          icon: Icons.timer_rounded,
+          minutes: 15,
+          energyDelta: -4,
           intelligence: 1,
         ),
       ],

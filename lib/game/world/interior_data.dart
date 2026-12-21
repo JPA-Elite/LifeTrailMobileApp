@@ -73,6 +73,46 @@ class InteriorPath {
   });
 }
 
+/// Painted floor detail layered over the floor finish: safety lines, hazard
+/// tape, oil stains, tire marks and warm pools of light under hanging lamps.
+/// Purely visual: never collides.
+enum FloorMarkKind {
+  safetyLine,
+  bayOutline,
+  hazardTape,
+  oilStain,
+  tireTrack,
+  lamp,
+}
+
+class InteriorFloorMark {
+  final FloorMarkKind kind;
+  final double x;
+  final double y;
+  final double w;
+  final double h;
+  final int color;
+
+  const InteriorFloorMark(
+    this.kind, {
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    this.color = 0xFFFFC83D,
+  });
+}
+
+/// One stop on an NPC's stroll. [pause] is the time in seconds spent at the
+/// stop before walking on.
+class InteriorNpcWaypoint {
+  final double x;
+  final double y;
+  final double pause;
+
+  const InteriorNpcWaypoint(this.x, this.y, {this.pause = 0.15});
+}
+
 /// A person standing or strolling inside a room. Ambient only: they never
 /// block movement, but the player can talk to them for a short line.
 class InteriorNpc {
@@ -95,6 +135,14 @@ class InteriorNpc {
   final double facing;
   final String message;
 
+  /// Extra talk lines. Each talk shows the next line in turn.
+  final List<String> extraLines;
+
+  /// A multi-stop stroll (for example workbench to bike bay). When set it
+  /// replaces [walkToX]/[walkToY] and the person walks back and forth along
+  /// the points, pausing at each stop.
+  final List<InteriorNpcWaypoint>? route;
+
   const InteriorNpc({
     required this.name,
     required this.x,
@@ -107,6 +155,8 @@ class InteriorNpc {
     this.hair = 0xFF3E2C22,
     this.facing = 1,
     required this.message,
+    this.extraLines = const [],
+    this.route,
   });
 }
 
@@ -140,6 +190,11 @@ class InteriorProp {
   /// (the home sofa: happiness ticks up while the player unwinds) instead
   /// of the quick seat rest.
   final bool relaxScene;
+
+  /// When true, sitting opens the relaxation scene with the repair shop as
+  /// the environment (workbench and waiting chair). Uses the same display
+  /// as the home sofa scene.
+  final bool repairRelax;
 
   /// When true, interacting opens the full-screen wardrobe scene where the
   /// player can mix and match five tees and five shorts. Used by the home
@@ -187,6 +242,7 @@ class InteriorProp {
     this.sit,
     this.sleep = false,
     this.relaxScene = false,
+    this.repairRelax = false,
     this.wardrobe = false,
     this.tvScene = false,
     this.cookScene = false,
@@ -295,6 +351,10 @@ class InteriorLayout {
   /// Decorative walkways / runners painted on the floor.
   final List<InteriorPath> paths;
 
+  /// Painted floor details layered over the floor finish (oil, safety lines,
+  /// hazard tape, tire marks, lamp light pools).
+  final List<InteriorFloorMark> floorMarks;
+
   /// Interior partition walls that split the room into separate rooms.
   final List<InteriorWall> walls;
 
@@ -320,6 +380,7 @@ class InteriorLayout {
     this.floorStyle = FloorStyle.plain,
     this.floorAccent,
     this.paths = const [],
+    this.floorMarks = const [],
     this.walls = const [],
     this.roomLabels = const [],
     this.npcs = const [],
@@ -333,8 +394,10 @@ class InteriorLayout {
 }
 
 /// Returns the interior for [locationId], falling back to a plain room for
-/// anything without a hand-made layout.
-InteriorLayout buildInterior(String locationId) {
+/// anything without a hand-made layout. [day] lets a room vary small daily
+/// details (the repair shop's loose wrench moves each day); other rooms
+/// ignore it.
+InteriorLayout buildInterior(String locationId, {int day = 1}) {
   switch (locationId) {
     case 'home':
       return const InteriorLayout(
@@ -1681,7 +1744,15 @@ InteriorLayout buildInterior(String locationId) {
         ],
       );
     case 'repair':
-      return const InteriorLayout(
+      // The loose 12mm wrench turns up in a different corner each day.
+      const wrenchSpots = [
+        [500.0, 420.0], // Workshop, below the chalkboard
+        [1000.0, 450.0], // Parts Room, right corner
+        [1260.0, 430.0], // Bike Bay, by the bell wall and pump
+        [150.0, 820.0], // Service Hall, below the waiting chairs
+      ];
+      final wrench = wrenchSpots[(day - 1) % wrenchSpots.length];
+      return InteriorLayout(
         id: 'repair',
         title: 'Repair Shop',
         floorColor: 0xFFCFCFCF,
@@ -1690,28 +1761,149 @@ InteriorLayout buildInterior(String locationId) {
         floorStyle: FloorStyle.concrete,
         entryMessage: 'Oil, rubber, and the clang of tools.',
         exitMessage: 'You step back outside.',
+        // A high window on the back wall brings daylight into the bays.
+        windows: [
+          InteriorWindow(
+            x: 640,
+            width: 320,
+            height: 100,
+            y: 24,
+            curtains: false,
+          ),
+        ],
         // Garage layout: a wide service hall behind the entrance, with three
         // work rooms along the back wall: the workshop, the parts room and the
         // bike bay.
         roomLabels: [
           InteriorRoomLabel(text: 'WORKSHOP', x: 132, y: 164, w: 460, h: 34),
-          InteriorRoomLabel(text: 'PARTS ROOM', x: 760, y: 164, w: 380, h: 34),
-          InteriorRoomLabel(text: 'BIKE BAY', x: 1222, y: 164, w: 332, h: 34),
+          InteriorRoomLabel(text: 'PARTS ROOM', x: 740, y: 164, w: 340, h: 34),
+          InteriorRoomLabel(text: 'BIKE BAY', x: 1160, y: 164, w: 376, h: 34),
           InteriorRoomLabel(
             text: 'SERVICE HALL',
-            x: 590,
+            x: 700,
             y: 630,
             w: 420,
             h: 34,
+          ),
+          // Stencilled shop rule by the workshop floor.
+          InteriorRoomLabel(
+            text: 'NO LOOSE BOLTS ON THE FLOOR',
+            x: 400,
+            y: 505,
+            w: 280,
+            h: 18,
+            color: 0x99FFE08A,
+          ),
+        ],
+        // Floor details: oil spots, tire marks, painted bays, hazard tape at
+        // the doorways, a customer line by the counter, and two warm hanging
+        // lamp pools over the workbench and bike bay.
+        floorMarks: [
+          InteriorFloorMark(
+            FloorMarkKind.oilStain,
+            x: 430,
+            y: 350,
+            w: 100,
+            h: 55,
+            color: 0xFF241A12,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.oilStain,
+            x: 930,
+            y: 450,
+            w: 80,
+            h: 45,
+            color: 0xFF241A12,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.oilStain,
+            x: 1320,
+            y: 415,
+            w: 100,
+            h: 55,
+            color: 0xFF241A12,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.tireTrack,
+            x: 1350,
+            y: 420,
+            w: 110,
+            h: 150,
+            color: 0xFF222222,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.bayOutline,
+            x: 60,
+            y: 172,
+            w: 628,
+            h: 392,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.bayOutline,
+            x: 1132,
+            y: 172,
+            w: 432,
+            h: 392,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.hazardTape,
+            x: 680,
+            y: 908,
+            w: 240,
+            h: 16,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.hazardTape,
+            x: 280,
+            y: 582,
+            w: 110,
+            h: 16,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.hazardTape,
+            x: 860,
+            y: 582,
+            w: 110,
+            h: 16,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.hazardTape,
+            x: 1290,
+            y: 582,
+            w: 160,
+            h: 16,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.safetyLine,
+            x: 1040,
+            y: 800,
+            w: 220,
+            h: 8,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 225,
+            y: 310,
+            w: 340,
+            h: 280,
+            color: 0xFFFFD98A,
+          ),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 1173,
+            y: 320,
+            w: 350,
+            h: 300,
+            color: 0xFFFFD98A,
           ),
         ],
         walls: [
           InteriorWall(x: 24, y: 580, w: 256, h: 20),
           InteriorWall(x: 390, y: 580, w: 470, h: 20),
-          InteriorWall(x: 970, y: 580, w: 350, h: 20),
-          InteriorWall(x: 1430, y: 580, w: 146, h: 20),
+          InteriorWall(x: 970, y: 580, w: 320, h: 20),
+          InteriorWall(x: 1450, y: 580, w: 126, h: 20),
           InteriorWall(x: 700, y: 150, w: 20, h: 430),
-          InteriorWall(x: 1180, y: 150, w: 20, h: 430),
+          InteriorWall(x: 1100, y: 150, w: 20, h: 430),
         ],
         paths: [
           InteriorPath(
@@ -1733,15 +1925,15 @@ InteriorLayout buildInterior(String locationId) {
           InteriorPath(
             x: 720,
             y: 150,
-            w: 460,
+            w: 380,
             h: 430,
             color: 0x66DCE6E8,
             style: PathStyle.zone,
           ),
           InteriorPath(
-            x: 1200,
+            x: 1120,
             y: 150,
-            w: 376,
+            w: 456,
             h: 430,
             color: 0x66E6DED2,
             style: PathStyle.zone,
@@ -1763,44 +1955,159 @@ InteriorLayout buildInterior(String locationId) {
             style: PathStyle.zone,
           ),
           InteriorPath(
-            x: 1320,
+            x: 1290,
             y: 580,
-            w: 110,
+            w: 160,
             h: 20,
             color: 0x80E2E2E2,
             style: PathStyle.zone,
           ),
         ],
 
+        // People move like a real crew: Tino carries tools between the
+        // workbench and the bike bay, Jun works the bike stand then checks the
+        // parts shelves, and Boss Rudy patrols the hall and stops at the
+        // counter. Each one has a few rotating lines.
         npcs: [
           InteriorNpc(
             name: 'Mekaniko Tino',
-            x: 540,
-            y: 410,
+            x: 350,
+            y: 420,
             facing: -1,
             shirt: 0xFF76A5AF,
+            speed: 48,
             message: 'Hand me the 12mm wrench, would you?',
+            extraLines: [
+              'Careful with that stand. It bites.',
+              'A clean bench is a safe bench.',
+              'Mind the oil. It marks shoes.',
+            ],
+            route: [
+              InteriorNpcWaypoint(350, 420, pause: 2.2),
+              InteriorNpcWaypoint(335, 850),
+              InteriorNpcWaypoint(1320, 850),
+              InteriorNpcWaypoint(1320, 640),
+              InteriorNpcWaypoint(1375, 640),
+              InteriorNpcWaypoint(1330, 460, pause: 2.4),
+            ],
           ),
           InteriorNpc(
             name: 'Jun',
-            x: 1260,
-            y: 430,
+            x: 1330,
+            y: 450,
             facing: 1,
             shirt: 0xFF93C47D,
+            speed: 48,
             message: 'This bike needs a new chain.',
+            extraLines: [
+              'See something loose? Tighten it before it squeaks.',
+              'The parts shelves are labelled. Mostly.',
+              'A tire patch done right lasts a year.',
+            ],
+            route: [
+              InteriorNpcWaypoint(1330, 450, pause: 3.0),
+              InteriorNpcWaypoint(1375, 560),
+              InteriorNpcWaypoint(1375, 640),
+              InteriorNpcWaypoint(1320, 640),
+              InteriorNpcWaypoint(1320, 850),
+              InteriorNpcWaypoint(915, 850),
+              InteriorNpcWaypoint(915, 640),
+              InteriorNpcWaypoint(915, 560),
+              InteriorNpcWaypoint(915, 430, pause: 2.5),
+            ],
           ),
           InteriorNpc(
             name: 'Boss Rudy',
-            x: 220,
-            y: 790,
+            x: 310,
+            y: 810,
             facing: 1,
-            walkToX: 1380,
-            walkToY: 790,
             shirt: 0xFFF6B26B,
+            speed: 46,
             message: 'Tell me if you find a loose bolt.',
+            extraLines: [
+              'Keys stay on the hook. Wrenches stay on the bench.',
+              'If the radio gets too loud, tell me. Then tell me again.',
+              'Customers first. Then the bikes. Then lunch.',
+            ],
+            route: [
+              InteriorNpcWaypoint(310, 810, pause: 2.0),
+              InteriorNpcWaypoint(620, 860),
+              InteriorNpcWaypoint(960, 860),
+              InteriorNpcWaypoint(1130, 840, pause: 2.5),
+            ],
           ),
         ],
         props: [
+          // Service counter: the shop's main menu point by the entrance.
+          InteriorProp(
+            x: 1040,
+            y: 665,
+            w: 220,
+            h: 120,
+            color: 0xFF8A5A34,
+            art: 'repair_counter.png',
+            label: 'COUNTER',
+            interactLabel: 'Step up to the service counter',
+            opensMenu: true,
+            venueScene: true,
+          ),
+          // Waiting area in the service hall.
+          InteriorProp(
+            x: 110,
+            y: 670,
+            w: 150,
+            h: 100,
+            color: 0xFF4A7C8C,
+            art: 'repair_waiting_chairs.png',
+            label: 'WAITING CHAIR',
+            interactLabel: 'Sit and wait',
+            sit: true,
+            repairRelax: true,
+            message: 'Plastic chairs against the wall. The cushion is cold.',
+          ),
+          // Creative corner: daily job board, radio, tip jar and parts phone.
+          InteriorProp(
+            x: 470,
+            y: 632,
+            w: 150,
+            h: 120,
+            color: 0xFF7A5538,
+            art: 'repair_job_board.png',
+            label: 'JOB BOARD',
+            interactLabel: 'Read the job board',
+          ),
+          InteriorProp(
+            x: 1470,
+            y: 650,
+            w: 90,
+            h: 110,
+            color: 0xFF6B4A2E,
+            art: 'repair_radio.png',
+            label: 'RADIO',
+            interactLabel: 'Tune the radio',
+          ),
+          InteriorProp(
+            x: 970,
+            y: 700,
+            w: 55,
+            h: 75,
+            color: 0xFFB9D6D0,
+            art: 'repair_tip_jar.png',
+            label: 'TIP JAR',
+            interactLabel: 'Check the tip jar',
+          ),
+          InteriorProp(
+            x: 1330,
+            y: 800,
+            w: 100,
+            h: 110,
+            color: 0xFF4A4A4A,
+            art: 'repair_phone.png',
+            label: 'PHONE',
+            interactLabel: 'Use the parts phone',
+          ),
+          // Workshop: workbench has its own tasks; compressor, oil drum and
+          // chalkboard dress the bay.
           InteriorProp(
             x: 262,
             y: 270,
@@ -1809,21 +2116,46 @@ InteriorLayout buildInterior(String locationId) {
             color: 0xFFB45F06,
             art: 'repair_workbench.png',
             label: 'WORKBENCH',
-            interactLabel: 'Step into the garage',
-            opensMenu: true,
-            venueScene: true,
+            interactLabel: 'Use the workbench',
+            repairRelax: true,
           ),
           InteriorProp(
-            x: 1340,
-            y: 310,
-            w: 96,
-            h: 80,
-            color: 0xFF444444,
-            art: 'repair_bike.png',
-            label: 'BIKE',
-            interactLabel: 'Look at the bike',
-            message: 'A bike waiting on a repair stand.',
+            x: 80,
+            y: 200,
+            w: 110,
+            h: 150,
+            color: 0xFF5A6E7A,
+            art: 'repair_compressor.png',
+            label: 'COMPRESSOR',
+            interactLabel: 'Look at the air compressor',
+            message:
+                'An air compressor on wheels. The tank gauge reads full '
+                'and the hose curls like a sleeping snake.',
           ),
+          InteriorProp(
+            x: 90,
+            y: 430,
+            w: 95,
+            h: 125,
+            color: 0xFF3A4A5A,
+            art: 'repair_oil_drum.png',
+            label: 'OIL DRUM',
+            interactLabel: 'Check the oil drum',
+            message:
+                'A steel drum of motor oil. Someone has written '
+                '"DO NOT OPEN" on the lid in grease pencil.',
+          ),
+          InteriorProp(
+            x: 520,
+            y: 210,
+            w: 150,
+            h: 130,
+            color: 0xFF2F4F3F,
+            art: 'repair_chalkboard.png',
+            label: 'CHALKBOARD',
+            interactLabel: 'Look at the chalkboard',
+          ),
+          // Parts room: the existing spares shelves plus a tall steel shelf.
           InteriorProp(
             x: 885,
             y: 300,
@@ -1834,6 +2166,88 @@ InteriorLayout buildInterior(String locationId) {
             label: 'SPARES',
             interactLabel: 'Browse spare parts',
             message: 'Shelves of chains, tires and bells.',
+          ),
+          InteriorProp(
+            x: 745,
+            y: 195,
+            w: 120,
+            h: 165,
+            color: 0xFF7A7F84,
+            art: 'repair_shelves.png',
+            label: 'SHELVES',
+            interactLabel: 'Browse the steel shelves',
+            message:
+                'Labelled bins: brake pads, cables, bells and a box of '
+                'mismatched nuts and bolts.',
+          ),
+          // Bike bay: the bike on its stand, tire rack, pump, bell wall and
+          // the shop cat on the tires. Props line the walls so the middle of
+          // the bay stays open to walk in and reach each one.
+          InteriorProp(
+            x: 1240,
+            y: 175,
+            w: 96,
+            h: 80,
+            color: 0xFF444444,
+            art: 'repair_bike.png',
+            label: 'BIKE',
+            interactLabel: 'Look at the bike',
+            message: 'A bike waiting on a repair stand.',
+          ),
+          InteriorProp(
+            x: 1480,
+            y: 190,
+            w: 90,
+            h: 185,
+            color: 0xFF2E2E2E,
+            art: 'repair_tire_rack.png',
+            label: 'TIRES',
+            interactLabel: 'Look at the tire rack',
+            message:
+                'A rack of tires, stacked and sorted by size. The rubber '
+                'smells faintly of the road.',
+          ),
+          InteriorProp(
+            x: 1140,
+            y: 445,
+            w: 70,
+            h: 110,
+            color: 0xFFD04A3A,
+            art: 'repair_pump.png',
+            label: 'PUMP',
+            interactLabel: 'Check the floor pump',
+            message: 'A red floor pump. The gauge needle points at 40 psi.',
+          ),
+          InteriorProp(
+            x: 1140,
+            y: 300,
+            w: 95,
+            h: 110,
+            color: 0xFFB08A3A,
+            art: 'repair_bell_wall.png',
+            label: 'BELL WALL',
+            interactLabel: 'Look at the bell wall',
+          ),
+          InteriorProp(
+            x: 1465,
+            y: 400,
+            w: 85,
+            h: 85,
+            color: 0xFF8A8A8A,
+            art: 'repair_cat.png',
+            label: 'SHOP CAT',
+            interactLabel: 'See the shop cat',
+          ),
+          // The loose wrench moves to a new corner each day.
+          InteriorProp(
+            x: wrench[0],
+            y: wrench[1],
+            w: 58,
+            h: 42,
+            color: 0xFFB0B0B0,
+            art: 'repair_wrench.png',
+            label: 'WRENCH',
+            interactLabel: 'Pick up the loose wrench',
           ),
         ],
       );
