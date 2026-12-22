@@ -13,6 +13,7 @@ import 'world/interactable.dart';
 import 'world/life_world.dart';
 import 'world/mini_map_scene.dart';
 import 'world/vehicle.dart';
+import 'view/first_person_view.dart';
 
 class LifeGame extends FlameGame {
   final void Function(Interactable?) onNearestChanged;
@@ -91,6 +92,64 @@ class LifeGame extends FlameGame {
   static const double dayNightAlphaDay = 0.0;
   static const double dayNightAlphaNight = 0.45;
   double nightAlpha = 0.0;
+
+  /// First-person view: the game draws the active scene from the player's
+  /// eyes instead of the top-down map. True by default. The top-down camera
+  /// logic still runs underneath so it stays valid if the view is turned off.
+  bool firstPerson = true;
+
+  /// Where the player looks, in radians: 0 = north (up on the map),
+  /// +pi/2 = east. Dragging the screen turns this target; the view eases
+  /// toward it every frame.
+  double viewYaw = 0;
+  double _yawTarget = 0;
+
+  /// Where the player looks vertically, in radians: 0 = straight ahead,
+  /// positive = down toward the ground, negative = up toward the sky.
+  /// Dragging up/down turns this target; the view eases toward it.
+  double viewPitch = 0;
+  double _pitchTarget = 0;
+
+  /// How far the first-person view may tilt up or down (about 66 degrees).
+  static const double maxViewPitch = 1.15;
+
+  /// Latest day period fed by GameScreen; picks the first-person sky.
+  DayPeriod dayPeriod = DayPeriod.morning;
+
+  /// Seconds of game time, drives the pulsing first-person markers.
+  double _elapsed = 0;
+
+  final FirstPersonView _firstPersonView = FirstPersonView();
+
+  /// Points the view at [yaw] right away (scene changes, boot).
+  void _snapViewYaw(double yaw) {
+    viewYaw = yaw;
+    _yawTarget = yaw;
+    viewPitch = 0;
+    _pitchTarget = 0;
+  }
+
+  /// Turns the first-person view to [yaw] immediately.
+  void setViewYaw(double yaw) => _snapViewYaw(yaw);
+
+  /// Tilts the first-person view to [pitch] immediately. Positive looks
+  /// down toward the ground, negative looks up toward the sky.
+  void setViewPitch(double pitch) {
+    final clamped = pitch.clamp(-maxViewPitch, maxViewPitch).toDouble();
+    viewPitch = clamped;
+    _pitchTarget = clamped;
+  }
+
+  /// Switches between the first-person view and the top-down map.
+  void toggleFirstPerson() => setFirstPerson(!firstPerson);
+
+  /// Turns the first-person view on or off. Turning it off shows the
+  /// top-down map again, centred on the player.
+  void setFirstPerson(bool value) {
+    if (firstPerson == value) return;
+    firstPerson = value;
+    if (!value) _followPlayer(instant: true);
+  }
 
   /// Current in-game day, fed in by GameScreen. Used for small day-varying
   /// room details such as the repair shop's loose wrench.
@@ -231,6 +290,9 @@ class LifeGame extends FlameGame {
     joystick = stick;
     camera.viewport.add(stick);
 
+    // Start at the home doorstep looking out toward the street.
+    _snapViewYaw(0);
+
     camera.viewfinder.anchor = Anchor.center;
     // Fit the world to the current orientation (auto-rotate): landscape
     // constrains width to 1280 world units (edge-to-edge, no side bars),
@@ -283,6 +345,8 @@ class LifeGame extends FlameGame {
     // its old town coordinates.
     hero.position = interior.entrySpawn;
     hero.moveInput = Vector2.zero();
+    // Walk in through the bottom doorway, looking into the room.
+    _snapViewYaw(0);
     await interior.add(hero);
     _applyCameraBounds(interior);
     _followPlayer(instant: true);
@@ -307,6 +371,15 @@ class LifeGame extends FlameGame {
     world = townWorld;
     hero.position = townWorld.doorSpawn(locationId);
     hero.moveInput = Vector2.zero();
+    // Step out facing the street, away from the door just left.
+    var exitYaw = pi;
+    for (final b in townWorld.buildings) {
+      if (b.location.id == locationId) {
+        exitYaw = b.location.doorOnTop ? 0.0 : pi;
+        break;
+      }
+    }
+    _snapViewYaw(exitYaw);
     await townWorld.add(hero);
     _applyCameraBounds(townWorld);
     _followPlayer(instant: true);
@@ -460,10 +533,39 @@ class LifeGame extends FlameGame {
     // player deep into furniture and the snap-back correction reads as
     // screen shake. 50ms keeps motion smooth without visible slowdown.
     if (dt > 0.05) dt = 0.05;
-    // Feed this frame's joystick input to the player before it moves.
+    _elapsed += dt;
+
+    // Ease the first-person view toward the drag target.
+    if (firstPerson) {
+      final diff = _yawTarget - viewYaw;
+      if (diff.abs() < 0.0002) {
+        viewYaw = _yawTarget;
+      } else {
+        viewYaw += diff * (1 - pow(0.5, dt * 14)).toDouble();
+      }
+      final pitchDiff = _pitchTarget - viewPitch;
+      if (pitchDiff.abs() < 0.0002) {
+        viewPitch = _pitchTarget;
+      } else {
+        viewPitch += pitchDiff * (1 - pow(0.5, dt * 14)).toDouble();
+      }
+    }
+
+    // Feed this frame's joystick input to the player before it moves. In
+    // first-person view the stick moves relative to where the player looks:
+    // push up to walk forward, left and right to sidestep.
     final hero = player;
     final stick = joystick;
-    if (hero != null && stick != null) hero.moveInput = stick.relativeDelta;
+    if (hero != null && stick != null) {
+      final raw = stick.relativeDelta;
+      if (firstPerson) {
+        final c = cos(viewYaw);
+        final s = sin(viewYaw);
+        hero.moveInput = Vector2(raw.x * c - raw.y * s, raw.x * s + raw.y * c);
+      } else {
+        hero.moveInput = raw;
+      }
+    }
 
     super.update(dt);
 
@@ -618,6 +720,7 @@ class LifeGame extends FlameGame {
   /// GameScreen with the current GameTime period so town + interiors
   /// always match the clock. Keeps [setNightAlpha] working for tests.
   void setDayPeriod(DayPeriod period) {
+    dayPeriod = period;
     switch (period) {
       case DayPeriod.morning:
         dayNightTint = const Color.fromRGBO(255, 244, 214, 1.0);
@@ -638,13 +741,24 @@ class LifeGame extends FlameGame {
     }
   }
 
-  /// Drag-pan the view (single finger on the open map): stops following
-  /// the player so the user can explore. Cancels any snap-back glide.
-  /// The distance accumulates and update() glides through it smoothly.
-  /// World bounds still clamp the camera. Walking via the joystick
-  /// glides smoothly back to the player.
+  /// Drag the view (single finger on the open screen). In top-down this
+  /// pans the map and stops following the player so the user can explore;
+  /// the distance accumulates and update() glides through it smoothly,
+  /// while world bounds clamp the camera. In first-person it looks around
+  /// so the scene follows the finger, matching the top-down drag direction.
   void panBy(Offset screenDelta) {
     if (!isLoaded) return;
+    // First-person: dragging moves the scene the same way the top-down map
+    // moves under the finger. Drag right and the world slides right (the
+    // view turns left); drag up and the world slides up (the view tilts
+    // down toward the ground). Dragging down looks up at the sky.
+    if (firstPerson) {
+      _yawTarget -= screenDelta.dx * 0.006;
+      _pitchTarget = (_pitchTarget - screenDelta.dy * 0.0045)
+          .clamp(-maxViewPitch, maxViewPitch)
+          .toDouble();
+      return;
+    }
     _snappingBack = false;
     if (_followingPlayer) {
       _followingPlayer = false;
@@ -723,7 +837,31 @@ class LifeGame extends FlameGame {
 
   @override
   void render(Canvas canvas) {
-    super.render(canvas);
+    final hero = player;
+    final world = _activeWorld;
+    if (firstPerson && hero != null && world != null && isLoaded) {
+      // Draw the scene from the player's eyes in screen space, then keep the
+      // on-screen controls (the joystick lives on the camera viewport).
+      // Pinch zoom narrows or widens the first-person field of view.
+      final zoom = _defaultZoom > 0 && camera.viewfinder.zoom > 0
+          ? camera.viewfinder.zoom / _defaultZoom
+          : 1.0;
+      _firstPersonView.render(
+        canvas,
+        screen: Size(canvasSize.x, canvasSize.y),
+        player: hero.position,
+        yaw: viewYaw,
+        pitch: viewPitch,
+        time: _elapsed,
+        period: dayPeriod,
+        zoom: zoom,
+        town: world is TownWorld ? town : null,
+        interior: world is InteriorWorld ? world : null,
+      );
+      camera.viewport.renderTree(canvas);
+    } else {
+      super.render(canvas);
+    }
     if (nightAlpha > 0.01) {
       final size = canvasSize;
       canvas.drawRect(

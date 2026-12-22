@@ -7,11 +7,15 @@ import 'stat_bar.dart';
 class GameHud extends ConsumerWidget {
   final VoidCallback? onSave;
 
+  /// Optional widget tucked under the cards and aligned to the left,
+  /// separated by the same 6px gap used between the three cards.
+  final Widget? belowLeft;
+
   /// Optional widget tucked under the cards and aligned to the right,
   /// separated by the same 6px gap used between the three cards.
   final Widget? belowRight;
 
-  const GameHud({super.key, this.onSave, this.belowRight});
+  const GameHud({super.key, this.onSave, this.belowLeft, this.belowRight});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,7 +28,7 @@ class GameHud extends ConsumerWidget {
       // Side and bottom margins stay symmetric.
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
-        child: belowRight == null
+        child: belowLeft == null && belowRight == null
             ? _cardsRow(state)
             : Column(
                 mainAxisSize: MainAxisSize.min,
@@ -32,7 +36,16 @@ class GameHud extends ConsumerWidget {
                 children: [
                   _cardsRow(state),
                   const SizedBox(height: 6),
-                  Align(alignment: Alignment.topRight, child: belowRight!),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: belowLeft == null
+                        ? MainAxisAlignment.end
+                        : MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (belowLeft != null) Flexible(child: belowLeft!),
+                      ?belowRight,
+                    ],
+                  ),
                 ],
               ),
       ),

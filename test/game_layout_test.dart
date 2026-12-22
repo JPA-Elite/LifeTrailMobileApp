@@ -63,6 +63,46 @@ void main() {
     );
   });
 
+  testWidgets('HUD below row keeps the toggle and minimap apart', (
+    tester,
+  ) async {
+    useLandscapePhone(tester);
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                GameHud(
+                  belowLeft: SizedBox(
+                    key: ValueKey('toggle'),
+                    width: 130,
+                    height: 48,
+                  ),
+                  belowRight: SizedBox(
+                    key: ValueKey('minimap'),
+                    width: 168,
+                    height: 120,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final toggle = tester.getRect(find.byKey(const ValueKey('toggle')));
+    final minimap = tester.getRect(find.byKey(const ValueKey('minimap')));
+    // 18px side margins; minimap stays flush right and the view toggle
+    // stays under the cards on the left without touching it.
+    expect(minimap.right, closeTo(kScreenWidth - 18, 0.01));
+    expect(toggle.left, closeTo(18, 0.01));
+    expect(toggle.right, lessThan(minimap.left));
+    expect(toggle.height, 48);
+  });
+
   testWidgets('Dialogue box is 90% of the screen width', (tester) async {
     useLandscapePhone(tester);
     await tester.pumpWidget(

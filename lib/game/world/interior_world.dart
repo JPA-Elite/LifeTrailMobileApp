@@ -42,6 +42,9 @@ class InteriorWorld extends LifeWorld {
   @override
   List<PositionComponent> solidBounds() => _solids;
 
+  /// Ambient people in the room (used by the first-person view).
+  List<InteriorNpcBlock> get npcBlocks => _npcBlocks;
+
   @override
   List<Interactable> interactables() => [?_exitDoor, ..._interactables];
 
@@ -4049,6 +4052,13 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
 
   @override
   String get interactLabel => 'Talk to ${npc.name}';
+
+  /// Pose of the walk cycle, used by the first-person view to draw this
+  /// person as a billboard with the same animation as the top-down sprite.
+  double get walkPhase => _phase;
+  double get walkStride => _stride;
+  double get lookFacing => _facing;
+  double get idlePhase => _idle;
 
   @override
   bool get isSeat => false;

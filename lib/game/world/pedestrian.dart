@@ -62,6 +62,13 @@ class Pedestrian extends PositionComponent {
 
   bool get hasArrived => position.distanceTo(target) < 14;
 
+  /// Pose of the walk cycle, used by the first-person view to draw this
+  /// person as a billboard with the same animation as the top-down sprite.
+  double get walkPhase => _phase;
+  double get walkStride => _stride;
+  double get lookFacing => _facing;
+  double get idlePhase => _idle;
+
   /// True while knocked down by a vehicle.
   bool get isHit => _hitTime > 0;
 

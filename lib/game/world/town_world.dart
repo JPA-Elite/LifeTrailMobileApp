@@ -178,6 +178,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
     String locationId, {
     Color labelColor = Colors.black87,
   }) {
+    // Remember the asset immediately so the first-person view can show the
+    // exact same lot art while the image decodes in the background.
+    for (final b in buildings) {
+      if (b.location.id == locationId) b.lotAsset = file;
+    }
     Sprite.load(file)
         .then((sprite) {
           for (final b in buildings) {
@@ -1234,6 +1239,20 @@ class StreetProp extends PositionComponent
     return north;
   }
 
+  /// True when this prop uses the north-facing bench art. Public so the
+  /// first-person view can pick the same sprite as the top-down map.
+  bool get facesNorth => _facesNorth;
+
+  /// Art asset drawn for this prop in the top-down view. Null for the
+  /// procedurally painted kinds (bush, flowers).
+  String? get artAsset => switch (decoration.kind) {
+    'tree' => 'tree.png',
+    'bench' => _facesNorth ? 'street_bench_north.png' : 'street_bench.png',
+    'lamp' => 'street_lamp.png',
+    'hydrant' => 'street_hydrant.png',
+    _ => null,
+  };
+
   /// Draws a prop sprite bottom-centre anchored at the ground contact point.
   void _drawBottomSprite(Canvas canvas, Sprite sprite, double drawW) {
     final src = sprite.srcSize;
@@ -1552,6 +1571,10 @@ class BuildingBlock extends RectangleComponent implements Interactable {
 
   Sprite? _lotSprite;
   Color _spriteLabelColor = Colors.black87;
+
+  /// Asset file of the lot art shown in the top-down view (e.g. 'home.png').
+  /// The first-person view textures the building walls with the same art.
+  String? lotAsset;
 
   BuildingBlock({
     required this.location,

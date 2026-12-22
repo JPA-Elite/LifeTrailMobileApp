@@ -1,0 +1,1332 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flame/components.dart';
+import 'package:flutter/material.dart' hide DayPeriod;
+
+import '../../models/game_time.dart';
+import '../../models/location_dialogue.dart';
+import '../player/stick_figure.dart';
+import '../world/entrance_gate.dart';
+import '../world/interior_data.dart';
+import '../world/interior_world.dart';
+import '../world/map_data.dart';
+import '../world/pedestrian.dart';
+import '../world/town_world.dart';
+import '../world/vehicle.dart';
+
+
+part 'first_person_geometry.dart';
+part 'first_person_architecture.dart';
+part 'first_person_lots.dart';
+part 'first_person_props.dart';
+part 'first_person_vehicles.dart';
+part 'first_person_interior.dart';
+/// First-person renderer: draws the active scene from the player's eyes
+/// instead of the top-down map.
+///
+/// The town and the building interiors are still simulated on the same 2D
+/// plane. This view puts a camera at the player's head height (eye height
+/// 62 world units), looking along [yaw] (0 = north/up on the map), and
+/// projects the same data into a painter's-algorithm 3D view: sky, ground
+/// plane, building blocks with doors/windows/signs, room walls and
+/// furniture, street props, people, vehicles and gates. Movement, solid
+/// collision and interactions are untouched: only the picture changes.
+class FirstPersonView {
+  void render(
+    Canvas canvas, {
+    required Size screen,
+    required Vector2 player,
+    required double yaw,
+    required double pitch,
+    required double time,
+    required DayPeriod period,
+    double zoom = 1.0,
+    TownWorld? town,
+    InteriorWorld? interior,
+  }) {
+    if (screen.width <= 0 || screen.height <= 0) return;
+    final focal =
+        math.max(screen.width, screen.height) * 0.62 * zoom.clamp(0.7, 2.2);
+    final cam = _Cam(
+      x: player.x,
+      y: player.y,
+      yaw: yaw,
+      pitch: pitch,
+      focal: focal,
+      cx: screen.width / 2,
+      horizon: screen.height / 2,
+      eyeZ: _eyeZ,
+    );
+    final f = _Frame(cam: cam, screen: screen, time: time, period: period);
+    if (interior != null) {
+      _renderInterior(canvas, f, interior);
+    } else if (town != null) {
+      _renderTown(canvas, f, town);
+    }
+  }
+}
+
+/// Eye height of the player, in world units (the player is 82 tall).
+const double _eyeZ = 62;
+
+/// Height of the outer room walls inside a building.
+const double _roomWallHeight = 150;
+
+// ---------------------------------------------------------------------------
+// Camera and frame state
+// ---------------------------------------------------------------------------
+
+class _V {
+  const _V(this.lat, this.dep, this.dz, this.hdep);
+  final double lat;
+
+  /// Forward distance in tilted camera space (used for projection/clipping).
+  final double dep;
+
+  /// Height relative to the tilted view axis (used for projection).
+  final double dz;
+
+  /// Forward distance on the flat map plane (used for depth sorting and
+  /// haze). Keeping sorting independent of pitch stops tall walls from
+  /// swapping draw order with ground objects when the player looks up/down.
+  final double hdep;
+}
+
+class _Cam {
+  _Cam({
+    required this.x,
+    required this.y,
+    required this.yaw,
+    required this.pitch,
+    required this.focal,
+    required this.cx,
+    required this.horizon,
+    required this.eyeZ,
+  });
+
+  final double x;
+  final double y;
+  final double yaw;
+
+  /// Vertical look angle in radians: positive looks down, negative looks up.
+  final double pitch;
+  final double focal;
+  final double cx;
+  final double horizon;
+  final double eyeZ;
+
+  /// Near plane: anything closer than this is clipped.
+  static const double near = 14;
+
+  /// Looking along yaw: 0 = north (-y), +pi/2 = east (+x).
+  late final double fx = math.sin(yaw);
+  late final double fy = -math.cos(yaw);
+  late final double rx = math.cos(yaw);
+  late final double ry = math.sin(yaw);
+  late final double _cosPitch = math.cos(pitch);
+  late final double _sinPitch = math.sin(pitch);
+
+  /// Screen y of the true horizon after tilting the camera.
+  double get horizonY => horizon - focal * math.tan(pitch);
+
+  _V toCam(double wx, double wy, double wz) {
+    final dx = wx - x;
+    final dy = wy - y;
+    final lat = dx * rx + dy * ry;
+    final dep = dx * fx + dy * fy;
+    final dz = wz - eyeZ;
+    return _V(
+      lat,
+      dep * _cosPitch - dz * _sinPitch,
+      dep * _sinPitch + dz * _cosPitch,
+      dep,
+    );
+  }
+
+  double depthOf(double wx, double wy) => (wx - x) * fx + (wy - y) * fy;
+
+  double dist2(double wx, double wy) {
+    final dx = wx - x;
+    final dy = wy - y;
+    return dx * dx + dy * dy;
+  }
+
+  Offset project(_V v) =>
+      Offset(cx + v.lat * focal / v.dep, horizon - v.dz * focal / v.dep);
+}
+
+class _Frame {
+  _Frame({
+    required this.cam,
+    required this.screen,
+    required this.time,
+    required this.period,
+  }) {
+    final (top, horizon, fog) = _skyColors(period);
+    skyTop = top;
+    skyHorizon = horizon;
+    this.fog = fog;
+  }
+
+  final _Cam cam;
+  final Size screen;
+  final double time;
+  final DayPeriod period;
+  late final Color skyTop;
+  late final Color skyHorizon;
+  late final Color fog;
+
+  /// Screen y where the sky meets the ground/ceiling.
+  double get horizonY => cam.horizonY;
+
+  /// Distance haze amount for [depth] (0 = clear, up to 0.8 = heavy).
+  double fogAmount(double depth) => ((depth - 420.0) / 1900.0).clamp(0.0, 0.8);
+
+  /// Distance haze: far surfaces fade toward the horizon colour.
+  Color fogged(Color color, double depth) {
+    final t = fogAmount(depth);
+    if (t <= 0) return color;
+    return Color.lerp(color, fog, t)!;
+  }
+
+  bool get windowsLit =>
+      period == DayPeriod.evening || period == DayPeriod.night;
+
+  bool get lampsOn => windowsLit;
+}
+
+(Color, Color, Color) _skyColors(DayPeriod period) => switch (period) {
+  DayPeriod.morning => (
+    const Color(0xFF6FA8E8),
+    const Color(0xFFFFE6C6),
+    const Color(0xFFE9EEF2),
+  ),
+  DayPeriod.afternoon => (
+    const Color(0xFF4C93DF),
+    const Color(0xFFC7E4FA),
+    const Color(0xFFDCEBF7),
+  ),
+  DayPeriod.evening => (
+    const Color(0xFF3B3677),
+    const Color(0xFFFF9F66),
+    const Color(0xFFE9A47A),
+  ),
+  DayPeriod.night => (
+    const Color(0xFF060A1F),
+    const Color(0xFF1B2552),
+    const Color(0xFF141C3C),
+  ),
+};
+
+// ---------------------------------------------------------------------------
+// Projection helpers
+// ---------------------------------------------------------------------------
+
+/// Clips a camera-space polygon against the near plane and projects it to
+/// screen space. Returns null when nothing is left in front of the camera.
+List<Offset>? _projectPoly(_Cam cam, List<_V> vs) {
+  final out = <Offset>[];
+  final n = vs.length;
+  for (var i = 0; i < n; i++) {
+    final a = vs[i];
+    final b = vs[(i + 1) % n];
+    final aIn = a.dep >= _Cam.near;
+    final bIn = b.dep >= _Cam.near;
+    if (aIn) out.add(cam.project(a));
+    if (aIn != bIn) {
+      final t = (_Cam.near - a.dep) / (b.dep - a.dep);
+      out.add(
+        cam.project(
+          _V(
+            a.lat + (b.lat - a.lat) * t,
+            _Cam.near,
+            a.dz + (b.dz - a.dz) * t,
+            a.hdep + (b.hdep - a.hdep) * t,
+          ),
+        ),
+      );
+    }
+  }
+  return out.length >= 3 ? out : null;
+}
+
+bool _onScreen(List<Offset> pts, Size screen) {
+  var minX = double.infinity;
+  var maxX = -double.infinity;
+  var minY = double.infinity;
+  var maxY = -double.infinity;
+  for (final p in pts) {
+    if (!p.dx.isFinite || !p.dy.isFinite) return false;
+    if (p.dx < minX) minX = p.dx;
+    if (p.dx > maxX) maxX = p.dx;
+    if (p.dy < minY) minY = p.dy;
+    if (p.dy > maxY) maxY = p.dy;
+  }
+  return maxX >= -2 &&
+      minX <= screen.width + 2 &&
+      maxY >= -2 &&
+      minY <= screen.height + 2;
+}
+
+/// Sorting depth of a polygon: mean forward distance of its vertices on the
+/// flat map plane, so tall walls and the panels painted on them always sort
+/// together no matter how far the camera is tilted up or down.
+double _polyDepth(List<_V> vs) {
+  var sum = 0.0;
+  for (final v in vs) {
+    sum += v.hdep;
+  }
+  return sum / vs.length;
+}
+
+/// Distance from the camera to the nearest point of [r].
+double _rectDistance(_Cam cam, Rect r) {
+  final dx = cam.x < r.left
+      ? r.left - cam.x
+      : (cam.x > r.right ? cam.x - r.right : 0.0);
+  final dy = cam.y < r.top
+      ? r.top - cam.y
+      : (cam.y > r.bottom ? cam.y - r.bottom : 0.0);
+  return math.sqrt(dx * dx + dy * dy);
+}
+
+// ---------------------------------------------------------------------------
+// Draw items
+// ---------------------------------------------------------------------------
+
+abstract class _Item {
+  double get depth;
+  void paint(Canvas canvas);
+}
+
+/// A stroked detail path clipped to the polygon it belongs to (brick
+/// courses, siding boards, roof shingles, glass reflections...).
+class _StrokeSpec {
+  _StrokeSpec(this.path, this.color, this.strokeWidth);
+  final Path path;
+  final Color color;
+  final double strokeWidth;
+}
+
+class _PolyItem implements _Item {
+  _PolyItem(
+    List<Offset> points,
+    this.color,
+    this.depth, {
+    this._strokes = const [],
+  }) : _path = Path()..addPolygon(points, true);
+
+  final Path _path;
+  final Color color;
+  final List<_StrokeSpec> _strokes;
+  @override
+  final double depth;
+
+  @override
+  void paint(Canvas canvas) {
+    canvas.drawPath(_path, Paint()..color = color);
+    if (_strokes.isEmpty) return;
+    canvas.save();
+    canvas.clipPath(_path);
+    for (final s in _strokes) {
+      canvas.drawPath(
+        s.path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = s.strokeWidth
+          ..strokeCap = StrokeCap.round
+          ..color = s.color,
+      );
+    }
+    canvas.restore();
+  }
+}
+
+/// A textured polygon (image mapped onto a projected quad). Used for the
+/// building wall art and furniture sprites taken from the top-down view.
+class _TexturedPolyItem implements _Item {
+  _TexturedPolyItem({
+    required this.points,
+    required this.uvs,
+    required this.image,
+    required this.depth,
+    required this.darken,
+    required this.fogColor,
+    required this.fogAmount,
+    this.tile = false,
+  });
+
+  final List<Offset> points;
+  final List<Offset> uvs;
+  final _AssetImage image;
+  @override
+  final double depth;
+  final double darken;
+  final Color fogColor;
+  final double fogAmount;
+
+  /// Repeat the image instead of clamping at its edges (tiled grass).
+  final bool tile;
+
+  @override
+  void paint(Canvas canvas) {
+    final tex = [
+      for (final uv in uvs) Offset(uv.dx * image.width, uv.dy * image.height),
+    ];
+    final indices = <int>[];
+    for (var i = 1; i < points.length - 1; i++) {
+      indices
+        ..add(0)
+        ..add(i)
+        ..add(i + 1);
+    }
+    final vertices = ui.Vertices(
+      ui.VertexMode.triangles,
+      points,
+      textureCoordinates: tex,
+      indices: indices,
+    );
+    // Shade and haze only the opaque pixels of the texture with a colour
+    // matrix so transparent corners of the lot art leave the solid wall
+    // behind them untouched.
+    final d = darken.clamp(0.0, 1.0);
+    final fog = fogAmount.clamp(0.0, 1.0);
+    var paint = tile ? image.tilePaint : image.paint;
+    if (d > 0.001 || fog > 0.001) {
+      double channel(Color c, int shift) =>
+          ((c.toARGB32() >> shift) & 0xFF) / 255;
+      const dark = Color(0xFF121826);
+      final darkR = channel(dark, 16);
+      final darkG = channel(dark, 8);
+      final darkB = channel(dark, 0);
+      final fogR = channel(fogColor, 16);
+      final fogG = channel(fogColor, 8);
+      final fogB = channel(fogColor, 0);
+      final keep = (1 - d) * (1 - fog);
+      final addR = (darkR * d * (1 - fog) + fogR * fog) * 255;
+      final addG = (darkG * d * (1 - fog) + fogG * fog) * 255;
+      final addB = (darkB * d * (1 - fog) + fogB * fog) * 255;
+      paint = Paint()
+        ..shader = tile ? image.tileShader : image.shader
+        ..filterQuality = FilterQuality.medium
+        ..colorFilter = ColorFilter.matrix([
+          keep, 0, 0, 0, addR, //
+          0, keep, 0, 0, addG, //
+          0, 0, keep, 0, addB, //
+          0, 0, 0, 1, 0, //
+        ]);
+    }
+    canvas.drawVertices(vertices, BlendMode.srcOver, paint);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Image assets (the same sprites the top-down view shows)
+// ---------------------------------------------------------------------------
+
+class _AssetImage {
+  _AssetImage(this.image, this.width, this.height);
+
+  final ui.Image image;
+  final double width;
+  final double height;
+
+  double get aspect => height / width;
+
+  /// Identity matrix for ImageShader (kept local to avoid the Matrix4
+  /// name clash between Flame's and Flutter's vector_math exports).
+  static final Float64List _identity = Float64List.fromList(const [
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+
+  /// Image shader in image-pixel space, matching the UVs of textured quads.
+  late final ui.ImageShader shader = ui.ImageShader(
+    image,
+    ui.TileMode.clamp,
+    ui.TileMode.clamp,
+    _identity,
+    filterQuality: FilterQuality.medium,
+  );
+
+  late final Paint paint = Paint()
+    ..shader = shader
+    ..filterQuality = FilterQuality.medium;
+
+  /// Repeating shader for tiled textures (the grass ground tile).
+  late final ui.ImageShader tileShader = ui.ImageShader(
+    image,
+    ui.TileMode.repeated,
+    ui.TileMode.repeated,
+    _identity,
+    filterQuality: FilterQuality.medium,
+  );
+
+  late final Paint tilePaint = Paint()
+    ..filterQuality = FilterQuality.medium
+    ..shader = tileShader;
+
+  late final Paint blitPaint = Paint()..filterQuality = FilterQuality.medium;
+}
+
+final Map<String, _AssetImage> _assetImages = {};
+final Set<String> _assetLoading = {};
+final Set<String> _assetFailed = {};
+
+/// Returns the decoded image for [path] when ready, starting a background
+/// decode on first request. Uses the same asset paths as the top-down view.
+_AssetImage? _assetImage(String path) {
+  final ready = _assetImages[path];
+  if (ready != null) return ready;
+  if (_assetFailed.contains(path)) return null;
+  if (_assetLoading.add(path)) {
+    Sprite.load(path)
+        .then((sprite) {
+          _assetImages[path] = _AssetImage(
+            sprite.image,
+            sprite.srcSize.x,
+            sprite.srcSize.y,
+          );
+        })
+        .catchError((_) {
+          _assetFailed.add(path);
+          _assetLoading.remove(path);
+        });
+  }
+  return null;
+}
+
+/// Clips a camera-space polygon (with matching image UVs) against the near
+/// plane and builds a textured draw item. Returns null when off-screen.
+_TexturedPolyItem? _texturedPoly(
+  _Frame f,
+  List<_V> vs,
+  List<Offset> uvs,
+  _AssetImage image, {
+  double darken = 0,
+  double? sortDepth,
+  bool tile = false,
+}) {
+  final cam = f.cam;
+  final outV = <_V>[];
+  final outUv = <Offset>[];
+  final n = vs.length;
+  for (var i = 0; i < n; i++) {
+    final a = vs[i];
+    final b = vs[(i + 1) % n];
+    final ua = uvs[i];
+    final ub = uvs[(i + 1) % n];
+    final aIn = a.dep >= _Cam.near;
+    final bIn = b.dep >= _Cam.near;
+    if (aIn) {
+      outV.add(a);
+      outUv.add(ua);
+    }
+    if (aIn != bIn) {
+      final t = (_Cam.near - a.dep) / (b.dep - a.dep);
+      outV.add(
+        _V(
+          a.lat + (b.lat - a.lat) * t,
+          _Cam.near,
+          a.dz + (b.dz - a.dz) * t,
+          a.hdep + (b.hdep - a.hdep) * t,
+        ),
+      );
+      outUv.add(
+        Offset(ua.dx + (ub.dx - ua.dx) * t, ua.dy + (ub.dy - ua.dy) * t),
+      );
+    }
+  }
+  if (outV.length < 3) return null;
+  final pts = [for (final v in outV) cam.project(v)];
+  if (!_onScreen(pts, f.screen)) return null;
+  final depth = sortDepth ?? _polyDepth(outV);
+  if (!depth.isFinite) return null;
+  return _TexturedPolyItem(
+    points: pts,
+    uvs: outUv,
+    image: image,
+    depth: depth,
+    darken: darken,
+    fogColor: f.fog,
+    fogAmount: f.fogAmount(depth),
+    tile: tile,
+  );
+}
+
+/// A 2D picture standing upright on a ground point, always facing the
+/// camera (Doom-style billboard). Painted in world units with the origin at
+/// the ground contact and negative y going up.
+class _BillboardItem implements _Item {
+  _BillboardItem({
+    required this.px,
+    required this.py,
+    required this.scale,
+    required this.depth,
+    required this.paintLocal,
+  });
+
+  final double px;
+  final double py;
+  final double scale;
+  @override
+  final double depth;
+  final void Function(Canvas canvas) paintLocal;
+
+  @override
+  void paint(Canvas canvas) {
+    canvas.save();
+    canvas.translate(px, py);
+    canvas.scale(scale, scale);
+    paintLocal(canvas);
+    canvas.restore();
+  }
+}
+
+/// Text drawn at a screen point, optionally inside a rounded chip.
+class _LabelItem implements _Item {
+  _LabelItem({
+    required this.center,
+    required this.painter,
+    required this.depth,
+    this.chip = false,
+    this.background = const Color(0xB32B211B),
+  }) : _bg = chip
+           ? (Path()..addRRect(
+               RRect.fromRectAndRadius(
+                 Rect.fromCenter(
+                   center: center,
+                   width: painter.width + 12,
+                   height: painter.height + 6,
+                 ),
+                 const Radius.circular(7),
+               ),
+             ))
+           : null;
+
+  final Offset center;
+  final TextPainter painter;
+  @override
+  final double depth;
+  final bool chip;
+  final Color background;
+  final Path? _bg;
+
+  @override
+  void paint(Canvas canvas) {
+    final bg = _bg;
+    if (bg != null) {
+      canvas.drawPath(bg, Paint()..color = background);
+    }
+    painter.paint(
+      canvas,
+      Offset(center.dx - painter.width / 2, center.dy - painter.height / 2),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Text cache
+// ---------------------------------------------------------------------------
+
+final Map<String, TextPainter> _textCache = {};
+
+TextPainter _painterFor(
+  String text,
+  Color color,
+  FontWeight weight,
+  double px,
+) {
+  final size = px.round().clamp(7, 44);
+  final key = '$text|$size|${color.toARGB32()}|${weight.value}';
+  final cached = _textCache[key];
+  if (cached != null) return cached;
+  final tp = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        color: color,
+        fontSize: size.toDouble(),
+        fontWeight: weight,
+        height: 1.05,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+  )..layout();
+  if (_textCache.length > 700) _textCache.clear();
+  _textCache[key] = tp;
+  return tp;
+}
+
+TextPainter _fittedText(
+  String text,
+  Color color,
+  FontWeight weight,
+  double px,
+  double maxWidth,
+) {
+  var tp = _painterFor(text, color, weight, px);
+  if (maxWidth.isFinite && tp.width > maxWidth && tp.width > 0) {
+    final smaller = px * maxWidth / tp.width;
+    if (smaller.round().clamp(7, 44) != px.round().clamp(7, 44)) {
+      tp = _painterFor(text, color, weight, smaller);
+    }
+  }
+  return tp;
+}
+
+// ---------------------------------------------------------------------------
+// Sky, ground and haze
+// ---------------------------------------------------------------------------
+
+final List<(double, double, double)> _stars = (() {
+  final r = math.Random(7);
+  return [
+    for (var i = 0; i < 70; i++)
+      (r.nextDouble(), r.nextDouble(), 0.7 + r.nextDouble() * 1.3),
+  ];
+})();
+
+final List<(double, double, double, double)> _clouds = (() {
+  final r = math.Random(21);
+  return [
+    for (var i = 0; i < 7; i++)
+      (
+        r.nextDouble(),
+        0.2 + r.nextDouble() * 0.55,
+        0.7 + r.nextDouble() * 0.9,
+        2.0 + r.nextDouble() * 4.0,
+      ),
+  ];
+})();
+
+double _wrap(double value, double span) => ((value % span) + span) % span;
+
+void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
+  final w = f.screen.width;
+  final horizonY = f.horizonY;
+  // Looking down far enough puts the horizon above the screen: no sky shows.
+  if (horizonY <= 0) return;
+  final rect = Rect.fromLTWH(0, 0, w, horizonY);
+  canvas.drawRect(
+    rect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [f.skyTop, f.skyHorizon],
+      ).createShader(rect),
+  );
+  switch (f.period) {
+    case DayPeriod.night:
+      if (stars) {
+        for (var i = 0; i < _stars.length; i++) {
+          final s = _stars[i];
+          final x = _wrap(s.$1 * w - f.cam.yaw * 120, w);
+          final y = s.$2 * horizonY * 0.92;
+          final twinkle = 0.55 + 0.45 * math.sin(f.time * 1.6 + i * 1.7);
+          canvas.drawCircle(
+            Offset(x, y),
+            s.$3,
+            Paint()..color = Colors.white.withValues(alpha: 0.85 * twinkle),
+          );
+        }
+      }
+      // Moon with a soft halo.
+      final mx = _wrap(0.74 * w - f.cam.yaw * 120, w);
+      final my = horizonY * 0.28;
+      final moonCenter = Offset(mx, my);
+      canvas.drawCircle(
+        moonCenter,
+        70,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFFDDE6FF).withValues(alpha: 0.35),
+              const Color(0xFFDDE6FF).withValues(alpha: 0),
+            ],
+          ).createShader(Rect.fromCircle(center: moonCenter, radius: 70)),
+      );
+      canvas.drawCircle(
+        moonCenter,
+        24,
+        Paint()..color = const Color(0xFFF3F1E2),
+      );
+      canvas.drawCircle(
+        moonCenter + const Offset(-7, -5),
+        4.5,
+        Paint()..color = const Color(0xFFD9D6C4),
+      );
+      canvas.drawCircle(
+        moonCenter + const Offset(6, 8),
+        3.2,
+        Paint()..color = const Color(0xFFD9D6C4),
+      );
+    case DayPeriod.morning:
+    case DayPeriod.afternoon:
+    case DayPeriod.evening:
+      final cloudColor = f.period == DayPeriod.evening
+          ? const Color(0xFFFFC7A8)
+          : Colors.white;
+      final span = w + 260;
+      for (final c in _clouds) {
+        final x =
+            _wrap(c.$1 * span - f.cam.yaw * 55 + f.time * c.$4, span) - 130;
+        final y = horizonY * c.$2;
+        final s = c.$3;
+        final bounds = Rect.fromCenter(
+          center: Offset(x, y - 12 * s),
+          width: 190 * s,
+          height: 100 * s,
+        );
+        canvas.saveLayer(
+          bounds,
+          Paint()..color = cloudColor.withValues(alpha: 0.5),
+        );
+        final paint = Paint()..color = cloudColor;
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(x, y), width: 150 * s, height: 34 * s),
+          paint,
+        );
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(x - 34 * s, y - 12 * s),
+            width: 84 * s,
+            height: 34 * s,
+          ),
+          paint,
+        );
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(x + 38 * s, y - 10 * s),
+            width: 74 * s,
+            height: 30 * s,
+          ),
+          paint,
+        );
+        canvas.restore();
+      }
+      if (f.period == DayPeriod.evening) {
+        final sun = Offset(w * 0.5, horizonY);
+        canvas.drawCircle(
+          sun,
+          130,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [
+                const Color(0xFFFFD28C).withValues(alpha: 0.6),
+                const Color(0xFFFFD28C).withValues(alpha: 0),
+              ],
+            ).createShader(Rect.fromCircle(center: sun, radius: 130)),
+        );
+      }
+  }
+}
+
+class _GroundSpec {
+  const _GroundSpec(this.rect, this.color, this.order);
+  final Rect rect;
+  final Color color;
+  final int order;
+}
+
+/// Town ground layers: driveways, road strips and lane markings, built from
+/// the same data the top-down backdrop uses.
+final List<_GroundSpec> _townGround = _buildTownGround();
+
+List<_GroundSpec> _buildTownGround() {
+  final out = <_GroundSpec>[];
+
+  // Driveways: paved aprons from every door to the street.
+  const width = 132.0;
+  const reach = 150.0;
+  for (final lot in buildTownLocations()) {
+    final doorX = lot.x + lot.w / 2;
+    final rect = lot.doorOnTop
+        ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
+        : Rect.fromLTWH(doorX - width / 2, lot.y + lot.h - 6, width, reach + 6);
+    out.add(_GroundSpec(rect, const Color(0xFF4A4A4A), 1));
+  }
+
+  // Asphalt and sidewalks in the backdrop's own paint order.
+  final strips = buildTownRoads();
+  for (var i = 0; i < strips.length; i++) {
+    final s = strips[i];
+    out.add(
+      _GroundSpec(Rect.fromLTWH(s.x, s.y, s.w, s.h), Color(s.color), 10 + i),
+    );
+  }
+
+  // Dashed centre lines, solid shoulders, zebra crossings, stop lines and
+  // the vertical streets' centre dashes.
+  const dashColor = Color(0xFFF2F2F2);
+  const shoulderColor = Color(0xFFEDEDED);
+  const stopColor = Color(0xD9F2F2F2);
+  const dashLength = 90.0;
+  const gap = 70.0;
+  for (final top in kHighwayTops) {
+    final bottom = top + kHighwayHeight;
+    final centreY = top + kHighwayHeight / 2;
+    for (var x = 40.0; x < kWorldWidth - dashLength; x += dashLength + gap) {
+      out.add(
+        _GroundSpec(
+          Rect.fromLTWH(x, centreY - 4, dashLength, 8),
+          dashColor,
+          100,
+        ),
+      );
+    }
+    for (final y in [top + 12, bottom - 20]) {
+      out.add(
+        _GroundSpec(Rect.fromLTWH(0, y, kWorldWidth, 6), shoulderColor, 101),
+      );
+    }
+    for (final left in kVerticalStreetLefts) {
+      for (var x = left + 14; x < left + kCrossStreetWidth - 14; x += 34) {
+        out.add(
+          _GroundSpec(
+            Rect.fromLTWH(x, top + 6, 20, kHighwayHeight - 12),
+            dashColor,
+            103,
+          ),
+        );
+      }
+    }
+    out.add(
+      _GroundSpec(
+        Rect.fromLTWH(stopLineX(1) - 5, laneCenterY(top, 1) - 30, 10, 60),
+        stopColor,
+        102,
+      ),
+    );
+    out.add(
+      _GroundSpec(
+        Rect.fromLTWH(stopLineX(-1) - 5, laneCenterY(top, -1) - 30, 10, 60),
+        stopColor,
+        102,
+      ),
+    );
+  }
+  for (final left in kVerticalStreetLefts) {
+    for (var y = 40.0; y < kWorldHeight - dashLength; y += dashLength + gap) {
+      if (kHighwayTops.any((t) => y > t - 40 && y < t + kHighwayHeight + 40)) {
+        continue;
+      }
+      out.add(
+        _GroundSpec(
+          Rect.fromLTWH(left + kCrossStreetWidth / 2 - 4, y, 8, dashLength),
+          dashColor,
+          100,
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+List<_GroundSpec> _interiorGroundSpecs(InteriorLayout layout) {
+  final out = <_GroundSpec>[];
+  var order = 10;
+  for (final p in layout.paths) {
+    out.add(
+      _GroundSpec(Rect.fromLTWH(p.x, p.y, p.w, p.h), Color(p.color), order++),
+    );
+  }
+  for (final m in layout.floorMarks) {
+    switch (m.kind) {
+      case FloorMarkKind.rug:
+      case FloorMarkKind.safetyLine:
+      case FloorMarkKind.hazardTape:
+      case FloorMarkKind.bayOutline:
+        out.add(
+          _GroundSpec(
+            Rect.fromLTWH(m.x, m.y, m.w, m.h),
+            Color(m.color),
+            order++,
+          ),
+        );
+      case FloorMarkKind.oilStain:
+      case FloorMarkKind.tireTrack:
+      case FloorMarkKind.lamp:
+        break;
+    }
+  }
+  // Thin rugs and mats are props with almost no height: lay them flat.
+  for (final p in layout.props) {
+    if (_propHeight(p) <= 4) {
+      out.add(
+        _GroundSpec(Rect.fromLTWH(p.x, p.y, p.w, p.h), Color(p.color), order++),
+      );
+    }
+  }
+  // Exit mat in front of the doorway.
+  out.add(
+    _GroundSpec(
+      Rect.fromLTWH(
+        layout.width / 2 - layout.doorWidth / 2,
+        layout.height - 86,
+        layout.doorWidth,
+        56,
+      ),
+      const Color(0xFF3F7D5A),
+      900,
+    ),
+  );
+  return out;
+}
+
+void _paintGroundLayers(Canvas canvas, _Frame f, List<_GroundSpec> specs) {
+  final cam = f.cam;
+  final draws = <(_GroundSpec, double)>[];
+  for (final s in specs) {
+    if (_rectDistance(cam, s.rect) > 3200) continue;
+    final dx = s.rect.center.dx - cam.x;
+    final dy = s.rect.center.dy - cam.y;
+    draws.add((s, math.sqrt(dx * dx + dy * dy)));
+  }
+  draws.sort((a, b) {
+    final o = a.$1.order.compareTo(b.$1.order);
+    if (o != 0) return o;
+    return b.$2.compareTo(a.$2);
+  });
+  for (final d in draws) {
+    final r = d.$1.rect;
+    final vs = [
+      cam.toCam(r.left, r.top, 0),
+      cam.toCam(r.right, r.top, 0),
+      cam.toCam(r.right, r.bottom, 0),
+      cam.toCam(r.left, r.bottom, 0),
+    ];
+    final pts = _projectPoly(cam, vs);
+    if (pts == null || !_onScreen(pts, f.screen)) continue;
+    final depth = _polyDepth(vs);
+    canvas.drawPath(
+      Path()..addPolygon(pts, true),
+      Paint()..color = f.fogged(d.$1.color, depth),
+    );
+  }
+}
+
+/// Paints the grass base from the horizon down to the bottom of the screen,
+/// tiled with the same grass_tile.png texture the top-down backdrop uses.
+/// Cells are kept small enough that the per-triangle texture mapping still
+/// reads as a ground plane in perspective.
+void _paintGrassGround(
+  Canvas canvas,
+  _Frame f,
+  double groundTop,
+  _AssetImage? grass,
+) {
+  final w = f.screen.width;
+  final h = f.screen.height;
+  if (groundTop >= h) return;
+  final base = Rect.fromLTWH(0, groundTop, w, h - groundTop);
+  canvas.drawRect(base, Paint()..color = const Color(0xFF6F9155));
+  if (grass == null) return;
+  final cam = f.cam;
+  const cell = 320.0;
+  const radius = 1600.0;
+  const tile = 256.0;
+  final i0 = ((cam.x - radius) / cell).floor();
+  final i1 = ((cam.x + radius) / cell).ceil();
+  final j0 = ((cam.y - radius) / cell).floor();
+  final j1 = ((cam.y + radius) / cell).ceil();
+  final maxD = radius + cell;
+  for (var i = i0; i < i1; i++) {
+    final x0 = i * cell;
+    final x1 = x0 + cell;
+    for (var j = j0; j < j1; j++) {
+      final y0 = j * cell;
+      final y1 = y0 + cell;
+      final dx = (x0 + x1) * 0.5 - cam.x;
+      final dy = (y0 + y1) * 0.5 - cam.y;
+      if (dx * dx + dy * dy > maxD * maxD) continue;
+      final vs = [
+        cam.toCam(x0, y0, 0),
+        cam.toCam(x1, y0, 0),
+        cam.toCam(x1, y1, 0),
+        cam.toCam(x0, y1, 0),
+      ];
+      if (vs.every((v) => v.dep < _Cam.near)) continue;
+      final uvs = [
+        Offset(x0 / tile, y0 / tile),
+        Offset(x1 / tile, y0 / tile),
+        Offset(x1 / tile, y1 / tile),
+        Offset(x0 / tile, y1 / tile),
+      ];
+      final item = _texturedPoly(f, vs, uvs, grass, tile: true);
+      item?.paint(canvas);
+    }
+  }
+}
+
+void _paintHaze(Canvas canvas, _Frame f) {
+  final h = f.screen.height;
+  final y = f.horizonY;
+  // Haze hugs the visible horizon; skip it when the horizon is off-screen.
+  if (y <= 0 || y >= h) return;
+  final rect = Rect.fromLTWH(0, y, f.screen.width, (h - y) * 0.3);
+  canvas.drawRect(
+    rect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [f.fog, f.fog.withValues(alpha: 0)],
+      ).createShader(rect),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Wall geometry
+// ---------------------------------------------------------------------------
+
+/// A vertical wall face: ground line A→B with an outward normal (nx, ny).
+class _Face {
+  const _Face(this.ax, this.ay, this.bx, this.by, this.nx, this.ny);
+  final double ax;
+  final double ay;
+  final double bx;
+  final double by;
+  final double nx;
+  final double ny;
+
+  double get length {
+    final dx = bx - ax;
+    final dy = by - ay;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  /// True when the camera is on the outward side of the wall plane.
+  bool faces(_Cam cam) => (cam.x - ax) * nx + (cam.y - ay) * ny > 0;
+}
+
+List<_Face> _boxFaces(Rect r) => [
+  _Face(r.left, r.top, r.right, r.top, 0, -1),
+  _Face(r.left, r.bottom, r.right, r.bottom, 0, 1),
+  _Face(r.left, r.top, r.left, r.bottom, -1, 0),
+  _Face(r.right, r.top, r.right, r.bottom, 1, 0),
+];
+
+/// Directional light per wall orientation so blocks read as solid volumes.
+/// The sun sits to the south-south-east: south faces are brightest, north
+/// faces sit in shade, and east/west faces get distinct side tones.
+double _faceShade(_Face face) {
+  final s = 0.865 + 0.115 * face.ny + 0.06 * face.nx;
+  return s.clamp(0.70, 1.0);
+}
+
+Color _shaded(Color c, double light) {
+  if (light >= 1) return c;
+  return Color.lerp(c, const Color(0xFF121826), 1 - light)!;
+}
+
+/// A rectangle painted onto a wall face: [u] along the face from A, [z] up
+/// from the ground, [w] × [h] in world units. [bias] moves the draw order
+/// slightly forward so panels sit on top of their wall.
+class _Panel {
+  const _Panel({
+    required this.u,
+    required this.z,
+    required this.w,
+    required this.h,
+    required this.color,
+    this.bias = 0.08,
+  });
+  final double u;
+  final double z;
+  final double w;
+  final double h;
+  final Color color;
+  final double bias;
+}
+
+void _addWallQuad(
+  List<_Item> items,
+  _Frame f,
+  _Face face,
+  double u0,
+  double u1,
+  double z0,
+  double z1,
+  Color color, {
+  double bias = 0.0,
+  double? sortDepth,
+}) {
+  if (u1 <= u0 || z1 <= z0) return;
+  final cam = f.cam;
+  final len = face.length;
+  if (len <= 0.001) return;
+  final ux = (face.bx - face.ax) / len;
+  final uy = (face.by - face.ay) / len;
+  final x0 = face.ax + ux * u0;
+  final y0 = face.ay + uy * u0;
+  final x1 = face.ax + ux * u1;
+  final y1 = face.ay + uy * u1;
+  final vs = [
+    cam.toCam(x0, y0, z0),
+    cam.toCam(x1, y1, z0),
+    cam.toCam(x1, y1, z1),
+    cam.toCam(x0, y0, z1),
+  ];
+  final pts = _projectPoly(cam, vs);
+  if (pts == null || !_onScreen(pts, f.screen)) return;
+  final depth = (sortDepth ?? _polyDepth(vs)) - bias;
+  if (!depth.isFinite) return;
+  items.add(_PolyItem(pts, f.fogged(color, depth), depth));
+}
+
+// ---------------------------------------------------------------------------
+// Labels and floating markers
+// ---------------------------------------------------------------------------
+
+void _addLabel(
+  List<_Item> items,
+  _Frame f,
+  double wx,
+  double wy,
+  double wz,
+  String text, {
+  Color color = Colors.white,
+  Color background = const Color(0xB32B211B),
+  double worldHeight = 15,
+  double maxDistance = 1300,
+  FontWeight weight = FontWeight.w700,
+}) {
+  if (text.isEmpty) return;
+  final cam = f.cam;
+  final c = cam.toCam(wx, wy, wz);
+  if (c.dep < _Cam.near || c.dep > maxDistance) return;
+  final p = cam.project(c);
+  if (p.dx < -100 || p.dx > f.screen.width + 100) return;
+  if (p.dy < -60 || p.dy > f.screen.height + 60) return;
+  final px = (worldHeight * cam.focal / c.dep).clamp(9.0, 22.0);
+  final tp = _fittedText(text, color, weight, px, f.screen.width * 0.55);
+  items.add(
+    _LabelItem(
+      center: p,
+      painter: tp,
+      depth: c.hdep - 0.25,
+      chip: true,
+      background: background,
+    ),
+  );
+}
+
+/// Pulsing white ring that marks an interaction point, mirroring the
+/// floating trigger markers of the top-down view.
+void _addMarker(List<_Item> items, _Frame f, double wx, double wy, double wz) {
+  final cam = f.cam;
+  final c = cam.toCam(wx, wy, wz);
+  if (c.dep < _Cam.near || c.dep > 1100) return;
+  final p = cam.project(c);
+  if (p.dx < -40 || p.dx > f.screen.width + 40) return;
+  if (p.dy < -40 || p.dy > f.screen.height + 40) return;
+  final pulse = (math.sin(f.time * 2.5) + 1) / 2;
+  final scale = cam.focal / c.dep;
+  final px = (4.5 + 2.5 * pulse) * scale;
+  if (px < 2.5) return;
+  items.add(
+    _BillboardItem(
+      px: p.dx,
+      py: p.dy + math.sin(f.time * 2.5) * 1.5 * scale,
+      scale: scale,
+      depth: c.hdep - 0.3,
+      paintLocal: (canvas) {
+        canvas.drawCircle(
+          Offset.zero,
+          4.5 + 2.5 * pulse + 1.0,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 40 + 120 * (1 - pulse))
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+        canvas.drawCircle(
+          Offset.zero,
+          1.8,
+          Paint()..color = Colors.white.withValues(alpha: 0.86),
+        );
+      },
+    ),
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// Town
+// ---------------------------------------------------------------------------
+
+void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
+  _paintSky(canvas, f, stars: true);
+
+  // Grass base under everything, tiled with the same grass_tile.png as the
+  // top-down backdrop. Looking up pushes the horizon below the screen (no
+  // ground visible); looking down moves it up, possibly off the top edge.
+  final groundTop = f.horizonY.clamp(0.0, f.screen.height);
+  if (groundTop < f.screen.height) {
+    _paintGrassGround(canvas, f, groundTop, _assetImage('grass_tile.png'));
+  }
+
+  _paintGroundLayers(canvas, f, _townGround);
+
+  // Flat painted ground covers for the open-air lots (park, plaza, beach,
+  // fishing area, amusement park).
+  for (final b in town.buildings) {
+    if (_isOpenLot(b.location.id)) {
+      _paintOpenLotGround(canvas, f, b.location);
+    }
+  }
+
+  // Soft contact/cast shadows sit on the ground beneath every solid thing.
+  _paintTownShadows(canvas, f, town);
+
+  _paintHaze(canvas, f);
+
+  final items = <_Item>[];
+
+  for (final b in town.buildings) {
+    if (_isOpenLot(b.location.id)) {
+      _addOpenLotObjects(items, f, b.location);
+    } else {
+      _addBuilding(items, f, b);
+    }
+  }
+  for (final g in town.gates) {
+    _addGate(items, f, g);
+  }
+  for (final prop in town.streetProps) {
+    _addStreetProp(items, f, prop);
+  }
+  for (final bin in town.trashBins) {
+    _addTrashBin(items, f, bin);
+  }
+  for (final atm in town.children.whereType<AtmProp>()) {
+    _addAtm(items, f, atm);
+  }
+  for (final ped in town.pedestrians) {
+    _addPedestrian(items, f, ped);
+  }
+  for (final marker in town.children.whereType<NpcMarker>()) {
+    _addNpcMarker(items, f, marker);
+  }
+  for (final v in town.vehicles) {
+    _addVehicle(items, f, v);
+  }
+  for (final v in town.crossVehicles) {
+    _addVehicle(items, f, v);
+  }
+  for (final s in town.signals) {
+    _addSignal(items, f, s);
+  }
+
+  items.sort((a, b) => b.depth.compareTo(a.depth));
+  for (final it in items) {
+    it.paint(canvas);
+  }
+}
+

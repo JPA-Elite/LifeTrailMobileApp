@@ -406,6 +406,9 @@ class EntranceGate extends PositionComponent {
     return Rect.fromLTRB(x0, y0, x1, y1);
   }
 
+  /// Animation progress of the leaves: 0 = closed, 1 = fully open.
+  double get openAmount => _amount;
+
   /// True when the barred leaves stop the player. Collision follows the
   /// swing so the gate is passable only once it is mostly open.
   bool get blocks => _amount < _passableAt;

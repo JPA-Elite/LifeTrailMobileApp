@@ -207,6 +207,99 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     });
   }
 
+  /// Switches the game between the first-person view and the top-down map.
+  void _toggleView() {
+    final game = _game;
+    if (game == null) return;
+    game.toggleFirstPerson();
+    _flashMessage(
+      game.firstPerson ? 'First Person view' : 'Top View',
+      seconds: 2,
+    );
+  }
+
+  /// View switch tucked under the HUD cards: a clear, labelled pill showing
+  /// the current view and how to swap. The 48px tap target and plain wording
+  /// replace the old tiny icon-only square, which was hard to spot and easy
+  /// to miss with a thumb.
+  Widget _viewToggleButton(LifeGame? game) {
+    final firstPerson = game?.firstPerson ?? true;
+    final title = firstPerson ? 'First Person' : 'Top View';
+    final hint = firstPerson ? 'Tap for map' : 'Tap for 3D';
+    return Semantics(
+      button: true,
+      label:
+          '$title view. Tap to switch to '
+          '${firstPerson ? 'top view' : 'first person view'}.',
+      child: Tooltip(
+        message: firstPerson
+            ? 'Switch to Top View'
+            : 'Switch to First Person view',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('view-toggle'),
+            onTap: _toggleView,
+            borderRadius: BorderRadius.circular(24),
+            child: Ink(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: firstPerson
+                    ? const Color(0xFF2E7D5B)
+                    : const Color(0xFF23405E),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white70, width: 1.5),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    firstPerson ? Icons.person_rounded : Icons.map_rounded,
+                    color: Colors.white,
+                    size: 21,
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.05,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          hint,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.05,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -309,6 +402,12 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         // Trigger a rebuild in case the first frame rendered
         // while the game was still loading.
         if (mounted) setState(() {});
+        // First-person view: tell the player how to look around and how to
+        // switch to the top-down map.
+        _flashMessage(
+          'Drag the screen to look around. Use the view button under the top bar to switch between First Person and Top View.',
+          seconds: 6,
+        );
         return;
       }
       await Future.delayed(const Duration(milliseconds: 50));
@@ -1087,6 +1186,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           // (The full map is still one tap away via Phone > Map.)
           GameHud(
             onSave: _quickSave,
+            belowLeft: _viewToggleButton(game),
             belowRight: (game != null && !game.isInsideBuilding)
                 ? GestureDetector(
                     onTap: _openTownMap,
@@ -1109,7 +1209,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           ),
           if (_message.isNotEmpty)
             Positioned(
-              top: 102,
+              top: 136,
               left: 0,
               right: 0,
               child: Center(
