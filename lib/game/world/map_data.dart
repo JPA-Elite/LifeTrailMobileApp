@@ -284,7 +284,7 @@ List<LocationModel> buildTownLocations() => [
     x: 800,
     y: 1915,
     w: 460,
-    h: 300,
+    h: 270,
     color: 0xFFB7C9E2,
   ),
   const LocationModel(
@@ -293,7 +293,7 @@ List<LocationModel> buildTownLocations() => [
     x: 3020,
     y: 1915,
     w: 560,
-    h: 320,
+    h: 270,
     color: 0xFFD5A6BD,
   ),
   const LocationModel(
@@ -302,7 +302,7 @@ List<LocationModel> buildTownLocations() => [
     x: 2120,
     y: 1915,
     w: 460,
-    h: 280,
+    h: 270,
     color: 0xFF4A86E8,
   ),
   // --- Band 5: southern row (doors face north) ---

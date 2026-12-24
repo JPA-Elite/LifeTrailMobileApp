@@ -7,6 +7,7 @@ import '../../models/prop_features.dart';
 import 'interactable.dart';
 import 'interior_data.dart';
 import 'life_world.dart';
+import 'top_view_props.dart';
 
 /// The scene *inside* a building: a room with walls, furniture and a doorway
 /// back out to the town. Built from an [InteriorLayout].
@@ -3249,13 +3250,37 @@ class InteriorPropBlock extends RectangleComponent
 
   @override
   void render(Canvas canvas) {
+    final rect = Rect.fromLTWH(0, 0, size.x, size.y);
+    // Benches use a level top-down drawing instead of their perspective
+    // photo art, so outside and inside benches all line up horizontally.
+    if (_isBench) {
+      drawTopViewBench(canvas, rect);
+      return;
+    }
     // Sprite art replaces the flat rect + text label (the art speaks for
-    // itself). Contain-fit: never crops, transparent margins blend into
-    // the room floor. No menu highlight on art: the stroke reads as a
-    // frame around detailed sprites, and the touch button already names
-    // the action (it stays for procedurally drawn props).
+    // itself). A raised shadow, dark base edge and highlighted rim give
+    // the art real furniture edges instead of a floating flat picture.
     final sprite = _sprite;
     if (sprite != null) {
+      final base = Color(prop.color);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect.shift(const Offset(3, 5)).deflate(2),
+          const Radius.circular(5),
+        ),
+        Paint()..color = const Color(0x2E000000),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect.translate(0, 3).deflate(1.5),
+          const Radius.circular(4),
+        ),
+        Paint()..color = _mixColor(base, Colors.black, 0.34),
+      );
+      canvas.save();
+      canvas.clipRRect(
+        RRect.fromRectAndRadius(rect.deflate(1), const Radius.circular(3)),
+      );
       // Rotated art (e.g. the dining table turned 90° CCW): spin the
       // canvas around the rect center, then fit into the swapped box.
       // Positive [artTurns] = counter-clockwise.
@@ -3266,20 +3291,34 @@ class InteriorPropBlock extends RectangleComponent
             ? eff.x / src.x
             : eff.y / src.y;
         final drawSize = Vector2(src.x * fit, src.y * fit);
-        canvas.save();
         canvas.translate(size.x / 2, size.y / 2);
         canvas.rotate(-math.pi / 2 * prop.artTurns);
         sprite.render(canvas, position: -drawSize / 2, size: drawSize);
-        canvas.restore();
-        return;
+      } else {
+        final src = sprite.srcSize;
+        final fit = (size.x / src.x < size.y / src.y)
+            ? size.x / src.x
+            : size.y / src.y;
+        final drawSize = Vector2(src.x * fit, src.y * fit);
+        final offset = (size - drawSize) / 2;
+        sprite.render(canvas, position: offset, size: drawSize);
       }
-      final src = sprite.srcSize;
-      final fit = (size.x / src.x < size.y / src.y)
-          ? size.x / src.x
-          : size.y / src.y;
-      final drawSize = Vector2(src.x * fit, src.y * fit);
-      final offset = (size - drawSize) / 2;
-      sprite.render(canvas, position: offset, size: drawSize);
+      canvas.restore();
+      // Crisp rim and top highlight for a solid 3D edge.
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect.deflate(0.75), const Radius.circular(4)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = _mixColor(base, Colors.black, 0.36),
+      );
+      canvas.drawLine(
+        Offset(rect.left + 5, rect.top + 1.5),
+        Offset(rect.right - 5, rect.top + 1.5),
+        Paint()
+          ..color = Colors.white.withAlpha(70)
+          ..strokeWidth = 1.2,
+      );
       return;
     }
     super.render(canvas);
@@ -4004,10 +4043,13 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
   double _stride = 0;
   double _idle = 0;
   double _facing;
+  double _dirX;
+  double _dirY = 0;
   late final TextPainter _namePainter;
 
   InteriorNpcBlock({required this.npc})
     : _facing = npc.facing,
+      _dirX = npc.facing >= 0 ? 1.0 : -1.0,
       super(
         position: Vector2(npc.x, npc.y),
         size: Vector2(kHeight * 44 / 96, kHeight),
@@ -4058,6 +4100,8 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
   double get walkPhase => _phase;
   double get walkStride => _stride;
   double get lookFacing => _facing;
+  double get lookDirX => _dirX;
+  double get lookDirY => _dirY;
   double get idlePhase => _idle;
 
   @override
@@ -4128,7 +4172,13 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
         if (target.distanceTo(position) > 0.01) moving = true;
         position.setFrom(target);
         final dx = (b.x - a.x) * _dir;
+        final dy = (b.y - a.y) * _dir;
         if (dx.abs() > 4) _facing = dx > 0 ? 1 : -1;
+        final segMove = math.sqrt(dx * dx + dy * dy);
+        if (segMove > 0.001) {
+          _dirX = dx / segMove;
+          _dirY = dy / segMove;
+        }
         if (moving) _phase += dt * 8.4;
       }
     }

@@ -4,6 +4,9 @@ import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import '../player/stick_figure.dart';
 
+/// What a townsperson is doing instead of walking right now.
+enum PedestrianAction { none, wave, handshake, phone, stretch, lookAround }
+
 /// A townsperson who wanders the sidewalks on their own.
 ///
 /// Movement, like the player's, is resolved against the world's solids by
@@ -26,6 +29,9 @@ class Pedestrian extends PositionComponent {
   /// Look variation (0-4): hair style, outfit style and face details.
   final int variant;
 
+  /// Some townspeople jog instead of strolling.
+  final bool runner;
+
   /// Position at the start of the current frame, for stable collision.
   final Vector2 previousPosition = Vector2.zero();
 
@@ -35,11 +41,19 @@ class Pedestrian extends PositionComponent {
   double _stride = 0;
   double _idle = 0;
   double _facing = 1;
+  double _dirX = 1;
+  double _dirY = 0;
 
   /// Knock-down state after a vehicle hit.
   double _hitTime = 0;
   double _knockDir = 1;
   bool _needsRespawn = false;
+
+  /// Public-life action state (waving, handshake, phone, stretch, looking).
+  PedestrianAction _action = PedestrianAction.none;
+  double _actionTime = 0;
+  double _cooldown = 0;
+  double _actFaceX = 1;
 
   Pedestrian({
     required Vector2 spawn,
@@ -50,6 +64,7 @@ class Pedestrian extends PositionComponent {
     this.hair = const Color(0xFF3E2C22),
     this.walkSpeed = 70,
     this.variant = 0,
+    this.runner = false,
   }) : target = target.clone(),
        super(
          position: spawn,
@@ -67,10 +82,56 @@ class Pedestrian extends PositionComponent {
   double get walkPhase => _phase;
   double get walkStride => _stride;
   double get lookFacing => _facing;
+  double get lookDirX => _dirX;
+  double get lookDirY => _dirY;
   double get idlePhase => _idle;
 
   /// True while knocked down by a vehicle.
   bool get isHit => _hitTime > 0;
+
+  /// Knock-down progress (0..1) while falling, used by the first-person
+  /// renderer so the townsperson tumbles instead of vanishing.
+  double get hitProgress =>
+      _hitTime > 0 ? 1 - (_hitTime / hitDuration).clamp(0.0, 1.0) : 0.0;
+
+  /// Direction of the knock-down tumble (+1 east/south, -1 west/north).
+  double get knockDirection => _knockDir.toDouble();
+
+  /// True while the walker is free to start a new public action.
+  bool get canAct =>
+      _hitTime <= 0 && _action == PedestrianAction.none && _cooldown <= 0;
+
+  bool get isActing => _action != PedestrianAction.none;
+  bool get isRunning => runner && _stride > 0.05 && !isActing;
+  double get waveAmount => _action == PedestrianAction.wave ? 1.0 : 0.0;
+  double get handshakeAmount =>
+      _action == PedestrianAction.handshake ? 1.0 : 0.0;
+  double get phoneAmount => _action == PedestrianAction.phone ? 1.0 : 0.0;
+  double get stretchAmount =>
+      _action == PedestrianAction.stretch ? 1.0 : 0.0;
+
+  /// Starts a short public action facing [facingX] (+1 right, -1 left).
+  void startAction(
+    PedestrianAction action, {
+    double facingX = 1,
+    double duration = 1.6,
+  }) {
+    if (!canAct || action == PedestrianAction.none) return;
+    _action = action;
+    _actionTime = duration;
+    _actFaceX = facingX >= 0 ? 1 : -1;
+    _facing = _actFaceX;
+    // Wait a few seconds before the next action so the town stays calm.
+    _cooldown = duration + 2.2 + random.nextDouble() * 3.0;
+  }
+
+  /// Turns to face the point at [otherX].
+  void faceToward(double otherX) {
+    if ((otherX - position.x).abs() > 1) {
+      _actFaceX = otherX >= position.x ? 1 : -1;
+      _facing = _actFaceX;
+    }
+  }
 
   /// Starts the knock-down reaction. [direction] is the vehicle travel
   /// direction (+1 east/south, -1 west/north): the walker tumbles that way.
@@ -78,6 +139,8 @@ class Pedestrian extends PositionComponent {
     if (_hitTime > 0) return;
     _hitTime = hitDuration;
     _knockDir = direction >= 0 ? 1 : -1;
+    _action = PedestrianAction.none;
+    _actionTime = 0;
   }
 
   /// True once after the knock-down finishes, so [TownWorld] can stand the
@@ -132,6 +195,7 @@ class Pedestrian extends PositionComponent {
   @override
   void update(double dt) {
     previousPosition.setFrom(position);
+    if (_cooldown > 0) _cooldown = max(0, _cooldown - dt);
 
     if (_hitTime > 0) {
       _hitTime = max(0, _hitTime - dt);
@@ -143,17 +207,37 @@ class Pedestrian extends PositionComponent {
       return;
     }
 
+    if (_action != PedestrianAction.none) {
+      _actionTime -= dt;
+      if (_actionTime <= 0) {
+        _action = PedestrianAction.none;
+        _actionTime = 0;
+      } else {
+        _dirX = _actFaceX;
+        _dirY = 0;
+        _facing = _actFaceX;
+        _stride += (0 - _stride) * (dt * 8).clamp(0.0, 1.0);
+        // Faster idle clock drives the waving / handshake motion.
+        _idle += dt * 4.6;
+        super.update(dt);
+        return;
+      }
+    }
+
     final toTarget = target - position;
     final moving = toTarget.length > 10;
     if (moving) {
       final direction = toTarget.normalized();
       // Ease the last few pixels so they do not overshoot their target.
-      final step = walkSpeed * dt;
+      final speed = walkSpeed * (runner ? 1.85 : 1.0);
+      final step = speed * dt;
       position += direction * (step > toTarget.length ? toTarget.length : step);
+      _dirX = direction.x;
+      _dirY = direction.y;
       if (direction.x.abs() > 0.15) {
         _facing = direction.x >= 0 ? 1 : -1;
       }
-      _phase += dt * 8.4;
+      _phase += dt * (runner ? 13.5 : 8.4);
     }
 
     final wanted = moving ? 1.0 : 0.0;
@@ -208,6 +292,11 @@ class Pedestrian extends PositionComponent {
       stride: _stride,
       facing: _facing,
       idle: _idle,
+      running: isRunning,
+      wave: waveAmount,
+      handshake: handshakeAmount,
+      phone: phoneAmount,
+      stretch: stretchAmount,
       shirt: shirt,
       skin: skin,
       hair: hair,

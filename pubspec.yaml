@@ -24,6 +24,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/home.png
+    - assets/images/lifetrail.webp
+    - assets/images/facades/
     - assets/images/atm.png
     - assets/images/tree.png
     - assets/images/street_hydrant.png

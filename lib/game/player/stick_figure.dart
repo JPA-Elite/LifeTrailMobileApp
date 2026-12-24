@@ -31,6 +31,17 @@ void drawStickFigure(
   double idle = 0,
   bool running = false,
 
+  /// Public-life gestures (0..1): waving a hand, shaking hands, holding a
+  /// phone to the ear, or stretching both arms overhead.
+  double wave = 0,
+  double handshake = 0,
+  double phone = 0,
+  double stretch = 0,
+
+  /// Back view: draw hair only with no face or eyes, used when the NPC walks
+  /// away from the camera so the face always points where they are going.
+  bool backView = false,
+
   /// Seated pose: thighs angle out to the knees and the shins drop to the
   /// floor, with both hands resting on the lap. Used for sofas, benches and
   /// the bicycle rider.
@@ -421,6 +432,40 @@ void drawStickFigure(
       // Hands rest on the lap while seated.
       elbow = Offset(lcx + side * 11.2 * s, shoulderY + 8.4 * s);
       hand = Offset(lcx + side * 6.0 * s, hipY - 1.6 * s);
+    }
+    if (!sitting && stretch > 0) {
+      final sway = math.sin(idle * 3.0) * 1.2 * s;
+      elbow = Offset(shoulder.dx + side * 3.6 * s, shoulder.dy - 8.2 * s);
+      hand = Offset(
+        shoulder.dx + side * 5.4 * s + sway,
+        shoulder.dy - 16.5 * s,
+      );
+    } else if (!sitting && side > 0 && wave > 0) {
+      final swing = math.sin(idle * 7.0);
+      elbow = Offset(shoulder.dx + 4.2 * s, shoulder.dy - 6.6 * s);
+      hand = Offset(
+        shoulder.dx + 8.4 * s + swing * 4.2 * s,
+        shoulder.dy - 15.5 * s,
+      );
+    } else if (!sitting && side > 0 && handshake > 0) {
+      final shake = math.sin(idle * 9.0) * 1.8 * s;
+      elbow = Offset(shoulder.dx + 7.4 * s, shoulder.dy + 2.0 * s);
+      hand = Offset(shoulder.dx + 13.4 * s, shoulder.dy + 2.4 * s + shake);
+    } else if (!sitting && side > 0 && phone > 0) {
+      elbow = Offset(shoulder.dx + 2.8 * s, shoulder.dy + 4.8 * s);
+      hand = Offset(headCx + 9.2 * s, headCy + 8.0 * s);
+      // Small handset held at the ear.
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: hand,
+            width: 3.2 * s,
+            height: 7.4 * s,
+          ),
+          Radius.circular(1.0 * s),
+        ),
+        Paint()..color = const Color(0xFF1F2430),
+      );
     }
     var holdingStrap = 0.0;
     if (backpack && side > 0 && !sitting) {
@@ -1273,6 +1318,37 @@ void drawStickFigure(
     );
   }
 
+  if (backView) {
+    // Back of the head: hair only, no face or eyes.
+    canvas.drawPath(backHair, Paint()..color = hairBase);
+    canvas.drawPath(
+      backHair,
+      Paint()
+        ..color = inkSoft
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4 * s
+        ..strokeJoin = StrokeJoin.round,
+    );
+    // Soft shine and a centre strand line so it reads as the back of hair.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(hx, hy - 2.0 * s),
+        width: 22.0 * s,
+        height: 8.0 * s,
+      ),
+      Paint()..color = hairLight.withAlpha(110),
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(hx, hy - 15.0 * s)
+        ..quadraticBezierTo(hx - 2.0 * s, hy, hx, hy + 15.0 * s),
+      Paint()
+        ..color = hairDark.withAlpha(160)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0 * s
+        ..strokeCap = StrokeCap.round,
+    );
+  } else {
   // Ears.
   for (final side in const [-1.0, 1.0]) {
     final ear = Offset(hx + side * 16.8 * s, hy + 2.8 * s);
@@ -2309,6 +2385,7 @@ void drawStickFigure(
       Offset(hx + faceShift + 2.6 * s, eyeY - 0.4 * s),
       framePaint,
     );
+  }
   }
 
   canvas.restore();

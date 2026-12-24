@@ -29,6 +29,9 @@ void _addTree(
   final k = (size / 132.0).clamp(0.7, 1.25);
   final trunkH = 72.0 * k;
   final trunkW = 15.0 * k;
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
+  final near = dist < 650;
   _addRectBlock(
     items,
     f,
@@ -41,29 +44,32 @@ void _addTree(
     trunkH,
     const Color(0xFF6B4526),
     topColor: const Color(0xFF7D5432),
-    plinth: const Color(0xFF4E321C),
+    plinth: near ? const Color(0xFF4E321C) : null,
     plinthH: 16 * k,
-    cornice: const Color(0xFF5A3A20),
+    cornice: near ? const Color(0xFF5A3A20) : null,
     corniceH: 5,
     drawTop: false,
-    finish: _WallFinish.wood,
+    finish: near ? _WallFinish.wood : _WallFinish.plain,
   );
-  // Root flare / mulch circle.
-  _addRectBlock(
-    items,
-    f,
-    Rect.fromCenter(
-      center: Offset(x, y),
-      width: trunkW + 12,
-      height: trunkW + 12,
-    ),
-    0,
-    5,
-    const Color(0xFF5A4128),
-    topColor: const Color(0xFF6D5132),
-    drawTop: true,
-  );
-  // Main canopy mass plus offset lobes.
+  if (dist < 1400) {
+    // Root flare / mulch circle.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(
+        center: Offset(x, y),
+        width: trunkW + 12,
+        height: trunkW + 12,
+      ),
+      0,
+      5,
+      const Color(0xFF5A4128),
+      topColor: const Color(0xFF6D5132),
+      drawTop: true,
+    );
+  }
+  // Main canopy mass plus offset lobes. Distant trees skip most lobes so
+  // far streets and parks do not pay for invisible detail.
   final canopyBase = 95.0 * k;
   final r = 44.0 * k;
   _addSphere(
@@ -85,7 +91,8 @@ void _addTree(
     (0.36, 0.20, 0.78, 0.56, 0.24),
     (-0.32, -0.10, 0.84, 0.58, 0.22),
   ];
-  for (var i = 0; i < lobes.length; i++) {
+  final lobeCount = dist < 500 ? lobes.length : (dist < 950 ? 3 : 1);
+  for (var i = 0; i < lobeCount; i++) {
     final lobe = lobes[i];
     final lx = x + lobe.$1 * r;
     final ly = y + lobe.$2 * r;
@@ -103,28 +110,32 @@ void _addTree(
     );
   }
   // A few dark lower leaves to ground the canopy.
-  _addSphere(
-    items,
-    f,
-    x - r * 0.42,
-    y + r * 0.30,
-    canopyBase + r * 0.20,
-    r * 0.40,
-    _foliageTone(seed + 2, -0.2),
-    bias: 0.12,
-    highlight: 0.3,
-  );
-  _addSphere(
-    items,
-    f,
-    x + r * 0.46,
-    y + r * 0.26,
-    canopyBase + r * 0.18,
-    r * 0.36,
-    _foliageTone(seed + 4, -0.24),
-    bias: 0.11,
-    highlight: 0.3,
-  );
+  if (dist < 750) {
+    _addSphere(
+      items,
+      f,
+      x - r * 0.42,
+      y + r * 0.30,
+      canopyBase + r * 0.20,
+      r * 0.40,
+      _foliageTone(seed + 2, -0.2),
+      bias: 0.12,
+      highlight: 0.3,
+    );
+  }
+  if (dist < 450) {
+    _addSphere(
+      items,
+      f,
+      x + r * 0.46,
+      y + r * 0.26,
+      canopyBase + r * 0.18,
+      r * 0.36,
+      _foliageTone(seed + 4, -0.24),
+      bias: 0.11,
+      highlight: 0.3,
+    );
+  }
 }
 
 void _addBench(
@@ -547,13 +558,17 @@ void _addFlowers(List<_Item> items, _Frame f, StreetProp prop, int seed) {
 
 void _addStreetProp(List<_Item> items, _Frame f, StreetProp prop) {
   final d = prop.decoration;
-  final c = f.cam.toCam(d.x, d.y, 0);
-  if (c.dep < _Cam.near || c.dep > 2500) return;
-  final p = f.cam.project(c);
-  if (p.dx < -f.screen.width * 0.5 || p.dx > f.screen.width * 1.5) {
+  if (!_inView(f, d.x, d.y, math.max(36.0, d.size * 0.6),
+      maxDistance: 2300)) {
     return;
   }
+  final c = f.cam.toCam(d.x, d.y, 0);
+  if (c.dep < _Cam.near) return;
   final seed = (d.x * 7 + d.y * 3).round();
+  // Painted sprites replace the hand-built shapes once the image is decoded;
+  // before that (and for shapes with no art) the procedural 3D version runs.
+  // Benches keep the 3D model so they read from every angle.
+  if (d.kind != 'bench' && _addStreetPropSprite(items, f, prop)) return;
   switch (d.kind) {
     case 'tree':
       _addTree(items, f, d.x, d.y, d.size, seed);
@@ -568,6 +583,54 @@ void _addStreetProp(List<_Item> items, _Frame f, StreetProp prop) {
     case 'flowers':
       _addFlowers(items, f, prop, seed);
   }
+}
+
+/// Draws tree / bench / lamp / hydrant art as an upright 3D cutout using the
+/// same sprite as the top-down map. Returns false when that image is not
+/// ready yet or the kind has no sprite, so the procedural fallback stays.
+bool _addStreetPropSprite(
+  List<_Item> items,
+  _Frame f,
+  StreetProp prop,
+) {
+  final d = prop.decoration;
+  final asset = prop.artAsset;
+  // Benches always use the full 3D model: a flat picture panel loses the
+  // slats, legs and backrest when seen from the side or up close.
+  if (asset == null || d.kind == 'bench') return false;
+  final img = _assetImage(asset);
+  if (img == null) return false;
+  // Heights in world units (eye height 62, two-storey shop 178). The
+  // picture width follows its own aspect ratio, so no sprite is squashed.
+  final double height;
+  final bool sway;
+  switch (d.kind) {
+    case 'tree':
+      height = 236;
+      sway = true;
+    case 'lamp':
+      height = 212;
+      sway = false;
+    case 'hydrant':
+      height = 44;
+      sway = false;
+    default:
+      return false;
+  }
+  final width = height * img.width / img.height;
+  return _addSpriteBillboard(
+    items,
+    f,
+    asset: asset,
+    x: d.x,
+    y: d.y,
+    width: width,
+    height: height,
+    depthBias: 0.12,
+    maxDistance: 2300,
+    sway: sway ? 0.012 : 0,
+    shadow: true,
+  );
 }
 
 void _addTrashBin(List<_Item> items, _Frame f, TrashBinProp bin) {
@@ -1015,6 +1078,13 @@ void _addGateArch(
       final gothic = theme.arch == GateArch.gothic;
       final rise = gothic ? 44.0 : 24.0;
       final steps = 12;
+      final archDepth = f.objectDepth ?? f.cam.depthOf(x, y);
+      final backPolys = <(List<_P3>, Color)>[];
+      final frontPolys = <(List<_P3>, Color)>[];
+      final topPolys = <(List<_P3>, Color)>[];
+      final backCol = _tone(theme.accent, -0.06);
+      final frontCol = _tone(theme.accent, 0.12);
+      final topCol = _tone(theme.accent, 0.24);
       // Two half arcs meeting at the apex (pointed for gothic, round for arch).
       for (var i = 0; i < steps; i++) {
         final t0 = i / steps;
@@ -1031,44 +1101,32 @@ void _addGateArch(
           final a1 = side * span * (1 - t1);
           final z0 = zAt(t0, 0);
           final z1 = zAt(t1, 0);
-          _addWorldPoly(
-            items,
-            f,
-            [
-              pt(a0, z0, -3),
-              pt(a1, z1, -3),
-              pt(a1, z1 + 14, -3),
-              pt(a0, z0 + 14, -3),
-            ],
-            _tone(theme.accent, -0.06),
-            bias: 0.06,
-          );
-          _addWorldPoly(
-            items,
-            f,
-            [
-              pt(a0, z0 + 14, 4),
-              pt(a1, z1 + 14, 4),
-              pt(a1, z1, 4),
-              pt(a0, z0, 4),
-            ],
-            _tone(theme.accent, 0.12),
-            bias: 0.06,
-          );
-          _addWorldPoly(
-            items,
-            f,
-            [
-              pt(a0, z0 + 14, 4),
-              pt(a1, z1 + 14, 4),
-              pt(a1, z1 + 14, -3),
-              pt(a0, z0 + 14, -3),
-            ],
-            _tone(theme.accent, 0.24),
-            bias: 0.04,
-          );
+          backPolys.add(([
+            pt(a0, z0, -3),
+            pt(a1, z1, -3),
+            pt(a1, z1 + 14, -3),
+            pt(a0, z0 + 14, -3),
+          ], backCol));
+          frontPolys.add(([
+            pt(a0, z0 + 14, 4),
+            pt(a1, z1 + 14, 4),
+            pt(a1, z1, 4),
+            pt(a0, z0, 4),
+          ], frontCol));
+          topPolys.add(([
+            pt(a0, z0 + 14, 4),
+            pt(a1, z1 + 14, 4),
+            pt(a1, z1 + 14, -3),
+            pt(a0, z0 + 14, -3),
+          ], topCol));
         }
       }
+      _addPolyBatch(items, f, backPolys,
+          sortDepth: archDepth, bias: 0.06);
+      _addPolyBatch(items, f, frontPolys,
+          sortDepth: archDepth, bias: 0.06);
+      _addPolyBatch(items, f, topPolys,
+          sortDepth: archDepth, bias: 0.04);
       if (gothic) {
         // Small stone gable block at the apex.
         _addRectBlock(
@@ -1097,7 +1155,7 @@ void _addGateArch(
   };
   if (medZ > 30) {
     final center = pt(0, medZ, 6);
-    final depth = f.cam.depthOf(center.$1, center.$2);
+    final depth = f.objectDepth ?? f.cam.depthOf(center.$1, center.$2);
     _addDisc3D(
       items,
       f,
@@ -1150,12 +1208,13 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   final x = gate.doorX;
   final y = gate.gateY;
   final cam = f.cam;
+  if (!_inView(f, x, y, 120, maxDistance: 1500)) return;
   final c = cam.toCam(x, y, 0);
-  if (c.dep < _Cam.near || c.dep > 1500) return;
-  final p = cam.project(c);
-  if (p.dx < -f.screen.width * 0.6 || p.dx > f.screen.width * 1.6) {
-    return;
-  }
+  if (c.dep < _Cam.near) return;
+  // One shared depth for the whole gate (pillars, arch, medallion, leaves)
+  // so its parts never swap with each other or with the wall behind it.
+  final prevDepth = f.objectDepth;
+  f.objectDepth = cam.depthOf(x, y);
   final offset = EntranceGate.openHalf + EntranceGate.pillarW / 2 + 1;
   final l = _Local(x, y, 1, 0);
   // Pillars either side of the opening.
@@ -1261,7 +1320,10 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   final open = gate.openAmount.clamp(0.0, 1.0);
   final gap = EntranceGate.openHalf * 2 - 8;
   final leafW = (gap / 2) * (1 - open);
-  if (leafW < 3) return;
+  if (leafW < 3) {
+    f.objectDepth = prevDepth;
+    return;
+  }
   const barH = 56.0;
   final ny = gate.doorOnTop ? -1.0 : 1.0;
   final face = _Face(
@@ -1345,26 +1407,222 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       wall: false,
       chunk: 999,
     );
+    final tips = <(_P3, _P3)>[];
     for (var i = 0; i < bars; i++) {
       final bu = face.ax + (u0 + leafW * (i / (bars - 1))) * (1 / 1);
       final tipX = x - gap / 2 + u0 + leafW * (i / (bars - 1)) + 1.6;
-      _addPolyline3D(
+      tips.add(((tipX - 2.6, y, barH), (tipX, y, barH + 9)));
+      tips.add(((tipX, y, barH + 9), (tipX + 2.6, y, barH)));
+      assert(bu.isFinite);
+    }
+    if (tips.isNotEmpty) {
+      _addLineBatch3D(
         items,
         f,
-        [
-          (tipX - 2.6, y, barH),
-          (tipX, y, barH + 9),
-          (tipX + 2.6, y, barH),
-        ],
+        tips,
         color: theme.accent,
         widthWorld: 2.2,
         minPx: 1,
         maxPx: 3.6,
+        sortDepth: f.objectDepth ?? f.cam.depthOf(x, y),
         bias: 0.3,
       );
-      assert(bu.isFinite);
     }
   }
+  f.objectDepth = prevDepth;
+}
+
+// ---------------------------------------------------------------------------
+// Gate entry arrow: animated GTA-style marker floating over each gate
+// ---------------------------------------------------------------------------
+
+/// Hover height of the gate entry arrow. Kept low enough to stay on screen
+/// when the player stands close to the gate, and clear of each arch/medallion.
+double _gateArrowZ(GateTheme theme) {
+  return switch (theme.arch) {
+    GateArch.flat => EntranceGate.pillarH + 40.0,
+    GateArch.timber => EntranceGate.pillarH + 40.0,
+    GateArch.arch => EntranceGate.pillarH + 48.0,
+    GateArch.gothic => EntranceGate.pillarH + 58.0,
+  };
+}
+
+/// Floating golden arrow over a building gate, like the entry marker in
+/// GTA San Andreas: it bobs above the arch, glows and twinkles while small
+/// chevrons drift down toward the doorway and a beacon ring pulses on the
+/// ground in the gateway, so the way in is clear from the street.
+void _addGateEntryArrow(List<_Item> items, _Frame f, EntranceGate gate) {
+  final x = gate.doorX;
+  final y = gate.gateY;
+  if (!_inView(f, x, y, 170, maxDistance: 1700)) return;
+  final cam = f.cam;
+  final depth = cam.depthOf(x, y);
+  if (!depth.isFinite) return;
+  final t = f.time;
+  final bob = math.sin(t * 2.6) * 4.5;
+  final pulse = (math.sin(t * 3.4) + 1) / 2;
+  final z = _gateArrowZ(gate.theme) + bob;
+  final c = cam.toCam(x, y, z);
+  if (c.dep < _Cam.near || c.dep > 1700) return;
+  final p = cam.project(c);
+  if (p.dx < -90 ||
+      p.dx > f.screen.width + 90 ||
+      p.dy < -90 ||
+      p.dy > f.screen.height + 90) {
+    return;
+  }
+  final scale = cam.focal / c.dep;
+  const arrowTop = Color(0xFFFFF6B0);
+  const arrowMid = Color(0xFFFFD23F);
+  const arrowLow = Color(0xFFFF9F1C);
+  const arrowEdge = Color(0xFF6A3F00);
+  final accent = gate.theme.accent;
+
+  // Soft pulsing halo behind the arrow.
+  _addGlow(
+    items,
+    f,
+    x,
+    y,
+    z,
+    34 + 10 * pulse,
+    Color.lerp(const Color(0xFFFFD24A), accent, 0.25)!
+        .withValues(alpha: 0.30 + 0.16 * pulse),
+    bias: 0.55,
+    sortDepth: depth,
+  );
+
+  // Pulsing beacon ring + faint light pad on the ground in the gateway.
+  const segs = 28;
+  final ringR = 25 + 5 * pulse;
+  const ringW = 3.0;
+  final ringPolys = <(List<_P3>, Color)>[];
+  for (var i = 0; i < segs; i++) {
+    final a0 = i * 2 * math.pi / segs;
+    final a1 = (i + 1) * 2 * math.pi / segs;
+    final ri = math.max(ringR - ringW, 0.0);
+    ringPolys.add(([
+      (x + math.cos(a0) * ri, y + math.sin(a0) * ri, 0.42),
+      (x + math.cos(a0) * ringR, y + math.sin(a0) * ringR, 0.42),
+      (x + math.cos(a1) * ringR, y + math.sin(a1) * ringR, 0.42),
+      (x + math.cos(a1) * ri, y + math.sin(a1) * ri, 0.42),
+    ], const Color(0xFFFFD24A).withValues(alpha: 0.50 + 0.25 * pulse)));
+  }
+  _addPolyBatch(items, f, ringPolys, sortDepth: depth, bias: -0.2);
+  _addGroundDisc(
+    items,
+    f,
+    cx: x,
+    cy: y,
+    radius: ringR - 4,
+    z: 0.38,
+    color: const Color(0xFFFFC83D).withValues(alpha: 0.10 + 0.06 * pulse),
+    bias: -0.25,
+  );
+
+  items.add(
+    _BillboardItem(
+      px: p.dx,
+      py: p.dy,
+      scale: scale,
+      depth: depth - 0.55,
+      paintLocal: (canvas) {
+        canvas.save();
+        canvas.rotate(math.sin(t * 2.6) * 0.05);
+        // Two chevrons sliding down toward the doorway.
+        for (var k = 0; k < 2; k++) {
+          final u = (t * 1.15 + k * 0.5) % 1.0;
+          final cy = 21 + u * 13;
+          final fade = (1 - u) * 0.7;
+          final chev = Path()
+            ..moveTo(-8, cy)
+            ..lineTo(0, cy + 6)
+            ..lineTo(8, cy);
+          canvas.drawPath(
+            chev,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4
+              ..strokeCap = StrokeCap.round
+              ..strokeJoin = StrokeJoin.round
+              ..color = arrowMid.withValues(alpha: fade),
+          );
+        }
+        // Arrow body: bright gold shaft and big downward head.
+        final path = Path()
+          ..moveTo(-4.5, -16)
+          ..lineTo(4.5, -16)
+          ..lineTo(4.5, 3)
+          ..lineTo(11.5, 3)
+          ..lineTo(0, 16)
+          ..lineTo(-11.5, 3)
+          ..lineTo(-4.5, 3)
+          ..close();
+        // Soft drop shadow under the arrow.
+        canvas.save();
+        canvas.translate(1.2, 2.0);
+        canvas.drawPath(
+          path,
+          Paint()..color = Colors.black.withValues(alpha: 0.30),
+        );
+        canvas.restore();
+        // Dark outline so it reads over any building color.
+        canvas.drawPath(
+          path,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2
+            ..strokeJoin = StrokeJoin.round
+            ..color = arrowEdge,
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [arrowTop, arrowMid, arrowLow],
+            ).createShader(const Rect.fromLTWH(-12, -16, 24, 32)),
+        );
+        // Glossy highlight along the shaft.
+        canvas.drawLine(
+          const Offset(-2.4, -12.5),
+          const Offset(-2.4, 1.5),
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.55)
+            ..strokeWidth = 1.8
+            ..strokeCap = StrokeCap.round,
+        );
+        // Three twinkling sparkles orbit the arrow.
+        for (var s = 0; s < 3; s++) {
+          final a = t * 2.1 + s * 2.094;
+          final sx = math.cos(a) * 17;
+          final sy = math.sin(a) * 5 - 5;
+          final tw = 0.5 + 0.5 * math.sin(t * 5 + s * 2.1);
+          final sr = 1.3 + 1.7 * tw;
+          final star = Path();
+          for (var j = 0; j < 8; j++) {
+            final ang = j * math.pi / 4;
+            final rr = j.isEven ? sr : sr * 0.4;
+            final px = sx + math.cos(ang) * rr;
+            final py = sy + math.sin(ang) * rr;
+            if (j == 0) {
+              star.moveTo(px, py);
+            } else {
+              star.lineTo(px, py);
+            }
+          }
+          star.close();
+          canvas.drawPath(
+            star,
+            Paint()
+              ..color = Colors.white.withValues(alpha: 0.55 + 0.40 * tw),
+          );
+        }
+        canvas.restore();
+      },
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1372,7 +1630,13 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
 // ---------------------------------------------------------------------------
 
 void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
-  if (ped.isHit) return;
+  // A hit townsperson tumbles onto the road instead of disappearing, then
+  // gets back up on the sidewalk when the knock-down timer ends.
+  final fall = ped.isHit
+      ? Curves.easeOutCubic.transform(
+          (ped.hitProgress / 0.22).clamp(0.0, 1.0),
+        ) * 1.32 * ped.knockDirection
+      : 0.0;
   _addFigure(
     items,
     f,
@@ -1380,9 +1644,17 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
     y: ped.position.y,
     height: Pedestrian.kHeight,
     phase: ped.walkPhase,
-    stride: ped.walkStride,
+    stride: ped.isHit ? 0 : ped.walkStride,
     facing: ped.lookFacing,
+    dirX: ped.lookDirX,
+    dirY: ped.lookDirY,
     idle: ped.idlePhase,
+    fallAngle: fall,
+    running: ped.isRunning,
+    wave: ped.isHit ? 0 : ped.waveAmount,
+    handshake: ped.isHit ? 0 : ped.handshakeAmount,
+    phone: ped.isHit ? 0 : ped.phoneAmount,
+    stretch: ped.isHit ? 0 : ped.stretchAmount,
     shirt: ped.shirt,
     skin: ped.skin,
     hair: ped.hair,
@@ -1440,6 +1712,14 @@ void _addFigure(
   required double stride,
   required double facing,
   required double idle,
+  double dirX = 0,
+  double dirY = 0,
+  double fallAngle = 0,
+  bool running = false,
+  double wave = 0,
+  double handshake = 0,
+  double phone = 0,
+  double stretch = 0,
   required Color shirt,
   required Color skin,
   required Color hair,
@@ -1455,6 +1735,20 @@ void _addFigure(
   final halfPx = w * scale / 2 + 6;
   if (p.dx + halfPx < 0 || p.dx - halfPx > f.screen.width) return;
   if (p.dy - height * scale * 1.1 > f.screen.height || p.dy < -20) return;
+  // Turn the figure to the side it walks toward, but always keep the face
+  // drawn: hiding it for walkers heading away made some NPCs look faceless
+  // when the player stared at them in first person.
+  var drawFacing = facing;
+  const backView = false;
+  if (dirX != 0 || dirY != 0) {
+    final dl = math.sqrt(dirX * dirX + dirY * dirY);
+    if (dl > 0.001) {
+      final nx = dirX / dl;
+      final ny = dirY / dl;
+      final screenDir = nx * cam.rx + ny * cam.ry;
+      if (screenDir.abs() > 0.08) drawFacing = screenDir >= 0 ? 1 : -1;
+    }
+  }
   items.add(
     _BillboardItem(
       px: p.dx,
@@ -1463,14 +1757,26 @@ void _addFigure(
       depth: c.hdep - 0.2,
       paintLocal: (canvas) {
         canvas.translate(-w / 2, -height);
+        if (fallAngle != 0) {
+          // Tumble around the feet, matching the top-down knock-down pose.
+          canvas.translate(w / 2, height);
+          canvas.rotate(fallAngle);
+          canvas.translate(-w / 2, -height);
+        }
         drawStickFigure(
           canvas,
           width: w,
           height: height,
           phase: phase,
           stride: stride,
-          facing: facing,
+          facing: drawFacing,
           idle: idle,
+          running: running,
+          backView: backView,
+          wave: wave,
+          handshake: handshake,
+          phone: phone,
+          stretch: stretch,
           shirt: shirt,
           skin: skin,
           hair: hair,
@@ -1494,6 +1800,10 @@ void _addSignal(List<_Item> items, _Frame f, TrafficLightProp s) {
   if (c.dep < _Cam.near || c.dep > 1700) return;
   final p = cam.project(c);
   if (p.dx < -80 || p.dx > f.screen.width + 80) return;
+  // One shared depth for the whole signal so its pole, housing, visors and
+  // lenses layer by bias and never swap while the player moves.
+  final prevDepth = f.objectDepth;
+  f.objectDepth = cam.depthOf(sx, sy);
   final phase = s.host.phaseAtJunction(s.junction);
   // Orient the housing to face the camera so the lenses stay readable.
   var fx = cam.x - sx;
@@ -1562,7 +1872,7 @@ void _addSignal(List<_Item> items, _Frame f, TrafficLightProp s) {
     plinthH: 4,
     drawTop: true,
   );
-  // Yellow-ish backplate rim.
+  // Yellow-ish backplate rim, behind the housing face.
   _addOrientedBox(
     items,
     f,
@@ -1579,6 +1889,7 @@ void _addSignal(List<_Item> items, _Frame f, TrafficLightProp s) {
     plinthH: 4,
     cornice: const Color(0xFFF0C453),
     corniceH: 4,
+    depthBias: -0.2,
     drawTop: true,
   );
   const lamps = [LightPhase.red, LightPhase.yellow, LightPhase.green];
@@ -1597,7 +1908,7 @@ void _addSignal(List<_Item> items, _Frame f, TrafficLightProp s) {
     final on = phase == lamps[i];
     final z = 187.5 - i * 14.5;
     final center = l.p(frontS + 0.6, 0, z);
-    final depth = cam.depthOf(center.$1, center.$2);
+    final depth = f.objectDepth ?? cam.depthOf(center.$1, center.$2);
     // Black visor hood.
     _addOrientedBox(
       items,
@@ -1652,4 +1963,5 @@ void _addSignal(List<_Item> items, _Frame f, TrafficLightProp s) {
       );
     }
   }
+  f.objectDepth = prevDepth;
 }

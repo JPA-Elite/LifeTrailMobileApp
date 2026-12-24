@@ -10,7 +10,9 @@ part of 'first_person_view.dart';
 double _propHeight(InteriorProp p) {
   final label = '${p.label ?? ''} ${p.interactLabel ?? ''}'.toUpperCase();
   if (label.contains('RUG') || label.contains('MAT')) return 2;
-  if (label.contains('BED')) return 20;
+  if (label.contains('WRENCH') || label.contains('MISPLACED BOOK')) return 6;
+  if (label.contains('TREE')) return 96;
+  if (label.contains('BED')) return 46;
   if (label.contains('SOFA') ||
       label.contains('COUCH') ||
       label.contains('BENCH') ||
@@ -27,6 +29,12 @@ double _propHeight(InteriorProp p) {
     return 34;
   }
   if (label.contains('KITCHEN')) return 72;
+  if (label.contains('CLOTHING RACK') || label.contains('FASHION')) return 80;
+  if (label.contains('PRODUCE')) return 58;
+  if (label.contains('TACKLE')) return 84;
+  if (label.contains('RADIO')) return 72;
+  if (label.contains('TIP JAR')) return 50;
+  if (label.contains('CLUB CARD')) return 58;
   if (label.contains('CLOSET') ||
       label.contains('FRIDGE') ||
       label.contains('SHELF') ||
@@ -37,10 +45,10 @@ double _propHeight(InteriorProp p) {
       label.contains('WASHER') ||
       label.contains('DRYER') ||
       label.contains('VENDING') ||
-      label.contains('STOVE')) {
+      label.contains('STOVE') ||
+      label.contains('GADGETS')) {
     return 84;
   }
-  if (p.art != null) return 36;
   return 34;
 }
 
@@ -57,27 +65,35 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
   final h = f.screen.height;
   final horizonY = f.horizonY;
 
-  // Ceiling and floor base. Tilting up or down slides the horizon, so the
-  // ceiling or the floor can fill the whole screen.
-  final wall = Color(layout.wallColor);
-  final ceilingTop = Color.lerp(wall, const Color(0xFF14100E), 0.48)!;
-  final ceilingLow = Color.lerp(wall, const Color(0xFF14100E), 0.26)!;
-  canvas.drawRect(
-    Rect.fromLTWH(0, 0, w, h),
-    Paint()..color = ceilingTop,
-  );
-  final ceilBottom = horizonY.clamp(0.0, h);
-  if (ceilBottom > 0) {
-    final skyRect = Rect.fromLTWH(0, 0, w, ceilBottom);
+  // Open-air lots (park, plaza, beach, fishing, amusement) are painted as
+  // outdoor scenes: sky above the horizon, ground below, and no ceiling or
+  // outer walls. Closed buildings keep the painted ceiling and walls.
+  final openAir = _isOpenLot(layout.id);
+  if (openAir) {
+    _paintSky(canvas, f, stars: true);
+  } else {
+    // Ceiling and floor base. Tilting up or down slides the horizon, so the
+    // ceiling or the floor can fill the whole screen.
+    final wall = Color(layout.wallColor);
+    final ceilingTop = Color.lerp(wall, const Color(0xFF14100E), 0.48)!;
+    final ceilingLow = Color.lerp(wall, const Color(0xFF14100E), 0.26)!;
     canvas.drawRect(
-      skyRect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [ceilingTop, ceilingLow],
-        ).createShader(skyRect),
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()..color = ceilingTop,
     );
+    final ceilBottom = horizonY.clamp(0.0, h);
+    if (ceilBottom > 0) {
+      final skyRect = Rect.fromLTWH(0, 0, w, ceilBottom);
+      canvas.drawRect(
+        skyRect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [ceilingTop, ceilingLow],
+          ).createShader(skyRect),
+      );
+    }
   }
   final groundTop = horizonY.clamp(0.0, h);
   if (groundTop < h) {
@@ -111,7 +127,11 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
   _paintGroundLayers(canvas, f, _interiorGroundSpecs(layout));
 
   final items = <_Item>[];
-  _addInteriorWalls(items, f, layout);
+  if (openAir) {
+    _addOpenLotPerimeter(items, f, layout);
+  } else {
+    _addInteriorWalls(items, f, layout);
+  }
 
   for (final prop in layout.props) {
     _addInteriorProp(items, f, prop);
@@ -121,10 +141,7 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
   }
   _addDoorMarkers(items, f, layout);
 
-  items.sort((a, b) => b.depth.compareTo(a.depth));
-  for (final it in items) {
-    it.paint(canvas);
-  }
+  _paintItems(canvas, items);
 }
 
 List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
@@ -358,8 +375,9 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
   if (front.faces(cam)) {
     const doorH = 88.0;
     final frontShade = _faceShade(front);
+    final frontFog = cam.depthOf(cx, h - thick);
     final rail = _Panel(u: 0, z: 50, w: w, h: 5, color: chairRail, bias: 0.03);
-    _addWall3(
+    final leftSpans = _addWall3(
       items,
       f,
       front,
@@ -373,7 +391,7 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       uEnd: cx - doorHalf,
       panels: [rail],
     );
-    _addWall3(
+    final rightSpans = _addWall3(
       items,
       f,
       front,
@@ -387,6 +405,15 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       uStart: cx + doorHalf,
       panels: [rail],
     );
+    // Chunk depth under a doorway trim strip so it stays attached to the
+    // wall chunk it covers from every viewing angle.
+    double chunkDepthAt(List<(double, double, double)> spans, double u) {
+      for (final s in spans) {
+        if (u >= s.$1 - 0.5 && u <= s.$2 + 0.5) return s.$3;
+      }
+      return frontFog;
+    }
+
     // Lintel above the doorway.
     _addWallQuad(
       items,
@@ -397,6 +424,8 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       doorH,
       _roomWallHeight,
       _shaded(wall, frontShade),
+      sortDepth: frontFog,
+      fogDepth: frontFog,
     );
     // Door casing.
     final trimShaded = _shaded(trim, frontShade);
@@ -410,6 +439,8 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       doorH + 6,
       trimShaded,
       bias: 0.06,
+      sortDepth: chunkDepthAt(leftSpans, cx - doorHalf - 3),
+      fogDepth: frontFog,
     );
     _addWallQuad(
       items,
@@ -421,6 +452,8 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       doorH + 6,
       trimShaded,
       bias: 0.06,
+      sortDepth: chunkDepthAt(rightSpans, cx + doorHalf + 3),
+      fogDepth: frontFog,
     );
     _addWallQuad(
       items,
@@ -432,6 +465,8 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       doorH + 6,
       trimShaded,
       bias: 0.06,
+      sortDepth: frontFog,
+      fogDepth: frontFog,
     );
     // The opening: daylight (or night sky) from outside.
     _addWallQuad(
@@ -444,6 +479,8 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       doorH,
       _outsideGlow(f.period),
       bias: 0.04,
+      sortDepth: frontFog,
+      fogDepth: frontFog,
     );
     // A soft shaft of outside light falling on the floor in the doorway.
     _addWorldPoly(
@@ -465,17 +502,22 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
   final partition = _mix(wall, Colors.black, 0.06);
   for (final spec in layout.walls) {
     final rect = Rect.fromLTWH(spec.x, spec.y, spec.w, spec.h);
+    // Low floor dividers: at full wall height these partitions filled the
+    // view from the doorway in shops whose entrance faces one, hiding every
+    // piece of furniture behind them. Even at waist height they still hid
+    // 40-unit counters and chairs, so they stay a low curb that marks the
+    // blocked line while keeping the whole room visible.
     _addRectBlock(
       items,
       f,
       rect,
       0,
-      122,
+      22,
       partition,
       cornice: cornice,
-      corniceH: 8,
+      corniceH: 3,
       plinth: trim,
-      plinthH: 12,
+      plinthH: 6,
     );
   }
 }
@@ -526,6 +568,10 @@ void _addUnderside(
   );
 }
 
+/// Draws a prop as a procedural 3D model built from its footprint.
+/// Every interior prop uses real geometry (boxes, cylinders, spheres, panels)
+/// instead of painted sprite images, so furniture reads as solid objects from
+/// every angle in the first-person view.
 void _addInteriorProp(List<_Item> items, _Frame f, InteriorProp prop) {
   final height = _propHeight(prop);
   if (height <= 4) return;
@@ -555,6 +601,8 @@ void _addInteriorNpc(List<_Item> items, _Frame f, InteriorNpcBlock npc) {
     phase: npc.walkPhase,
     stride: npc.walkStride,
     facing: npc.lookFacing,
+    dirX: npc.lookDirX,
+    dirY: npc.lookDirY,
     idle: npc.idlePhase,
     shirt: Color(npc.npc.shirt),
     skin: Color(npc.npc.skin),
@@ -576,18 +624,61 @@ void _addDoorMarkers(List<_Item> items, _Frame f, InteriorLayout layout) {
   final thick = InteriorWorld.wallThickness;
   final cx = layout.width / 2;
   final y = layout.height - thick;
-  _addMarker(items, f, cx, y, 100);
+  // Open-air lots have no wall behind the exit, so its marker and label sit
+  // low over the exit mat instead of floating at doorway height in the sky.
+  final openAir = _isOpenLot(layout.id);
+  _addMarker(items, f, cx, y, openAir ? 26 : 100);
   _addLabel(
     items,
     f,
     cx,
     y,
-    122,
+    openAir ? 46 : 122,
     'EXIT',
     color: const Color(0xFFE7FFF0),
     background: const Color(0xB31E5B3D),
     maxDistance: 1500,
   );
+}
+
+/// Low hedge/curb around an open-air lot. The lot's outer boundary is solid
+/// in the world, so it needs a visible edge; the doorway stays open.
+void _addOpenLotPerimeter(
+  List<_Item> items,
+  _Frame f,
+  InteriorLayout layout,
+) {
+  const thick = InteriorWorld.wallThickness;
+  final w = layout.width;
+  final h = layout.height;
+  final wall = Color(layout.wallColor);
+  final body = _mix(wall, Colors.black, 0.18);
+  final top = _mix(wall, Colors.white, 0.16);
+  final trim = Color(layout.trimColor);
+  void block(Rect r) {
+    if (r.width <= 0 || r.height <= 0) return;
+    _addRectBlock(
+      items,
+      f,
+      r,
+      0,
+      24,
+      body,
+      topColor: top,
+      cornice: trim,
+      corniceH: 3,
+      plinth: _mix(body, Colors.black, 0.25),
+      plinthH: 6,
+    );
+  }
+
+  block(Rect.fromLTWH(0, 0, w, thick));
+  block(Rect.fromLTWH(0, 0, thick, h));
+  block(Rect.fromLTWH(w - thick, 0, thick, h));
+  final cx = w / 2;
+  final doorHalf = layout.doorWidth / 2;
+  block(Rect.fromLTRB(0, h - thick, cx - doorHalf, h));
+  block(Rect.fromLTRB(cx + doorHalf, h - thick, w, h));
 }
 
 /// Dispatches an interior prop to its procedural 3D furniture builder and
@@ -666,7 +757,7 @@ double _buildInteriorProp(
   if (has(const ['BED', 'RECOVERY'])) {
     return _addInteriorBed(items, f, rect, body, label, prop);
   }
-  if (has(const ['STALL', 'VENDOR', 'PRIZE BOOTH', 'TICKETS'])) {
+  if (has(const ['STALL', 'VENDOR', 'PRIZE BOOTH', 'TICKETS', 'FOOD CRT'])) {
     return _addInteriorStall(items, f, rect, body, label, prop);
   }
   if (has(const ['PEW'])) {
@@ -705,6 +796,30 @@ double _buildInteriorProp(
   if (has(const ['VENDING'])) {
     return _addInteriorVending(items, f, rect, body, prop);
   }
+  if (has(const ['FASHION'])) {
+    return _addInteriorClothingRack(items, f, rect, body);
+  }
+  if (has(const ['PRODUCE'])) {
+    return _addInteriorProduce(items, f, rect, body, prop);
+  }
+  if (has(const ['TACKLE'])) {
+    return _addInteriorTackle(items, f, rect, body, prop);
+  }
+  if (has(const ['RADIO'])) {
+    return _addInteriorRadio(items, f, rect, body);
+  }
+  if (has(const ['TIP JAR'])) {
+    return _addInteriorTipJar(items, f, rect, body);
+  }
+  if (has(const ['WRENCH'])) {
+    return _addInteriorLooseWrench(items, f, rect, body);
+  }
+  if (has(const ['CLUB CARD'])) {
+    return _addInteriorCardStand(items, f, rect, body);
+  }
+  if (has(const ['MISPLACED BOOK'])) {
+    return _addInteriorLooseBook(items, f, rect, body);
+  }
   if (has(const ['FRIDGE', 'FREEZER'])) {
     return _addInteriorFridge(items, f, rect, body);
   }
@@ -722,7 +837,7 @@ double _buildInteriorProp(
         'WARDROBE',
         'CABINET',
         'LOCKERS',
-        'SHELF',
+        'SHELV',
         'BOOKCASE',
         'LIBRARY',
         'MANGA',
@@ -731,6 +846,7 @@ double _buildInteriorProp(
         'MAGAZINES',
         'SPARES',
         'STOVE',
+        'GADGETS',
       ]) &&
       !label.contains('DESK')) {
     return _addInteriorStorage(items, f, rect, body, label, prop);
@@ -3066,6 +3182,877 @@ double _addInteriorLostFound(
   return 44;
 }
 
+double _addInteriorClothingRack(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+) {
+  final metal = _mix(body, const Color(0xFF9AA3AB), 0.55);
+  final dark = _tone(metal, -0.32);
+  final light = _tone(metal, 0.24);
+  final cy = rect.center.dy;
+  const top = 78.0;
+  final footLen = math.min(rect.height * 0.72, 56.0);
+  // Two T-shaped feet with upright posts.
+  for (final px in [rect.left + 8, rect.right - 8]) {
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(center: Offset(px, cy), width: 5, height: footLen),
+      0,
+      4,
+      metal,
+      topColor: light,
+      cornice: light,
+      corniceH: 1.5,
+      plinth: dark,
+      plinthH: 2,
+    );
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(center: Offset(px, cy), width: 4, height: 4),
+      4,
+      top,
+      metal,
+      topColor: light,
+      plinth: dark,
+      plinthH: 3,
+      depthBias: 0.02,
+    );
+  }
+  // Top hanging rail.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(rect.left + 5, cy - 1.6, rect.right - 5, cy + 1.6),
+    top - 3,
+    top,
+    metal,
+    topColor: light,
+    cornice: light,
+    corniceH: 1.5,
+    depthBias: 0.04,
+  );
+  // Hanging garments: alternating colours and lengths on little hangers.
+  final span = rect.width - 34;
+  final count = math.max(3, (span / 17).floor());
+  final gap = span / count;
+  for (var i = 0; i < count; i++) {
+    final gx = rect.left + 17 + gap * (i + 0.5);
+    final col = _itemAccentColors[i % _itemAccentColors.length];
+    final len = 34.0 - (i % 3) * 4.0;
+    final gw = math.min(gap * 0.74, 11.0);
+    // Hook and shoulder bar.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(center: Offset(gx, cy), width: 2.0, height: 2.0),
+      top - 8,
+      top - 4,
+      dark,
+      topColor: light,
+      depthBias: 0.03,
+    );
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(
+        center: Offset(gx, cy),
+        width: math.min(gap * 0.82, 13.0),
+        height: 3.2,
+      ),
+      top - 12,
+      top - 8,
+      _tone(col, -0.1),
+      topColor: _mix(col, Colors.white, 0.25),
+      cornice: _mix(col, Colors.white, 0.3),
+      corniceH: 1.5,
+      depthBias: 0.05,
+    );
+    // Garment body.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(center: Offset(gx, cy), width: gw, height: 4.4),
+      top - 12 - len,
+      top - 9,
+      col,
+      topColor: _mix(col, Colors.white, 0.2),
+      cornice: _mix(col, Colors.white, 0.3),
+      corniceH: 1.5,
+      plinth: _tone(col, -0.22),
+      plinthH: 2,
+      depthBias: 0.06,
+    );
+  }
+  return top;
+}
+
+double _addInteriorProduce(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+  InteriorProp prop,
+) {
+  final wood = _propWood(body);
+  final dark = _tone(wood, -0.3);
+  final light = _tone(wood, 0.18);
+  // Market table.
+  _addRectBlock(
+    items,
+    f,
+    rect,
+    0,
+    34,
+    wood,
+    topColor: light,
+    cornice: light,
+    corniceH: 3,
+    plinth: dark,
+    plinthH: 5,
+  );
+  final slab = Rect.fromLTRB(
+    rect.left - 2,
+    rect.top - 2,
+    rect.right + 2,
+    rect.bottom + 2,
+  );
+  _addRectBlock(
+    items,
+    f,
+    slab,
+    34,
+    38,
+    _mix(wood, const Color(0xFFEADCC4), 0.32),
+    topColor: _mix(wood, const Color(0xFFF4EAD8), 0.45),
+    cornice: light,
+    corniceH: 2,
+    depthBias: 0.04,
+  );
+  // Three wooden crates of fruit and vegetables.
+  const crates = 3;
+  const gap = 4.0;
+  final cw = (rect.width - 8 - gap * (crates - 1)) / crates;
+  final crateD = math.max(rect.height - 16, 16.0);
+  const fruitCols = [
+    [Color(0xFFD9433F), Color(0xFFE85D4A), Color(0xFFC73636)],
+    [Color(0xFF6FA54A), Color(0xFF8DBB57), Color(0xFF5C8F3E)],
+    [Color(0xFFF2A03D), Color(0xFFF6BF52), Color(0xFFE88A2E)],
+  ];
+  final rnd = math.Random(_propSeed(prop));
+  for (var i = 0; i < crates; i++) {
+    final c = Rect.fromLTWH(
+      rect.left + 4 + i * (cw + gap),
+      rect.top + 8,
+      cw,
+      crateD,
+    );
+    _addRectBlock(
+      items,
+      f,
+      c,
+      38,
+      48,
+      _tone(wood, 0.08),
+      topColor: light,
+      cornice: light,
+      corniceH: 2,
+      plinth: dark,
+      plinthH: 3,
+      panels: {
+        _BoxSide.right: [
+          _Panel(
+            u: 2,
+            z: 41,
+            w: cw - 4,
+            h: 1.8,
+            color: _tone(wood, -0.2),
+            bias: 0.06,
+          ),
+        ],
+      },
+      depthBias: 0.05,
+    );
+    final cols = fruitCols[i];
+    final fx = [0.28, 0.5, 0.72];
+    final fy = [0.3, 0.68];
+    final r = (math.min(cw / 4.4, crateD / 3.2)).clamp(3.5, 7.5);
+    for (var row = 0; row < 2; row++) {
+      for (var col = 0; col < 3; col++) {
+        final col2 = cols[(row + col) % cols.length];
+        _addSphere(
+          items,
+          f,
+          c.left + cw * fx[col] + (rnd.nextDouble() - 0.5) * 1.5,
+          c.top + crateD * fy[row],
+          50 + r,
+          r * (0.9 + rnd.nextDouble() * 0.2),
+          col2,
+          highlight: 0.65,
+        );
+      }
+    }
+  }
+  return 58;
+}
+
+double _addInteriorTackle(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+  InteriorProp prop,
+) {
+  final wood = _propWood(body);
+  final dark = _tone(wood, -0.3);
+  final light = _tone(wood, 0.18);
+  final panels = _cabinetDoorPanels(
+    rect.width,
+    body: wood,
+    z0: 5,
+    z1: 29,
+    bays: math.max(2, (rect.width / 48).round()),
+    handleColor: const Color(0xFFD9C7A6),
+  );
+  _addRectBlock(
+    items,
+    f,
+    rect,
+    0,
+    34,
+    wood,
+    topColor: light,
+    cornice: light,
+    corniceH: 3,
+    plinth: dark,
+    plinthH: 5,
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
+  );
+  final slab = Rect.fromLTRB(
+    rect.left - 2,
+    rect.top - 2,
+    rect.right + 2,
+    rect.bottom + 2,
+  );
+  _addRectBlock(
+    items,
+    f,
+    slab,
+    34,
+    38,
+    _mix(body, const Color(0xFFEADCC4), 0.3),
+    topColor: _mix(body, const Color(0xFFF4EAD8), 0.42),
+    cornice: light,
+    corniceH: 2,
+    depthBias: 0.04,
+  );
+  // Stacked tackle boxes on the counter.
+  const boxCols = [
+    Color(0xFF3F7CAC),
+    Color(0xFFC75146),
+    Color(0xFF4E8A5A),
+  ];
+  final bw = math.min(rect.width / 4.6, 26.0);
+  for (var i = 0; i < 3; i++) {
+    final bx = rect.left + rect.width * (0.18 + i * 0.3);
+    final col = boxCols[i];
+    final box = Rect.fromCenter(
+      center: Offset(bx, rect.center.dy + (i == 1 ? -4 : 2)),
+      width: bw,
+      height: math.max(rect.height * 0.3, 12.0),
+    );
+    _addRectBlock(
+      items,
+      f,
+      box,
+      38,
+      50,
+      col,
+      topColor: _mix(col, Colors.white, 0.2),
+      cornice: _mix(col, Colors.white, 0.3),
+      corniceH: 2,
+      plinth: _tone(col, -0.24),
+      plinthH: 2,
+      panels: {
+        _BoxSide.right: [
+          _Panel(
+            u: bw * 0.28,
+            z: 47,
+            w: bw * 0.44,
+            h: 2.2,
+            color: const Color(0xFFE3D4B4),
+            bias: 0.08,
+          ),
+        ],
+      },
+      depthBias: 0.06,
+    );
+  }
+  // Two fishing rods leaning up at the back.
+  final rodCol = _tone(body, -0.25);
+  for (final fx in [0.16, 0.86]) {
+    final rx = rect.left + rect.width * fx;
+    _addPolyline3D(
+      items,
+      f,
+      [
+        (rx, rect.top + 5, 38),
+        (rx + 3.5, rect.top + 5, 64),
+        (rx + 6, rect.top + 5, 88),
+      ],
+      color: rodCol,
+      widthWorld: 1.5,
+      bias: 0.24,
+      sortDepth: f.cam.depthOf(rx, rect.top + 5),
+    );
+  }
+  return 88;
+}
+
+double _addInteriorRadio(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+) {
+  final wood = _propWood(body);
+  final dark = _tone(wood, -0.3);
+  final light = _tone(wood, 0.18);
+  final cx = rect.center.dx;
+  final cy = rect.center.dy;
+  // Side table.
+  final tableW = math.min(rect.width * 0.88, 80.0);
+  final tableD = math.min(rect.height * 0.62, 46.0);
+  final table = Rect.fromCenter(
+    center: Offset(cx, cy + rect.height * 0.1),
+    width: tableW,
+    height: tableD,
+  );
+  final drawer = _cabinetDoorPanels(
+    tableW,
+    body: wood,
+    z0: 5,
+    z1: 25,
+    bays: 1,
+    handleColor: light,
+  );
+  _addRectBlock(
+    items,
+    f,
+    table,
+    0,
+    30,
+    wood,
+    topColor: light,
+    cornice: light,
+    corniceH: 3,
+    plinth: dark,
+    plinthH: 5,
+    panels: {_BoxSide.right: drawer, _BoxSide.left: drawer},
+  );
+  final slab = Rect.fromLTRB(
+    table.left - 2,
+    table.top - 2,
+    table.right + 2,
+    table.bottom + 2,
+  );
+  _addRectBlock(
+    items,
+    f,
+    slab,
+    30,
+    34,
+    wood,
+    topColor: light,
+    cornice: light,
+    corniceH: 2,
+    depthBias: 0.04,
+  );
+  // Radio body with speaker grille, dial and knobs.
+  final rw = math.min(tableW * 0.74, 56.0);
+  final rd = math.max(math.min(tableD * 0.52, 18.0), 10.0);
+  final radio = Rect.fromCenter(
+    center: Offset(cx, cy - rect.height * 0.04),
+    width: rw,
+    height: rd,
+  );
+  final shell = _mix(body, const Color(0xFF6B4A32), 0.45);
+  final shellDark = _tone(shell, -0.3);
+  final shellLight = _tone(shell, 0.2);
+  final grilleW = rw * 0.52;
+  final rp = <_Panel>[
+    _Panel(
+      u: 4,
+      z: 37,
+      w: grilleW,
+      h: 16,
+      color: const Color(0xFF232A31),
+      bias: 0.08,
+    ),
+    for (var i = 0; i < 4; i++)
+      _Panel(
+        u: 6,
+        z: 39.5 + i * 3.4,
+        w: grilleW - 4,
+        h: 1.3,
+        color: const Color(0xFF55616E),
+        bias: 0.1,
+      ),
+    _Panel(
+      u: grilleW + 10,
+      z: 45,
+      w: rw * 0.3,
+      h: 5,
+      color: const Color(0xFFE8D8BE),
+      bias: 0.08,
+    ),
+    _Panel(
+      u: grilleW + 16,
+      z: 46.8,
+      w: 1.4,
+      h: 2.4,
+      color: shellDark,
+      bias: 0.1,
+    ),
+    _Panel(
+      u: grilleW + 10,
+      z: 38.5,
+      w: rw * 0.1,
+      h: 4,
+      color: shellDark,
+      bias: 0.09,
+    ),
+    _Panel(
+      u: grilleW + rw * 0.23,
+      z: 38.5,
+      w: rw * 0.1,
+      h: 4,
+      color: shellDark,
+      bias: 0.09,
+    ),
+  ];
+  _addRectBlock(
+    items,
+    f,
+    radio,
+    34,
+    56,
+    shell,
+    topColor: shellLight,
+    cornice: shellLight,
+    corniceH: 2,
+    plinth: shellDark,
+    plinthH: 2,
+    panels: {_BoxSide.right: rp, _BoxSide.left: rp},
+    depthBias: 0.04,
+  );
+  // Antenna at the back corner.
+  _addCylinder(
+    items,
+    f,
+    cx: radio.left + 5,
+    cy: radio.top + rd * 0.3,
+    radius: 0.9,
+    z0: 56,
+    z1: 74,
+    color: const Color(0xFFB9C2CA),
+    topColor: const Color(0xFFDDE4EA),
+    segments: 6,
+  );
+  return 74;
+}
+
+double _addInteriorTipJar(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+) {
+  final cx = rect.center.dx;
+  final cy = rect.center.dy;
+  final wood = _propWood(body);
+  final dark = _tone(wood, -0.3);
+  final light = _tone(wood, 0.18);
+  final r = (math.min(rect.width, rect.height) * 0.3).clamp(9.0, 14.0);
+  // Little round pedestal table.
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: r * 0.8,
+    z0: 0,
+    z1: 3,
+    color: wood,
+    topColor: light,
+    segments: 16,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 3.2,
+    z0: 3,
+    z1: 26,
+    color: dark,
+    topColor: wood,
+    segments: 10,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: r,
+    z0: 26,
+    z1: 30,
+    color: wood,
+    topColor: light,
+    segments: 18,
+  );
+  // Glass jar with coins.
+  final jarR = r * 0.62;
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: jarR,
+    z0: 30,
+    z1: 49,
+    color: const Color(0x889CC7DE),
+    topColor: const Color(0xCCD2EAF7),
+    segments: 16,
+    drawTop: false,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: jarR * 0.82,
+    z0: 30,
+    z1: 35,
+    color: const Color(0xFFD9B24A),
+    topColor: const Color(0xFFFFE08A),
+    segments: 14,
+  );
+  for (var i = 0; i < 4; i++) {
+    final a = i * 1.7 + 0.5;
+    _addGroundDisc(
+      items,
+      f,
+      cx: cx + math.cos(a) * jarR * 0.4,
+      cy: cy + math.sin(a) * jarR * 0.4,
+      radius: 2.4,
+      z: 35.4 + i * 0.5,
+      color: i.isEven ? const Color(0xFFFFD966) : const Color(0xFFE8B64A),
+      segments: 10,
+      bias: 0.16,
+    );
+  }
+  // Lid rim.
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: jarR * 1.04,
+    z0: 49,
+    z1: 51,
+    color: const Color(0xFF8FB8CE),
+    topColor: const Color(0xFFD2EAF7),
+    segments: 16,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromCenter(center: Offset(cx, cy), width: jarR * 1.2, height: 2.2),
+    51,
+    52,
+    const Color(0xFF3A2A1E),
+    topColor: const Color(0xFF5A4636),
+    depthBias: 0.1,
+  );
+  return 52;
+}
+
+double _addInteriorLooseWrench(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+) {
+  final steel = _mix(body, const Color(0xFF9DA7AF), 0.5);
+  final dark = _tone(steel, -0.3);
+  final light = _tone(steel, 0.26);
+  final cy = rect.center.dy;
+  final headR = math.min(rect.height * 0.34, 9.0);
+  final headX = rect.left + headR + 2;
+  // Handle bar.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      headX + headR * 0.6,
+      cy - 2.2,
+      rect.right - 3,
+      cy + 2.2,
+    ),
+    0,
+    3.2,
+    steel,
+    topColor: light,
+    cornice: light,
+    corniceH: 1.0,
+    plinth: dark,
+    plinthH: 1.0,
+  );
+  // Open-ended head.
+  _addGroundDisc(
+    items,
+    f,
+    cx: headX,
+    cy: cy,
+    radius: headR,
+    z: 3.4,
+    color: steel,
+    segments: 16,
+    bias: 0.14,
+  );
+  _addGroundDisc(
+    items,
+    f,
+    cx: headX - headR * 0.42,
+    cy: cy,
+    radius: headR * 0.46,
+    z: 3.6,
+    color: const Color(0xFF4A4F55),
+    segments: 12,
+    bias: 0.18,
+  );
+  // Grip grooves near the other end.
+  for (var i = 0; i < 3; i++) {
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromLTRB(
+        rect.right - 16 + i * 4,
+        cy - 2.4,
+        rect.right - 14 + i * 4,
+        cy + 2.4,
+      ),
+      0,
+      3.5,
+      dark,
+      topColor: steel,
+      depthBias: 0.05,
+    );
+  }
+  return 5;
+}
+
+double _addInteriorCardStand(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+) {
+  final cx = rect.center.dx;
+  final wood = _propWood(body);
+  final dark = _tone(wood, -0.3);
+  final light = _tone(wood, 0.18);
+  final footR = (math.min(rect.width, rect.height) * 0.26).clamp(8.0, 14.0);
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: rect.center.dy,
+    radius: footR,
+    z0: 0,
+    z1: 3,
+    color: wood,
+    topColor: light,
+    segments: 14,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: rect.center.dy,
+    radius: 2.6,
+    z0: 3,
+    z1: 27,
+    color: dark,
+    topColor: wood,
+    segments: 10,
+  );
+  final cardW = math.max(rect.width * 0.72, 26.0);
+  final cardH = math.max(rect.height * 0.44, 18.0);
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromCenter(center: Offset(cx, rect.center.dy), width: cardW, height: 3.2),
+    27,
+    29,
+    wood,
+    topColor: light,
+    cornice: light,
+    corniceH: 1.5,
+    depthBias: 0.04,
+  );
+  final cardTop = 29 + cardH;
+  final header = _mix(body, const Color(0xFF3F7CAC), 0.45);
+  final cardPanels = <_Panel>[
+    _Panel(
+      u: 3,
+      z: 32,
+      w: cardW - 6,
+      h: cardH - 6,
+      color: const Color(0xFFF7F1E3),
+      bias: 0.06,
+    ),
+    _Panel(
+      u: 5,
+      z: cardTop - 11,
+      w: cardW - 10,
+      h: 6,
+      color: header,
+      bias: 0.08,
+    ),
+    _Panel(
+      u: 5,
+      z: cardTop - 15.5,
+      w: cardW * 0.55,
+      h: 2.2,
+      color: _tone(header, -0.34),
+      bias: 0.08,
+    ),
+    for (var i = 0; i < 3; i++)
+      _Panel(
+        u: 5,
+        z: 36 + i * 4.2,
+        w: (cardW - 10) * (0.78 - i * 0.14),
+        h: 1.8,
+        color: const Color(0xFF8A8274),
+        bias: 0.08,
+      ),
+    _Panel(
+      u: cardW - 14,
+      z: 35,
+      w: 8,
+      h: 8,
+      color: const Color(0xFFE8A33D),
+      bias: 0.09,
+    ),
+  ];
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromCenter(center: Offset(cx, rect.center.dy), width: cardW, height: 2.6),
+    29,
+    cardTop,
+    const Color(0xFFE8DFCB),
+    topColor: Colors.white,
+    cornice: const Color(0xFFC9BFA8),
+    corniceH: 2,
+    plinth: const Color(0xFFB3A88F),
+    plinthH: 2,
+    panels: {_BoxSide.right: cardPanels, _BoxSide.left: cardPanels},
+    depthBias: 0.06,
+  );
+  return cardTop + 2;
+}
+
+double _addInteriorLooseBook(
+  List<_Item> items,
+  _Frame f,
+  Rect rect,
+  Color body,
+) {
+  final cover = _mix(body, const Color(0xFF3F6FA3), 0.45);
+  final coverDark = _tone(cover, -0.28);
+  final coverLight = _tone(cover, 0.18);
+  // Bottom cover.
+  _addRectBlock(
+    items,
+    f,
+    rect,
+    0,
+    1.6,
+    coverDark,
+    topColor: cover,
+    plinth: _tone(cover, -0.4),
+    plinthH: 0.8,
+  );
+  // Page block.
+  _addRectBlock(
+    items,
+    f,
+    _insetRect(rect, 3, 2.5),
+    1.6,
+    4.4,
+    const Color(0xFFF2E9D6),
+    topColor: const Color(0xFFFBF5E7),
+    cornice: const Color(0xFFD9CFB8),
+    corniceH: 1.0,
+  );
+  // Top cover, slightly lifted look.
+  _addRectBlock(
+    items,
+    f,
+    _insetRect(rect, 1.5, 1.5),
+    4.4,
+    6.0,
+    cover,
+    topColor: coverLight,
+    cornice: coverLight,
+    corniceH: 1.0,
+    plinth: coverDark,
+    plinthH: 1.0,
+    depthBias: 0.06,
+  );
+  // Title stripe on the cover.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTWH(
+      rect.left + rect.width * 0.22,
+      rect.top + rect.height * 0.34,
+      rect.width * 0.4,
+      rect.height * 0.32,
+    ),
+    6.0,
+    6.6,
+    const Color(0xFFF2D06B),
+    topColor: const Color(0xFFFFE69A),
+    cornice: const Color(0xFFD9B24A),
+    corniceH: 0.5,
+    depthBias: 0.1,
+  );
+  // Bookmark ribbon sticking out of the pages.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTWH(
+      rect.right - 10,
+      rect.top + 2,
+      3.2,
+      rect.height * 0.42,
+    ),
+    1.6,
+    6.9,
+    const Color(0xFFC7443E),
+    topColor: const Color(0xFFE25B54),
+    depthBias: 0.14,
+  );
+  return 7;
+}
+
 double _addInteriorGeneric(
   List<_Item> items,
   _Frame f,
@@ -3158,7 +4145,7 @@ double _addInteriorStorage(
   if (label.contains('CELLS')) {
     return _addInteriorCells(items, f, rect, body);
   }
-  if (label.contains('SHELF') ||
+  if (label.contains('SHELV') ||
       label.contains('BOOKCASE') ||
       label.contains('LIBRARY') ||
       label.contains('MANGA') ||
@@ -3166,7 +4153,8 @@ double _addInteriorStorage(
       label.contains('STUDY') ||
       label.contains('MAGAZINES') ||
       label.contains('SPARES') ||
-      label.contains('CABINET')) {
+      label.contains('CABINET') ||
+      label.contains('GADGETS')) {
     return _addInteriorShelving(items, f, rect, body, label, prop);
   }
   // CLOSET / WARDROBE.
@@ -3271,7 +4259,7 @@ double _addInteriorShelving(
   final faceLen = rect.width;
   final bays = math.max(2, (faceLen / 42).round());
   final rnd = math.Random(_propSeed(prop));
-  final isShelf = label.contains('SHELF');
+  final isShelf = label.contains('SHELV');
   final panels = <_Panel>[
     // Dark backing recess.
     _Panel(u: 2, z: 4, w: faceLen - 4, h: h - 10, color: _tone(wood, -0.4), bias: 0.04),
@@ -6005,6 +6993,8 @@ double _addInteriorStall(
       ? 'TICKETS'
       : isPrize
       ? 'PRIZES'
+      : label.contains('FOOD CRT')
+      ? 'FOOD COURT'
       : (prop.label ?? 'STALL').toUpperCase();
   final signPanels = <_Panel>[
     _Panel(

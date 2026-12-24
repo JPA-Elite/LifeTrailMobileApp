@@ -112,6 +112,11 @@ class VehicleComponent extends PositionComponent {
 
   double speed = 0;
 
+  /// Signed distance rolled along the road (world units). The first-person
+  /// renderer uses it to spin the wheels at the true travel direction and
+  /// speed, so the tyres stop when the vehicle stops and never spin backwards.
+  double rollDistance = 0;
+
   /// True while the vehicle is slowing down or waiting at a stop, so its
   /// brake lights glow on the sprite.
   bool braking = false;
@@ -370,6 +375,7 @@ class VehicleComponent extends PositionComponent {
       }
     }
     position.x += step;
+    rollDistance += step * dir;
 
     // Wrap around the world edges.
     if (dir > 0 && position.x - halfLen > kWorldWidth + 80) {
@@ -990,6 +996,7 @@ class CrossStreetVehicle extends VehicleComponent {
       if (cap <= 0) speed = 0;
     }
     position.y += step;
+    rollDistance += step * dir;
 
     // Wrap around the top and bottom edges.
     if (dir > 0 && position.y - halfLen > kWorldHeight + 80) {

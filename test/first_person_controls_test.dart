@@ -26,7 +26,7 @@ Future<void> _dragStick(WidgetTester tester, Offset delta) async {
 }
 
 void main() {
-  testWidgets('first-person look drag moves the scene with the finger', (
+  testWidgets('first-person look drag turns the view with the finger', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800 * 3, 360 * 3);
@@ -48,30 +48,30 @@ void main() {
     }
     await _pumpFrames(tester, 10);
 
-    // Drag up: the scene slides up, tilting the view down (pitch positive).
+    // Drag up: the view tilts up toward the sky (pitch negative).
     game.setViewPitch(0);
     game.setViewYaw(0);
     game.panBy(const Offset(0, -100));
     await _pumpFrames(tester, 40);
-    expect(game.viewPitch, greaterThan(0.2));
+    expect(game.viewPitch, lessThan(-0.2));
 
-    // Drag down: the scene slides down, tilting the view up (pitch negative).
+    // Drag down: the view tilts down toward the ground (pitch positive).
     game.setViewPitch(0);
     game.panBy(const Offset(0, 100));
     await _pumpFrames(tester, 40);
-    expect(game.viewPitch, lessThan(-0.2));
+    expect(game.viewPitch, greaterThan(0.2));
 
-    // Drag right: the scene slides right, turning the view left (yaw negative).
+    // Drag right: the view turns right (yaw positive).
     game.setViewYaw(0);
     game.panBy(const Offset(100, 0));
     await _pumpFrames(tester, 40);
-    expect(game.viewYaw, lessThan(-0.2));
+    expect(game.viewYaw, greaterThan(0.2));
 
-    // Drag left: the scene slides left, turning the view right (yaw positive).
+    // Drag left: the view turns left (yaw negative).
     game.setViewYaw(0);
     game.panBy(const Offset(-100, 0));
     await _pumpFrames(tester, 40);
-    expect(game.viewYaw, greaterThan(0.2));
+    expect(game.viewYaw, lessThan(-0.2));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 16));

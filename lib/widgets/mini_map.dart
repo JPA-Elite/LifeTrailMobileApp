@@ -13,6 +13,10 @@ import '../game/world/mini_map_scene.dart';
 class MiniMap extends StatelessWidget {
   final ValueListenable<Vector2> position;
   final ValueListenable<MiniMapScene> scene;
+
+  /// Facing direction: 0 = north/up, +pi/2 = east/right. When set, the map
+  /// draws a view cone and arrow showing where the player faces.
+  final ValueListenable<double>? heading;
   final double width;
 
   /// Cap for the painted map height (HUD default 104; fullscreen more).
@@ -22,12 +26,17 @@ class MiniMap extends StatelessWidget {
     super.key,
     required this.position,
     required this.scene,
+    this.heading,
     this.width = 168,
     this.mapHeightMax = 104,
   });
 
   @override
   Widget build(BuildContext context) {
+    final headingListenable = heading;
+    final Listenable positionAndHeading = headingListenable == null
+        ? position
+        : Listenable.merge([position, headingListenable]);
     return ValueListenableBuilder<MiniMapScene>(
       valueListenable: scene,
       builder: (context, sceneValue, _) {
@@ -35,9 +44,9 @@ class MiniMap extends StatelessWidget {
           64.0,
           mapHeightMax,
         );
-        return ValueListenableBuilder<Vector2>(
-          valueListenable: position,
-          builder: (context, positionValue, _) => Container(
+        return ListenableBuilder(
+          listenable: positionAndHeading,
+          builder: (context, _) => Container(
             width: width,
             padding: const EdgeInsets.fromLTRB(7, 6, 7, 7),
             decoration: BoxDecoration(
@@ -84,7 +93,8 @@ class MiniMap extends StatelessWidget {
                     child: CustomPaint(
                       painter: MiniMapPainter(
                         scene: sceneValue,
-                        position: positionValue,
+                        position: position.value,
+                        heading: headingListenable?.value,
                       ),
                       size: Size(width - 14, mapHeight),
                     ),
@@ -102,8 +112,9 @@ class MiniMap extends StatelessWidget {
 class MiniMapPainter extends CustomPainter {
   final MiniMapScene scene;
   final Vector2 position;
+  final double? heading;
 
-  MiniMapPainter({required this.scene, required this.position});
+  MiniMapPainter({required this.scene, required this.position, this.heading});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -159,33 +170,68 @@ class MiniMapPainter extends CustomPainter {
       );
     }
 
-    // The player: a ring plus a dot, drawn at a constant on-screen size.
-    // Kept small so it doesn't cover nearby buildings/doors.
+    // The player: a soft ring, a view cone in the facing direction and an
+    // arrow marking which way the player looks. Drawn at a constant
+    // on-screen size so it never covers nearby buildings or doors.
+    final center = Offset(position.x, position.y);
+    final dir = heading;
+    if (dir != null) {
+      final canvasAngle = dir - math.pi / 2;
+      final coneRadius = 46 / scale;
+      final coneRect = Rect.fromCircle(center: center, radius: coneRadius);
+      final cone = Path()
+        ..moveTo(center.dx, center.dy)
+        ..arcTo(coneRect, canvasAngle - 0.52, 1.04, false)
+        ..close();
+      canvas.drawPath(cone, Paint()..color = const Color(0x4DFFD966));
+    }
     canvas.drawCircle(
-      Offset(position.x, position.y),
+      center,
       12 / scale,
       Paint()..color = const Color(0x66FFFFFF),
     );
+    canvas.drawCircle(center, 6 / scale, Paint()..color = const Color(0xFFFF3B30));
     canvas.drawCircle(
-      Offset(position.x, position.y),
-      6 / scale,
-      Paint()..color = const Color(0xFFFF3B30),
-    );
-    canvas.drawCircle(
-      Offset(position.x, position.y),
+      center,
       6 / scale,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2 / scale
         ..color = Colors.white,
     );
+    if (dir != null) {
+      canvas.save();
+      canvas.translate(position.x, position.y);
+      canvas.rotate(dir);
+      final arrow = Path()
+        ..moveTo(0, -15 / scale)
+        ..lineTo(6 / scale, 5 / scale)
+        ..lineTo(0, 2 / scale)
+        ..lineTo(-6 / scale, 5 / scale)
+        ..close();
+      canvas.drawPath(
+        arrow,
+        Paint()..color = const Color(0xFFFF3B30),
+      );
+      canvas.drawPath(
+        arrow,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4 / scale
+          ..strokeJoin = StrokeJoin.round
+          ..color = Colors.white,
+      );
+      canvas.restore();
+    }
 
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(MiniMapPainter oldDelegate) =>
-      oldDelegate.position != position || oldDelegate.scene != scene;
+      oldDelegate.position != position ||
+      oldDelegate.scene != scene ||
+      oldDelegate.heading != heading;
 }
 
 /// Cached label painters (see interior drawCenteredLabel rationale).

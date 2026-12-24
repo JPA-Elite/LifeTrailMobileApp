@@ -147,8 +147,15 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (touch == null) return;
     touch.pos = e.position;
     // Single free finger dragging the open map: pan the camera so the
-    // user can explore. Joystick drags are excluded.
-    if (_touches.length == 1 && !touch.joystick) {
+    // user can explore. Joystick drags are excluded, but in first-person
+    // view a second free finger still turns the view while the joystick
+    // is held for walking or running.
+    if (!touch.joystick &&
+        (_touches.length == 1 ||
+            ((_game?.firstPerson ?? false) &&
+                _touches.values.every(
+                  (t) => identical(t, touch) || t.joystick,
+                )))) {
       _game?.panBy(e.delta);
       return;
     }
@@ -1193,6 +1200,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                     child: MiniMap(
                       position: game.playerMapPosition,
                       scene: game.miniMapScene,
+                      heading: game.playerMapHeading,
                     ),
                   )
                 : null,
@@ -1348,6 +1356,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       builder: (_) => _PhoneSheet(
         position: game.playerMapPosition,
         scene: game.miniMapScene,
+        heading: game.playerMapHeading,
       ),
     ).then((_) {
       if (mounted) {
@@ -1396,6 +1405,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       child: MiniMap(
                         position: game.playerMapPosition,
                         scene: game.miniMapScene,
+                        heading: game.playerMapHeading,
                         width: (size.width - 24).clamp(280.0, 900.0),
                         mapHeightMax: size.height - 120,
                       ),
@@ -2079,8 +2089,13 @@ class _LocationPanel extends ConsumerWidget {
 class _PhoneSheet extends ConsumerWidget {
   final ValueListenable<Vector2> position;
   final ValueListenable<MiniMapScene> scene;
+  final ValueListenable<double> heading;
 
-  const _PhoneSheet({required this.position, required this.scene});
+  const _PhoneSheet({
+    required this.position,
+    required this.scene,
+    required this.heading,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2185,7 +2200,7 @@ class _PhoneSheet extends ConsumerWidget {
                               Icons.map_rounded,
                               'Map',
                               const Color(0xFF6AA84F),
-                              () => _phoneFullMap(context),
+                              () => _phoneFullMap(context, heading),
                             ),
                           ],
                         ),
@@ -2324,7 +2339,10 @@ class _PhoneSheet extends ConsumerWidget {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => app));
   }
 
-  void _phoneFullMap(BuildContext context) {
+  void _phoneFullMap(
+    BuildContext context,
+    ValueListenable<double> heading,
+  ) {
     final size = MediaQuery.of(context).size;
     showDialog(
       context: context,
@@ -2362,6 +2380,7 @@ class _PhoneSheet extends ConsumerWidget {
                       child: MiniMap(
                         position: position,
                         scene: scene,
+                        heading: heading,
                         width: (size.width - 24).clamp(280.0, 900.0),
                         mapHeightMax: size.height - 120,
                       ),

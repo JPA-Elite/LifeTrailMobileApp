@@ -178,6 +178,17 @@ class _Frame {
   late final Color skyHorizon;
   late final Color fog;
 
+  /// Shared sorting depth for the composite object currently being added
+  /// (a vehicle, an entrance gate, a tower). While set, every primitive
+  /// without its own sort key uses this value, so the parts of one moving
+  /// object keep a fixed order and never swap against each other or against
+  /// the thing behind them.
+  double? objectDepth;
+
+  /// True distance from the camera to the composite object, used to pick
+  /// simpler geometry when the object is far away.
+  double? objectDistance;
+
   /// Screen y where the sky meets the ground/ceiling.
   double get horizonY => cam.horizonY;
 
@@ -292,6 +303,37 @@ double _rectDistance(_Cam cam, Rect r) {
   return math.sqrt(dx * dx + dy * dy);
 }
 
+/// Cheap horizontal view-cone test for a world-space bounding circle.
+/// Returns false when the whole object is behind the camera, past
+/// [maxDistance], or well outside the left/right edges of the screen. Lets
+/// the renderer skip building geometry for things the player cannot see.
+bool _inView(
+  _Frame f,
+  double x,
+  double y,
+  double radius, {
+  double maxDistance = 2600,
+}) {
+  final cam = f.cam;
+  final dx = x - cam.x;
+  final dy = y - cam.y;
+  final dep = dx * cam.fx + dy * cam.fy;
+  if (dep + radius < _Cam.near || dep - radius > maxDistance) return false;
+  final lat = dx * cam.rx + dy * cam.ry;
+  final tanHalf = (f.screen.width * 0.5 + 90) / cam.focal;
+  final limit = (dep < 0 ? 0.0 : dep) * tanHalf + radius;
+  return lat.abs() <= limit;
+}
+
+// Reusable paints for solid draw items. Canvas copies the paint settings on
+// each draw call, so one shared Paint per kind avoids allocating thousands
+// of Paint objects every frame.
+final Paint _fillPaint = Paint();
+final Paint _strokePaint = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeCap = StrokeCap.round;
+final Paint _texturePaint = Paint()..filterQuality = FilterQuality.medium;
+
 // ---------------------------------------------------------------------------
 // Draw items
 // ---------------------------------------------------------------------------
@@ -299,6 +341,25 @@ double _rectDistance(_Cam cam, Rect r) {
 abstract class _Item {
   double get depth;
   void paint(Canvas canvas);
+}
+
+/// Paints [items] back-to-front. Ties keep the order the items were added, so
+/// layers on one surface (wall, trim, window, glass) never swap between
+/// frames when other objects enter or leave the scene.
+void _paintItems(Canvas canvas, List<_Item> items) {
+  final n = items.length;
+  final order = List<int>.generate(n, (i) => i);
+  order.sort((a, b) {
+    final da = items[a].depth;
+    final db = items[b].depth;
+    final fa = da.isFinite ? da : double.maxFinite;
+    final fb = db.isFinite ? db : double.maxFinite;
+    final c = fb.compareTo(fa);
+    return c != 0 ? c : a.compareTo(b);
+  });
+  for (final i in order) {
+    items[i].paint(canvas);
+  }
 }
 
 /// A stroked detail path clipped to the polygon it belongs to (brick
@@ -326,17 +387,15 @@ class _PolyItem implements _Item {
 
   @override
   void paint(Canvas canvas) {
-    canvas.drawPath(_path, Paint()..color = color);
+    canvas.drawPath(_path, _fillPaint..shader = null..color = color);
     if (_strokes.isEmpty) return;
     canvas.save();
     canvas.clipPath(_path);
     for (final s in _strokes) {
       canvas.drawPath(
         s.path,
-        Paint()
-          ..style = PaintingStyle.stroke
+        _strokePaint
           ..strokeWidth = s.strokeWidth
-          ..strokeCap = StrokeCap.round
           ..color = s.color,
       );
     }
@@ -393,38 +452,140 @@ class _TexturedPolyItem implements _Item {
     // behind them untouched.
     final d = darken.clamp(0.0, 1.0);
     final fog = fogAmount.clamp(0.0, 1.0);
-    var paint = tile ? image.tilePaint : image.paint;
-    if (d > 0.001 || fog > 0.001) {
-      double channel(Color c, int shift) =>
-          ((c.toARGB32() >> shift) & 0xFF) / 255;
-      const dark = Color(0xFF121826);
-      final darkR = channel(dark, 16);
-      final darkG = channel(dark, 8);
-      final darkB = channel(dark, 0);
-      final fogR = channel(fogColor, 16);
-      final fogG = channel(fogColor, 8);
-      final fogB = channel(fogColor, 0);
-      final keep = (1 - d) * (1 - fog);
-      final addR = (darkR * d * (1 - fog) + fogR * fog) * 255;
-      final addG = (darkG * d * (1 - fog) + fogG * fog) * 255;
-      final addB = (darkB * d * (1 - fog) + fogB * fog) * 255;
-      paint = Paint()
-        ..shader = tile ? image.tileShader : image.shader
-        ..filterQuality = FilterQuality.medium
-        ..colorFilter = ColorFilter.matrix([
-          keep, 0, 0, 0, addR, //
-          0, keep, 0, 0, addG, //
-          0, 0, keep, 0, addB, //
-          0, 0, 0, 1, 0, //
-        ]);
+    final _TexturePaint tp = d > 0.001 || fog > 0.001
+        ? _shadedTexturePaint(image, d, fog, fogColor, tile)
+        : (tile
+              ? _TexturePaint(image.tilePaint, image.tileShader)
+              : _TexturePaint(image.paint, image.shader));
+    if (tp.shader == null) {
+      canvas.drawVertices(vertices, BlendMode.srcOver, tp.paint);
+    } else {
+      _texturePaint
+        ..shader = tp.shader
+        ..colorFilter = tp.paint.colorFilter;
+      canvas.drawVertices(vertices, BlendMode.srcOver, _texturePaint);
     }
-    canvas.drawVertices(vertices, BlendMode.srcOver, paint);
+  }
+}
+
+/// Maps the unit square (0,0), (1,0), (1,1), (0,1) onto [dst] in that order.
+/// Returns the 3x3 homography in row-major order (a, b, c, d, e, f, g, h, 1),
+/// where x' = (a*u + b*v + c) / (g*u + h*v + 1) and y' is the same with d,e,f.
+List<double> _squareToQuad(List<Offset> dst) {
+  final x0 = dst[0].dx, y0 = dst[0].dy;
+  final x1 = dst[1].dx, y1 = dst[1].dy;
+  final x2 = dst[2].dx, y2 = dst[2].dy;
+  final x3 = dst[3].dx, y3 = dst[3].dy;
+  final dx1 = x1 - x2;
+  final dx2 = x3 - x2;
+  final dy1 = y1 - y2;
+  final dy2 = y3 - y2;
+  final sx = x0 - x1 + x2 - x3;
+  final sy = y0 - y1 + y2 - y3;
+  var g = 0.0;
+  var h = 0.0;
+  if (sx.abs() > 1e-6 || sy.abs() > 1e-6) {
+    final den = dx1 * dy2 - dx2 * dy1;
+    if (den.abs() > 1e-9) {
+      g = (sx * dy2 - dx2 * sy) / den;
+      h = (dx1 * sy - sx * dy1) / den;
+    }
+  }
+  final a = x1 - x0 + g * x1;
+  final b = x3 - x0 + h * x3;
+  final d = y1 - y0 + g * y1;
+  final e = y3 - y0 + h * y3;
+  return [a, b, x0, d, e, y0, g, h, 1];
+}
+
+/// Screen quad drawn as a perspective-correct image: the picture's pixels are
+/// mapped through a homography, so a wall or prop panel seen up close or at
+/// a side angle keeps straight lines instead of shearing.
+class _PerspectiveImageItem implements _Item {
+  _PerspectiveImageItem({
+    required this.transform,
+    required this.image,
+    required this.depth,
+    required this.darken,
+    required this.fogColor,
+    required this.fogAmount,
+  });
+
+  final Float64List transform;
+  final _AssetImage image;
+  @override
+  final double depth;
+  final double darken;
+  final Color fogColor;
+  final double fogAmount;
+
+  @override
+  void paint(Canvas canvas) {
+    final paint = _spritePaint(
+      image,
+      darken: darken,
+      fogColor: fogColor,
+      fogAmount: fogAmount,
+    );
+    canvas.save();
+    canvas.transform(transform);
+    canvas.drawImage(image.image, Offset.zero, paint);
+    canvas.restore();
   }
 }
 
 // ---------------------------------------------------------------------------
 // Image assets (the same sprites the top-down view shows)
 // ---------------------------------------------------------------------------
+
+class _TexturePaint {
+  _TexturePaint(this.paint, this.shader);
+  final Paint paint;
+  final ui.ImageShader? shader;
+}
+
+// Small cache for tinted/hazed texture paints. Fog changes smoothly with
+// distance, so amounts are snapped to 1/100 steps to keep the cache small.
+final Map<int, Paint> _texturePaintCache = {};
+
+_TexturePaint _shadedTexturePaint(
+  _AssetImage image,
+  double d,
+  double fog,
+  Color fogColor,
+  bool tile,
+) {
+  final key =
+      (identityHashCode(image) * 31 + identityHashCode(fogColor)) * 100000 +
+      d.round() * 100 +
+      fog.round();
+  final cached = _texturePaintCache[key];
+  if (cached != null) return _TexturePaint(cached, null);
+  double channel(Color c, int shift) => ((c.toARGB32() >> shift) & 0xFF) / 255;
+  const dark = Color(0xFF121826);
+  final darkR = channel(dark, 16);
+  final darkG = channel(dark, 8);
+  final darkB = channel(dark, 0);
+  final fogR = channel(fogColor, 16);
+  final fogG = channel(fogColor, 8);
+  final fogB = channel(fogColor, 0);
+  final keep = (1 - d) * (1 - fog);
+  final addR = (darkR * d * (1 - fog) + fogR * fog) * 255;
+  final addG = (darkG * d * (1 - fog) + fogG * fog) * 255;
+  final addB = (darkB * d * (1 - fog) + fogB * fog) * 255;
+  final paint = Paint()
+    ..shader = tile ? image.tileShader : image.shader
+    ..filterQuality = FilterQuality.medium
+    ..colorFilter = ColorFilter.matrix([
+      keep, 0, 0, 0, addR, //
+      0, keep, 0, 0, addG, //
+      0, 0, keep, 0, addB, //
+      0, 0, 0, 1, 0, //
+    ]);
+  if (_texturePaintCache.length > 400) _texturePaintCache.clear();
+  _texturePaintCache[key] = paint;
+  return _TexturePaint(paint, null);
+}
 
 class _AssetImage {
   _AssetImage(this.image, this.width, this.height);
@@ -558,6 +719,190 @@ _TexturedPolyItem? _texturedPoly(
   );
 }
 
+/// Adds an upright textured quad (wall facade, prop panel) as a draw item with
+/// perspective-correct texture mapping. A quad that crosses the camera's near
+/// plane is split until its visible pieces are fully in front, so close walls
+/// stay undistorted. Returns true when at least one piece was added.
+bool _addTexturedQuad(
+  List<_Item> items,
+  _Frame f,
+  List<_V> vs,
+  List<Offset> uvs,
+  _AssetImage image, {
+  double darken = 0,
+  double depthBias = 0,
+  double? sortDepth,
+  int level = 0,
+}) {
+  if (vs.length != 4 || uvs.length != 4) return false;
+  if (!vs.any((v) => v.dep >= _Cam.near)) return false;
+  final allFront = vs.every((v) => v.dep >= _Cam.near);
+  if (!allFront) {
+    if (level < 12) {
+      final depthU =
+          (vs[0].dep - vs[1].dep).abs() + (vs[3].dep - vs[2].dep).abs();
+      final depthV =
+          (vs[0].dep - vs[3].dep).abs() + (vs[1].dep - vs[2].dep).abs();
+      _V midV(int a, int b) => _V(
+        (vs[a].lat + vs[b].lat) / 2,
+        (vs[a].dep + vs[b].dep) / 2,
+        (vs[a].dz + vs[b].dz) / 2,
+        (vs[a].hdep + vs[b].hdep) / 2,
+      );
+      Offset midUv(int a, int b) => Offset(
+        (uvs[a].dx + uvs[b].dx) / 2,
+        (uvs[a].dy + uvs[b].dy) / 2,
+      );
+      var added = false;
+      if (depthU >= depthV) {
+        final m01 = midV(0, 1);
+        final m32 = midV(3, 2);
+        final u01 = midUv(0, 1);
+        final u32 = midUv(3, 2);
+        added |=
+            _addTexturedQuad(
+              items,
+              f,
+              [vs[0], m01, m32, vs[3]],
+              [uvs[0], u01, u32, uvs[3]],
+              image,
+              darken: darken,
+              depthBias: depthBias,
+              level: level + 1,
+            );
+        added |=
+            _addTexturedQuad(
+              items,
+              f,
+              [m01, vs[1], vs[2], m32],
+              [u01, uvs[1], uvs[2], u32],
+              image,
+              darken: darken,
+              depthBias: depthBias,
+              level: level + 1,
+            );
+      } else {
+        final m03 = midV(0, 3);
+        final m12 = midV(1, 2);
+        final u03 = midUv(0, 3);
+        final u12 = midUv(1, 2);
+        added |=
+            _addTexturedQuad(
+              items,
+              f,
+              [vs[0], vs[1], m12, m03],
+              [uvs[0], uvs[1], u12, u03],
+              image,
+              darken: darken,
+              depthBias: depthBias,
+              level: level + 1,
+            );
+        added |=
+            _addTexturedQuad(
+              items,
+              f,
+              [m03, m12, vs[2], vs[3]],
+              [u03, u12, uvs[2], uvs[3]],
+              image,
+              darken: darken,
+              depthBias: depthBias,
+              level: level + 1,
+            );
+      }
+      return added;
+    }
+    // Tiny leftover cell that still crosses the plane: clip and draw affine.
+    final item = _texturedPoly(f, vs, uvs, image, darken: darken);
+    if (item == null) return false;
+    items.add(item);
+    return true;
+  }
+  final cam = f.cam;
+  final pts = [for (final v in vs) cam.project(v)];
+  for (final p in pts) {
+    if (!p.dx.isFinite || !p.dy.isFinite) return false;
+  }
+  if (!_onScreen(pts, f.screen)) return false;
+  // Match each projected corner with its texture corner. The piece is an
+  // axis-aligned sub-rectangle of the texture, so compare each UV with the
+  // middle of its own range (not the texture's 0.5 mark, which mislabels
+  // pieces that sit entirely in one half of the image).
+  var umin = uvs[0].dx, umax = uvs[0].dx;
+  var vmin = uvs[0].dy, vmax = uvs[0].dy;
+  for (final uv in uvs) {
+    if (uv.dx < umin) umin = uv.dx;
+    if (uv.dx > umax) umax = uv.dx;
+    if (uv.dy < vmin) vmin = uv.dy;
+    if (uv.dy > vmax) vmax = uv.dy;
+  }
+  final umid = (umin + umax) / 2;
+  final vmid = (vmin + vmax) / 2;
+  Offset? tl, tr, br, bl;
+  for (var i = 0; i < 4; i++) {
+    final left = uvs[i].dx <= umid;
+    final top = uvs[i].dy <= vmid;
+    if (left && top) {
+      tl = pts[i];
+    } else if (!left && top) {
+      tr = pts[i];
+    } else if (!left && !top) {
+      br = pts[i];
+    } else {
+      bl = pts[i];
+    }
+  }
+  final depth = (sortDepth ?? f.objectDepth ?? _polyDepth(vs)) - depthBias;
+  if (!depth.isFinite) return false;
+  if (tl == null || tr == null || br == null || bl == null) {
+    final item = _texturedPoly(
+      f,
+      vs,
+      uvs,
+      image,
+      darken: darken,
+      sortDepth: depth,
+    );
+    if (item == null) return false;
+    items.add(item);
+    return true;
+  }
+  final h = _squareToQuad([tl, tr, br, bl]);
+  for (final v in h) {
+    if (!v.isFinite) return false;
+  }
+  // A projection that folds back on itself (denominator crossing zero)
+  // would mirror the image, so reject it instead of drawing a jumbled wall.
+  for (final p in const [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]) {
+    if (h[6] * p.$1 + h[7] * p.$2 + 1 <= 0.01) return false;
+  }
+  final iw = image.width;
+  final ih = image.height;
+  if (iw <= 0 || ih <= 0) return false;
+  // Column-major 4x4 mapping image pixels to screen through the homography.
+  final m = Float64List(16);
+  m[0] = h[0] / iw;
+  m[4] = h[1] / ih;
+  m[12] = h[2];
+  m[1] = h[3] / iw;
+  m[5] = h[4] / ih;
+  m[13] = h[5];
+  m[3] = h[6] / iw;
+  m[7] = h[7] / ih;
+  m[10] = 1;
+  m[15] = h[8];
+  items.add(
+    _PerspectiveImageItem(
+      transform: m,
+      image: image,
+      depth: depth,
+      darken: darken,
+      fogColor: f.fog,
+      fogAmount: f.fogAmount(depth),
+    ),
+  );
+  return true;
+}
+
 /// A 2D picture standing upright on a ground point, always facing the
 /// camera (Doom-style billboard). Painted in world units with the origin at
 /// the ground contact and negative y going up.
@@ -585,6 +930,117 @@ class _BillboardItem implements _Item {
     paintLocal(canvas);
     canvas.restore();
   }
+}
+
+/// Paint that draws an already-decoded sprite with optional darkening and
+/// distance haze (same colour-matrix tint as textured polygons).
+Paint _spritePaint(
+  _AssetImage image, {
+  double darken = 0,
+  required Color fogColor,
+  required double fogAmount,
+}) {
+  final paint = Paint()..filterQuality = FilterQuality.medium;
+  final d = darken.clamp(0.0, 1.0);
+  final fog = fogAmount.clamp(0.0, 1.0);
+  if (d > 0.001 || fog > 0.001) {
+    double channel(Color c, int shift) =>
+        ((c.toARGB32() >> shift) & 0xFF) / 255;
+    const dark = Color(0xFF121826);
+    final darkR = channel(dark, 16);
+    final darkG = channel(dark, 8);
+    final darkB = channel(dark, 0);
+    final fogR = channel(fogColor, 16);
+    final fogG = channel(fogColor, 8);
+    final fogB = channel(fogColor, 0);
+    final keep = (1 - d) * (1 - fog);
+    final addR = (darkR * d * (1 - fog) + fogR * fog) * 255;
+    final addG = (darkG * d * (1 - fog) + fogG * fog) * 255;
+    final addB = (darkB * d * (1 - fog) + fogB * fog) * 255;
+    paint.colorFilter = ColorFilter.matrix([
+      keep, 0, 0, 0, addR, //
+      0, keep, 0, 0, addG, //
+      0, 0, keep, 0, addB, //
+      0, 0, 0, 1, 0, //
+    ]);
+  }
+  return paint;
+}
+
+/// Draws a painted sprite asset as an upright, camera-facing cutout standing
+/// on the ground at ([x], [y]). [width] and [height] are in world units;
+/// when [height] is null it follows the image's own aspect ratio. Returns
+/// false while the image is still decoding (caller keeps its fallback).
+bool _addSpriteBillboard(
+  List<_Item> items,
+  _Frame f, {
+  required String asset,
+  required double x,
+  required double y,
+  required double width,
+  double? height,
+  double z0 = 0,
+  double depthBias = 0.12,
+  double darken = 0,
+  double maxDistance = 2200,
+  double sway = 0,
+  bool shadow = false,
+}) {
+  final img = _assetImage(asset);
+  if (img == null) return false;
+  final w = width;
+  final h = height ?? width * img.aspect;
+  if (w <= 0 || h <= 0) return false;
+  final cam = f.cam;
+  final c = cam.toCam(x, y, z0);
+  if (c.dep < _Cam.near || c.dep > maxDistance) return false;
+  final p = cam.project(c);
+  final scale = cam.focal / c.dep;
+  final halfPx = w * scale / 2 + 8;
+  if (p.dx + halfPx < 0 || p.dx - halfPx > f.screen.width) return false;
+  if (p.dy - h * scale > f.screen.height + 30 || p.dy < -40) return false;
+  final depth = c.hdep - depthBias;
+  if (shadow && z0 <= 0.5) {
+    // Soft contact shadow on the floor so the cutout does not float.
+    _addGroundDisc(
+      items,
+      f,
+      cx: x,
+      cy: y,
+      radius: math.max(w * 0.34, 12.0),
+      z: 0.35,
+      color: const Color(0x33000000),
+      squashY: 0.45,
+      bias: depthBias - 0.05,
+    );
+  }
+  final paint = _spritePaint(
+    img,
+    darken: darken,
+    fogColor: f.fog,
+    fogAmount: f.fogAmount(depth),
+  );
+  final src = Rect.fromLTWH(0, 0, img.width, img.height);
+  items.add(
+    _BillboardItem(
+      px: p.dx,
+      py: p.dy,
+      scale: scale,
+      depth: depth,
+      paintLocal: (canvas) {
+        if (sway != 0) {
+          canvas.rotate(math.sin(f.time * 1.35 + x * 0.047) * sway);
+        }
+        canvas.drawImageRect(
+          img.image,
+          src,
+          Rect.fromLTWH(-w / 2, -h, w, h),
+          paint,
+        );
+      },
+    ),
+  );
+  return true;
 }
 
 /// Text drawn at a screen point, optionally inside a rounded chip.
@@ -620,7 +1076,7 @@ class _LabelItem implements _Item {
   void paint(Canvas canvas) {
     final bg = _bg;
     if (bg != null) {
-      canvas.drawPath(bg, Paint()..color = background);
+      canvas.drawPath(bg, _fillPaint..shader = null..color = background);
     }
     painter.paint(
       canvas,
@@ -779,16 +1235,9 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
             _wrap(c.$1 * span - f.cam.yaw * 55 + f.time * c.$4, span) - 130;
         final y = horizonY * c.$2;
         final s = c.$3;
-        final bounds = Rect.fromCenter(
-          center: Offset(x, y - 12 * s),
-          width: 190 * s,
-          height: 100 * s,
-        );
-        canvas.saveLayer(
-          bounds,
-          Paint()..color = cloudColor.withValues(alpha: 0.5),
-        );
-        final paint = Paint()..color = cloudColor;
+        // Soft cloud: no saveLayer (an offscreen layer per cloud every
+        // frame is costly on phones); semi-transparent ovals read the same.
+        final paint = _fillPaint..shader = null..color = cloudColor.withValues(alpha: 0.55);
         canvas.drawOval(
           Rect.fromCenter(center: Offset(x, y), width: 150 * s, height: 34 * s),
           paint,
@@ -809,7 +1258,6 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
           ),
           paint,
         );
-        canvas.restore();
       }
       if (f.period == DayPeriod.evening) {
         final sun = Offset(w * 0.5, horizonY);
@@ -984,9 +1432,14 @@ void _paintGroundLayers(Canvas canvas, _Frame f, List<_GroundSpec> specs) {
   final cam = f.cam;
   final draws = <(_GroundSpec, double)>[];
   for (final s in specs) {
-    if (_rectDistance(cam, s.rect) > 3200) continue;
-    final dx = s.rect.center.dx - cam.x;
-    final dy = s.rect.center.dy - cam.y;
+    final r = s.rect;
+    if (!_inView(f, r.center.dx, r.center.dy,
+        math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 40,
+        maxDistance: 3200)) {
+      continue;
+    }
+    final dx = r.center.dx - cam.x;
+    final dy = r.center.dy - cam.y;
     draws.add((s, math.sqrt(dx * dx + dy * dy)));
   }
   draws.sort((a, b) {
@@ -1007,7 +1460,7 @@ void _paintGroundLayers(Canvas canvas, _Frame f, List<_GroundSpec> specs) {
     final depth = _polyDepth(vs);
     canvas.drawPath(
       Path()..addPolygon(pts, true),
-      Paint()..color = f.fogged(d.$1.color, depth),
+      _fillPaint..shader = null..color = f.fogged(d.$1.color, depth),
     );
   }
 }
@@ -1029,8 +1482,8 @@ void _paintGrassGround(
   canvas.drawRect(base, Paint()..color = const Color(0xFF6F9155));
   if (grass == null) return;
   final cam = f.cam;
-  const cell = 320.0;
-  const radius = 1600.0;
+  const cell = 480.0;
+  const radius = 1760.0;
   const tile = 256.0;
   final i0 = ((cam.x - radius) / cell).floor();
   final i1 = ((cam.x + radius) / cell).ceil();
@@ -1157,6 +1610,7 @@ void _addWallQuad(
   Color color, {
   double bias = 0.0,
   double? sortDepth,
+  double? fogDepth,
 }) {
   if (u1 <= u0 || z1 <= z0) return;
   final cam = f.cam;
@@ -1176,9 +1630,9 @@ void _addWallQuad(
   ];
   final pts = _projectPoly(cam, vs);
   if (pts == null || !_onScreen(pts, f.screen)) return;
-  final depth = (sortDepth ?? _polyDepth(vs)) - bias;
+  final depth = (sortDepth ?? f.objectDepth ?? _polyDepth(vs)) - bias;
   if (!depth.isFinite) return;
-  items.add(_PolyItem(pts, f.fogged(color, depth), depth));
+  items.add(_PolyItem(pts, f.fogged(color, fogDepth ?? depth), depth));
 }
 
 // ---------------------------------------------------------------------------
@@ -1241,15 +1695,14 @@ void _addMarker(List<_Item> items, _Frame f, double wx, double wy, double wz) {
         canvas.drawCircle(
           Offset.zero,
           4.5 + 2.5 * pulse + 1.0,
-          Paint()
+          _strokePaint
             ..color = Colors.white.withValues(alpha: 40 + 120 * (1 - pulse))
-            ..style = PaintingStyle.stroke
             ..strokeWidth = 1.4,
         );
         canvas.drawCircle(
           Offset.zero,
           1.8,
-          Paint()..color = Colors.white.withValues(alpha: 0.86),
+          _fillPaint..shader = null..color = Colors.white.withValues(alpha: 0.86),
         );
       },
     ),
@@ -1278,7 +1731,12 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
   // fishing area, amusement park).
   for (final b in town.buildings) {
     if (_isOpenLot(b.location.id)) {
-      _paintOpenLotGround(canvas, f, b.location);
+      final loc = b.location;
+      final radius = math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 80;
+      if (_inView(f, loc.x + loc.w * 0.5, loc.y + loc.h * 0.5, radius,
+          maxDistance: 2400)) {
+        _paintOpenLotGround(canvas, f, loc);
+      }
     }
   }
 
@@ -1298,6 +1756,7 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
   }
   for (final g in town.gates) {
     _addGate(items, f, g);
+    _addGateEntryArrow(items, f, g);
   }
   for (final prop in town.streetProps) {
     _addStreetProp(items, f, prop);
@@ -1324,9 +1783,6 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
     _addSignal(items, f, s);
   }
 
-  items.sort((a, b) => b.depth.compareTo(a.depth));
-  for (final it in items) {
-    it.paint(canvas);
-  }
+  _paintItems(canvas, items);
 }
 

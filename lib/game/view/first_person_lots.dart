@@ -23,9 +23,15 @@ void _addCylinder(
   if (z1 <= z0 || radius <= 0.01) return;
   final rt = radiusTop < 0 ? radius : radiusTop;
   final cam = f.cam;
-  for (var i = 0; i < segments; i++) {
-    final a0 = i * 2 * math.pi / segments;
-    final a1 = (i + 1) * 2 * math.pi / segments;
+  final dist = math.sqrt(
+    (cx - cam.x) * (cx - cam.x) + (cy - cam.y) * (cy - cam.y),
+  );
+  final segs = dist < 500 ? segments : (dist < 1200 ? math.max(8, segments * 2 ~/ 3) : math.max(6, segments ~/ 2));
+  const shadeLevels = [0.68, 0.79, 0.89, 0.97];
+  final polys = <(List<_P3>, Color)>[];
+  for (var i = 0; i < segs; i++) {
+    final a0 = i * 2 * math.pi / segs;
+    final a1 = (i + 1) * 2 * math.pi / segs;
     final am = (a0 + a1) / 2;
     final nx = math.cos(am);
     final ny = math.sin(am);
@@ -35,16 +41,25 @@ void _addCylinder(
     final p1 = (cx + math.cos(a1) * radius, cy + math.sin(a1) * radius);
     final q0 = (cx + math.cos(a0) * rt, cy + math.sin(a0) * rt);
     final q1 = (cx + math.cos(a1) * rt, cy + math.sin(a1) * rt);
-    final shade = 0.76 + 0.16 * ny + 0.08 * nx;
-    final c = _shaded(color, shade.clamp(0.62, 1.0));
-    final mid = ((p0.$1 + p1.$1) / 2, (p0.$2 + p1.$2) / 2);
-    final depth = cam.depthOf(mid.$1, mid.$2);
-    _addWorldPoly(
+    final shade = (0.76 + 0.16 * ny + 0.08 * nx).clamp(0.62, 1.0);
+    final bin = (((shade - 0.62) / 0.38) * 3).round().clamp(0, 3);
+    final c = _shaded(color, shadeLevels[bin]);
+    polys.add((
+      [
+        (p0.$1, p0.$2, z0),
+        (p1.$1, p1.$2, z0),
+        (q1.$1, q1.$2, z1),
+        (q0.$1, q0.$2, z1),
+      ],
+      c,
+    ));
+  }
+  if (polys.isNotEmpty) {
+    _addPolyBatch(
       items,
       f,
-      [(p0.$1, p0.$2, z0), (p1.$1, p1.$2, z0), (q1.$1, q1.$2, z1), (q0.$1, q0.$2, z1)],
-      c,
-      sortDepth: depth,
+      polys,
+      sortDepth: cam.depthOf(cx, cy),
       bias: bias,
     );
   }
@@ -254,6 +269,8 @@ void _addFlowerPatch(
     Color(0xFFF08A4B),
     Color(0xFFE85D75),
   ];
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
   // Low leafy mound.
   _addCylinder(
     items,
@@ -265,9 +282,10 @@ void _addFlowerPatch(
     z1: 7,
     color: const Color(0xFF4F7F45),
     topColor: const Color(0xFF5E8F50),
-    segments: 12,
+    segments: dist < 600 ? 10 : 7,
   );
-  for (var i = 0; i < 18; i++) {
+  final petalsCount = dist < 500 ? 10 : (dist < 900 ? 5 : 0);
+  for (var i = 0; i < petalsCount; i++) {
     final a = rnd.nextDouble() * math.pi * 2;
     final rr = math.sqrt(rnd.nextDouble()) * radius * 0.8;
     final fx = x + math.cos(a) * rr;
@@ -288,21 +306,23 @@ void _addFlowerPatch(
     );
   }
   // A couple of taller blossom clumps.
-  for (var i = 0; i < 3; i++) {
-    final a = rnd.nextDouble() * math.pi * 2;
-    final fx = x + math.cos(a) * radius * 0.45;
-    final fy = y + math.sin(a) * radius * 0.45;
-    _addSphere(
-      items,
-      f,
-      fx,
-      fy,
-      14,
-      radius * 0.2,
-      const Color(0xFF4C8C44),
-      bias: 0.14,
-      highlight: 0.4,
-    );
+  if (dist < 650) {
+    for (var i = 0; i < 2; i++) {
+      final a = rnd.nextDouble() * math.pi * 2;
+      final fx = x + math.cos(a) * radius * 0.45;
+      final fy = y + math.sin(a) * radius * 0.45;
+      _addSphere(
+        items,
+        f,
+        fx,
+        fy,
+        14,
+        radius * 0.2,
+        const Color(0xFF4C8C44),
+        bias: 0.14,
+        highlight: 0.4,
+      );
+    }
   }
 }
 
@@ -317,8 +337,12 @@ void _addPalmTree(
   final k = (size / 128.0).clamp(0.75, 1.2);
   final height = 128.0 * k;
   final rnd = math.Random(seed);
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
   // Curved trunk built from stacked tapered segments.
-  const segs = 7;
+  final segs = dist < 600 ? 7 : 5;
+  final treeDepth = cam.depthOf(x, y);
+  final trunkPolys = <(List<_P3>, Color)>[];
   var tx = x;
   var ty = y;
   final lean = (rnd.nextDouble() - 0.5) * 34 * k;
@@ -362,19 +386,20 @@ void _addPalmTree(
         (nx + sx * (w1 / math.max(w0, 0.01)), ny + sy * (w1 / math.max(w0, 0.01)), z1),
         (tx + sx, ty + sy, z0),
       ];
-      _addWorldPoly(
-        items,
-        f,
-        pts,
-        i.isEven ? c : _tone(c, -0.12),
-        sortDepth: f.cam.depthOf(mx, my),
-        bias: 0.1 + i * 0.01,
-      );
+      trunkPolys.add((pts, i.isEven ? c : _tone(c, -0.12)));
+      assert(mx.isFinite && my.isFinite);
     }
     assert(ux.isFinite && uy.isFinite && uz.isFinite);
     tx = nx;
     ty = ny;
   }
+  _addPolyBatch(
+    items,
+    f,
+    trunkPolys,
+    sortDepth: treeDepth,
+    bias: 0.1,
+  );
   // Ring of notches at the trunk top.
   _addSphere(
     items,
@@ -387,8 +412,11 @@ void _addPalmTree(
     bias: 0.2,
     highlight: 0.4,
   );
-  // Fronds arching out and drooping down.
-  const fronds = 9;
+  // Fronds arching out and drooping down. Leaflets are batched into one
+  // item so a palm costs a few draw calls instead of a hundred.
+  final fronds = dist < 650 ? 9 : 7;
+  final showLeaflets = dist < 1300;
+  final leafPolys = <(List<_P3>, Color)>[];
   for (var i = 0; i < fronds; i++) {
     final a = i * 2 * math.pi / fronds + rnd.nextDouble() * 0.3;
     final reach = (58 + rnd.nextDouble() * 16) * k;
@@ -397,7 +425,7 @@ void _addPalmTree(
     final dy = math.sin(a);
     final droop = 44 * k + rnd.nextDouble() * 12;
     final pts = <_P3>[];
-    const steps = 6;
+    final steps = dist < 650 ? 6 : 4;
     for (var s = 0; s <= steps; s++) {
       final t = s / steps;
       final r = reach * t;
@@ -413,9 +441,10 @@ void _addPalmTree(
       widthWorld: 12 * k,
       minPx: 1.8,
       maxPx: 18,
-      sortDepth: f.cam.depthOf(tx + dx * reach * 0.5, ty + dy * reach * 0.5),
+      sortDepth: treeDepth,
       bias: 0.24,
     );
+    if (!showLeaflets) continue;
     // Leaflets along the frond.
     for (var s = 1; s <= steps; s++) {
       final p = pts[s];
@@ -429,23 +458,18 @@ void _addPalmTree(
       final leaf = 13 * k * (1 - s / (steps + 2.2));
       final tipL = (p.$1 + px * leaf, p.$2 + py * leaf, p.$3 - 8 * k);
       final tipR = (p.$1 - px * leaf, p.$2 - py * leaf, p.$3 - 8 * k);
-      _addWorldPoly(
-        items,
-        f,
-        [prev, tipL, p],
-        _tone(baseColor, 0.08),
-        sortDepth: f.cam.depthOf(p.$1, p.$2),
-        bias: 0.26,
-      );
-      _addWorldPoly(
-        items,
-        f,
-        [prev, p, tipR],
-        _tone(baseColor, -0.12),
-        sortDepth: f.cam.depthOf(p.$1, p.$2),
-        bias: 0.25,
-      );
+      leafPolys.add(([prev, tipL, p], _tone(baseColor, 0.08)));
+      leafPolys.add(([prev, p, tipR], _tone(baseColor, -0.12)));
     }
+  }
+  if (leafPolys.isNotEmpty) {
+    _addPolyBatch(
+      items,
+      f,
+      leafPolys,
+      sortDepth: treeDepth,
+      bias: 0.26,
+    );
   }
   // Coconuts under the crown.
   for (var i = 0; i < 3; i++) {
@@ -872,14 +896,18 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
 // ---------------------------------------------------------------------------
 
 void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
-  final cam = f.cam;
   for (final b in town.buildings) {
     final loc = b.location;
     final rect = Rect.fromLTWH(loc.x, loc.y, loc.w, loc.h);
     if (_isOpenLot(loc.id)) {
       continue;
     }
-    if (_rectDistance(cam, rect) > 3200) continue;
+    final shadowRadius =
+        math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 50;
+    if (!_inView(f, rect.center.dx, rect.center.dy, shadowRadius,
+        maxDistance: 2400)) {
+      continue;
+    }
     // Cast shadow toward the north-west, plus a tight contact shadow at
     // the base of the walls.
     _paintRectShadow(
@@ -902,7 +930,9 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   // Trees and hedges: soft canopy ellipses.
   for (final prop in town.streetProps) {
     final d = prop.decoration;
-    if (cam.depthOf(d.x, d.y) > 2400) continue;
+    if (!_inView(f, d.x, d.y, math.max(36.0, d.size * 0.5), maxDistance: 2300)) {
+      continue;
+    }
     switch (d.kind) {
       case 'tree':
         final r = d.size * 0.36;
@@ -980,7 +1010,7 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   }
   for (final bin in town.trashBins) {
     final d = bin.decoration;
-    if (cam.depthOf(d.x, d.y) > 1500) continue;
+    if (!_inView(f, d.x, d.y, 30, maxDistance: 1500)) continue;
     _paintRectShadow(
       canvas,
       f,
@@ -992,11 +1022,14 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   }
   for (final atm in town.children.whereType<AtmProp>()) {
     final r = atm.toRect();
-    if (_rectDistance(cam, r) > 1600) continue;
+    if (!_inView(f, r.center.dx, r.center.dy, math.max(r.width, r.height) * 0.5 + 20,
+        maxDistance: 1600)) {
+      continue;
+    }
     _paintRectShadow(canvas, f, r.inflate(4), dx: -14, dy: -10, alpha: 0.24);
   }
   for (final g in town.gates) {
-    if (cam.depthOf(g.doorX, g.gateY) > 1500) continue;
+    if (!_inView(f, g.doorX, g.gateY, 130, maxDistance: 1500)) continue;
     final offset = EntranceGate.openHalf + EntranceGate.pillarW / 2 + 1;
     for (final side in const [-1.0, 1.0]) {
       _paintGroundEllipseShadow(
@@ -1026,7 +1059,9 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
     );
   }
   for (final s in town.signals) {
-    if (cam.depthOf(s.position.x, s.position.y) > 1500) continue;
+    if (!_inView(f, s.position.x, s.position.y, 24, maxDistance: 1500)) {
+      continue;
+    }
     _paintGroundEllipseShadow(
       canvas,
       f,
@@ -1042,7 +1077,11 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   // Vehicles: low rectangles under the bodies, pushed away from the sun.
   void vehicleShadow(VehicleComponent v) {
     final r = v.toRect();
-    if (_rectDistance(cam, r) > 2200) return;
+    if (!_inView(f, r.center.dx, r.center.dy,
+        math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 30,
+        maxDistance: 2100)) {
+      return;
+    }
     final length = math.max(r.width, r.height);
     final width = math.min(r.width, r.height);
     if (length > r.width) {
@@ -1072,7 +1111,9 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   // Pedestrians and NPCs: small soft blobs beneath their feet.
   for (final ped in town.pedestrians) {
     if (ped.isHit) continue;
-    if (cam.depthOf(ped.position.x, ped.position.y) > 1400) continue;
+    if (!_inView(f, ped.position.x, ped.position.y, 30, maxDistance: 1400)) {
+      continue;
+    }
     _paintGroundEllipseShadow(
       canvas,
       f,
@@ -1086,7 +1127,10 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
     );
   }
   for (final marker in town.children.whereType<NpcMarker>()) {
-    if (cam.depthOf(marker.position.x, marker.position.y) > 1500) continue;
+    if (!_inView(f, marker.position.x, marker.position.y, 30,
+        maxDistance: 1500)) {
+      continue;
+    }
     _paintGroundEllipseShadow(
       canvas,
       f,
@@ -1194,6 +1238,11 @@ void _addGazebo(
   double cy, {
   double radius = 68,
 }) {
+  final cam = f.cam;
+  final dist = math.sqrt(
+    (cx - cam.x) * (cx - cam.x) + (cy - cam.y) * (cy - cam.y),
+  );
+  final near = dist < 750;
   const stone = Color(0xFFD7CDB8);
   _addCylinder(
     items,
@@ -1222,9 +1271,9 @@ void _addGazebo(
       108,
       postColor,
       topColor: _tone(postColor, 0.1),
-      plinth: _tone(postColor, -0.22),
+      plinth: near ? _tone(postColor, -0.22) : null,
       plinthH: 8,
-      cornice: _tone(postColor, -0.1),
+      cornice: near ? _tone(postColor, -0.1) : null,
       corniceH: 4,
       drawTop: false,
     );
@@ -1260,18 +1309,20 @@ void _addGazebo(
       color: railC,
       topColor: _tone(railC, 0.14),
     );
-    for (var k = 1; k < 5; k++) {
-      final bx = x0 + (x1 - x0) * k / 5;
-      final by = y0 + (y1 - y0) * k / 5;
-      _addRectBlock(
-        items,
-        f,
-        Rect.fromCenter(center: Offset(bx, by), width: 2.6, height: 2.6),
-        12,
-        40,
-        _tone(railC, -0.08),
-        drawTop: false,
-      );
+    if (dist < 650) {
+      for (var k = 1; k < 5; k++) {
+        final bx = x0 + (x1 - x0) * k / 5;
+        final by = y0 + (y1 - y0) * k / 5;
+        _addRectBlock(
+          items,
+          f,
+          Rect.fromCenter(center: Offset(bx, by), width: 2.6, height: 2.6),
+          12,
+          40,
+          _tone(railC, -0.08),
+          drawTop: false,
+        );
+      }
     }
   }
   // Faceted roof: 8 triangular slopes alternating tones.
@@ -1294,14 +1345,16 @@ void _addGazebo(
       bias: 0.06,
     );
     // Eave fascia edge.
-    _addPolyline3D(
-      items,
-      f,
-      [p0, p1],
-      color: _tone(roofA, -0.3),
-      widthWorld: 3.4,
-      bias: 0.2,
-    );
+    if (dist < 950) {
+      _addPolyline3D(
+        items,
+        f,
+        [p0, p1],
+        color: _tone(roofA, -0.3),
+        widthWorld: 3.4,
+        bias: 0.2,
+      );
+    }
   }
   _addSphere(
     items,
@@ -1553,9 +1606,15 @@ void _addBeachUmbrella(
   );
   final apex = (x + tilt * 8, y - tilt * 4, 92.0);
   final rimZ = 68.0;
-  const segs = 10;
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
+  final segs = dist < 700 ? 10 : 7;
   final rimR = 76.0;
-  // Canopy cone built from wedge quads with alternating fabric colours.
+  final canopyDepth = cam.depthOf(x, y);
+  // Canopy cone batched into one draw item (two fabric tones).
+  final canopyPolys = <(List<_P3>, Color)>[];
+  final edgeA = <(_P3, _P3)>[];
+  final edgeB = <(_P3, _P3)>[];
   for (var i = 0; i < segs; i++) {
     final a0 = i * 2 * math.pi / segs;
     final a1 = (i + 1) * 2 * math.pi / segs;
@@ -1566,28 +1625,38 @@ void _addBeachUmbrella(
     final midX = (p0.$1 + p1.$1) / 2;
     final midY = (p0.$2 + p1.$2) / 2;
     final edge = (midX, midY, rimZ - 4);
-    _addWorldPoly(
+    canopyPolys.add(([p0, edge, apex], _shaded(c, 0.9)));
+    canopyPolys.add(([edge, p1, apex], _shaded(c, 0.96)));
+    if (dist < 900) {
+      final segsList = i.isEven ? edgeA : edgeB;
+      segsList.add((p0, edge));
+      segsList.add((edge, p1));
+    }
+  }
+  _addPolyBatch(items, f, canopyPolys, sortDepth: canopyDepth, bias: 0.1);
+  if (edgeA.isNotEmpty) {
+    _addLineBatch3D(
       items,
       f,
-      [p0, edge, apex],
-      _shaded(c, 0.9),
-      bias: 0.1,
-    );
-    _addWorldPoly(
-      items,
-      f,
-      [edge, p1, apex],
-      _shaded(c, 0.96),
-      bias: 0.1,
-    );
-    _addPolyline3D(
-      items,
-      f,
-      [p0, edge, p1],
-      color: _tone(c, -0.22),
+      edgeA,
+      color: _tone(a, -0.22),
       widthWorld: 1.8,
       minPx: 0.8,
       maxPx: 3,
+      sortDepth: canopyDepth,
+      bias: 0.22,
+    );
+  }
+  if (edgeB.isNotEmpty) {
+    _addLineBatch3D(
+      items,
+      f,
+      edgeB,
+      color: _tone(b, -0.22),
+      widthWorld: 1.8,
+      minPx: 0.8,
+      maxPx: 3,
+      sortDepth: canopyDepth,
       bias: 0.22,
     );
   }
@@ -1614,22 +1683,27 @@ void _addLounger(
 }) {
   final l = _Local(x, y, fx, fy);
   const wood = Color(0xFFC49A63);
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
+  if (dist > 1300) return;
   // Legs.
-  for (final s in const [-18.0, 20.0]) {
-    for (final t in const [-13.0, 13.0]) {
-      _addOrientedBox(
-        items,
-        f,
-        l,
-        s0: s - 2,
-        s1: s + 2,
-        t0: t - 2,
-        t1: t + 2,
-        z0: 0,
-        z1: 12,
-        color: _tone(wood, -0.25),
-        drawTop: false,
-      );
+  if (dist < 750) {
+    for (final s in const [-18.0, 20.0]) {
+      for (final t in const [-13.0, 13.0]) {
+        _addOrientedBox(
+          items,
+          f,
+          l,
+          s0: s - 2,
+          s1: s + 2,
+          t0: t - 2,
+          t1: t + 2,
+          z0: 0,
+          z1: 12,
+          color: _tone(wood, -0.25),
+          drawTop: false,
+        );
+      }
     }
   }
   // Frame.
@@ -1970,7 +2044,10 @@ void _addReeds(
   {int count = 5, double height = 42}
 ) {
   final rnd = math.Random(seed);
-  for (var i = 0; i < count; i++) {
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
+  final n = dist < 700 ? count : math.max(2, count ~/ 2);
+  for (var i = 0; i < n; i++) {
     final bx = x + (rnd.nextDouble() - 0.5) * 26;
     final by = y + (rnd.nextDouble() - 0.5) * 16;
     final h = height * (0.72 + rnd.nextDouble() * 0.45);
@@ -2026,41 +2103,46 @@ void _addFerrisWheel(
   const steel = Color(0xFF3E4A58);
   const steelLight = Color(0xFF5C6C7D);
   final cam = f.cam;
-  // A-frame supports front and back.
+  final dist = math.sqrt(
+    (cx - cam.x) * (cx - cam.x) + (cy - cam.y) * (cy - cam.y),
+  );
+  final near = dist < 750;
+  // A-frame supports front and back, batched into one stroked item.
+  final supportSegs = <(_P3, _P3)>[];
+  final tieSegs = <(_P3, _P3)>[];
   for (final off in const [-9.0, 9.0]) {
     for (final side in const [-1.0, 1.0]) {
       final baseX = cx + side * 56;
-      _addPolyline3D(
-        items,
-        f,
-        [
-          (baseX, cy + off, 0),
-          (cx, cy + off, hubZ),
-        ],
-        color: off < 0 ? steel : _tone(steel, -0.12),
-        widthWorld: 7,
-        minPx: 1.8,
-        maxPx: 12,
-        sortDepth: cam.depthOf(cx, cy) - 1.5,
-        bias: 0.5,
+      supportSegs.add(
+        ((baseX, cy + off, 0), (cx, cy + off, hubZ)),
       );
     }
-    // Cross tie.
-    _addPolyline3D(
-      items,
-      f,
-      [
-        (cx - 30, cy + off, hubZ * 0.46),
-        (cx + 30, cy + off, hubZ * 0.46),
-      ],
-      color: _tone(steel, -0.08),
-      widthWorld: 4.6,
-      minPx: 1.4,
-      maxPx: 8,
-      sortDepth: cam.depthOf(cx, cy) - 1.5,
-      bias: 0.5,
+    tieSegs.add(
+      ((cx - 30, cy + off, hubZ * 0.46), (cx + 30, cy + off, hubZ * 0.46)),
     );
   }
+  _addLineBatch3D(
+    items,
+    f,
+    supportSegs,
+    color: steel,
+    widthWorld: 7,
+    minPx: 1.8,
+    maxPx: 12,
+    sortDepth: cam.depthOf(cx, cy) - 1.5,
+    bias: 0.5,
+  );
+  _addLineBatch3D(
+    items,
+    f,
+    tieSegs,
+    color: _tone(steel, -0.08),
+    widthWorld: 4.6,
+    minPx: 1.4,
+    maxPx: 8,
+    sortDepth: cam.depthOf(cx, cy) - 1.5,
+    bias: 0.5,
+  );
   // Concrete footings.
   for (final side in const [-1.0, 1.0]) {
     _addRectBlock(
@@ -2095,24 +2177,25 @@ void _addFerrisWheel(
     bias: 0.42,
     closed: true,
   );
-  // Spokes.
-  for (var i = 0; i < 12; i++) {
-    final a = i * 2 * math.pi / 12 + rot;
-    _addPolyline3D(
-      items,
-      f,
-      [
+  // Spokes: one batched stroke path.
+  final spokeSegs = <(_P3, _P3)>[
+    for (var i = 0; i < 12; i++)
+      (
         (cx, frontY, hubZ),
-        rimPoint(a, frontY, radius),
-      ],
-      color: _tone(steelLight, 0.04),
-      widthWorld: 2.4,
-      minPx: 1,
-      maxPx: 4,
-      sortDepth: wheelDepth - 2.6,
-      bias: 0.46,
-    );
-  }
+        rimPoint(i * 2 * math.pi / 12 + rot, frontY, radius),
+      ),
+  ];
+  _addLineBatch3D(
+    items,
+    f,
+    spokeSegs,
+    color: _tone(steelLight, 0.04),
+    widthWorld: 2.4,
+    minPx: 1,
+    maxPx: 4,
+    sortDepth: wheelDepth - 2.6,
+    bias: 0.46,
+  );
   final frontRim = [
     for (var i = 0; i < segs; i++) rimPoint(i * 2 * math.pi / segs + rot, frontY, radius),
   ];
@@ -2150,8 +2233,9 @@ void _addFerrisWheel(
     Color(0xFF8AD5FF),
     Color(0xFFB7F08A),
   ];
-  for (var i = 0; i < 16; i++) {
-    final a = i * 2 * math.pi / 16 + rot;
+  final bulbCount = dist < 600 ? 16 : (dist < 1200 ? 10 : 6);
+  for (var i = 0; i < bulbCount; i++) {
+    final a = i * 2 * math.pi / bulbCount + rot;
     final p = rimPoint(a, frontY - 0.5, radius);
     _addSphere(
       items,
@@ -2165,7 +2249,7 @@ void _addFerrisWheel(
       highlight: f.lampsOn ? 1.0 : 0.5,
       sortDepth: wheelDepth - 3.0,
     );
-    if (f.lampsOn) {
+    if (f.lampsOn && dist < 1200) {
       _addGlow(
         items,
         f,
@@ -2215,25 +2299,13 @@ void _addFerrisWheel(
     Color(0xFFF29E4C),
     Color(0xFF4D96D8),
   ];
-  const gondolas = 10;
+  final gondolas = 10;
+  final hangerSegs = <(_P3, _P3)>[];
   for (var i = 0; i < gondolas; i++) {
     final a = i * 2 * math.pi / gondolas + rot;
     final p = rimPoint(a, frontY, radius);
     final col = gondolaColors[i % gondolaColors.length];
-    // Hanger.
-    _addPolyline3D(
-      items,
-      f,
-      [
-        (p.$1, p.$2, p.$3),
-        (p.$1, p.$2, p.$3 - 12),
-      ],
-      color: steel,
-      widthWorld: 2,
-      maxPx: 4,
-      sortDepth: wheelDepth - 2.2,
-      bias: 0.35,
-    );
+    hangerSegs.add(((p.$1, p.$2, p.$3), (p.$1, p.$2, p.$3 - 12)));
     // Tub body.
     final l = _Local(p.$1, p.$2, 1, 0);
     _addOrientedBox(
@@ -2254,41 +2326,53 @@ void _addFerrisWheel(
         _BoxSide.left: _tone(col, 1),
         _BoxSide.right: _tone(col, -0.16),
       },
-      plinth: _tone(col, -0.3),
+      plinth: near ? _tone(col, -0.3) : null,
       plinthH: 3,
-      cornice: const Color(0xFFF7EFE0),
+      cornice: near ? const Color(0xFFF7EFE0) : null,
       corniceH: 3,
-      drawTop: true,
+      drawTop: near,
     );
-    // Canopy roof.
-    _addOrientedBox(
-      items,
-      f,
-      l,
-      s0: -12,
-      s1: 12,
-      t0: -10,
-      t1: 10,
-      z0: p.$3 - 12,
-      z1: p.$3 - 9,
-      color: const Color(0xFFF7EFE0),
-      topColor: Colors.white,
-      drawTop: false,
-    );
-    // Little passenger silhouette.
-    _addSphere(
-      items,
-      f,
-      p.$1,
-      p.$2 - 1,
-      p.$3 - 24,
-      4.4,
-      const Color(0xFFF2C9A4),
-      bias: 0.3,
-      highlight: 0.4,
-      sortDepth: wheelDepth - 2.4,
-    );
+    if (near) {
+      // Canopy roof.
+      _addOrientedBox(
+        items,
+        f,
+        l,
+        s0: -12,
+        s1: 12,
+        t0: -10,
+        t1: 10,
+        z0: p.$3 - 12,
+        z1: p.$3 - 9,
+        color: const Color(0xFFF7EFE0),
+        topColor: Colors.white,
+        drawTop: false,
+      );
+      // Little passenger silhouette.
+      _addSphere(
+        items,
+        f,
+        p.$1,
+        p.$2 - 1,
+        p.$3 - 24,
+        4.4,
+        const Color(0xFFF2C9A4),
+        bias: 0.3,
+        highlight: 0.4,
+        sortDepth: wheelDepth - 2.4,
+      );
+    }
   }
+  _addLineBatch3D(
+    items,
+    f,
+    hangerSegs,
+    color: steel,
+    widthWorld: 2,
+    maxPx: 4,
+    sortDepth: wheelDepth - 2.2,
+    bias: 0.35,
+  );
 }
 
 void _addCarousel(
@@ -2302,6 +2386,12 @@ void _addCarousel(
   const gold = Color(0xFFD9B85C);
   const red = Color(0xFFD4403A);
   const cream = Color(0xFFF7EFE0);
+  final cam = f.cam;
+  final dist = math.sqrt(
+    (cx - cam.x) * (cx - cam.x) + (cy - cam.y) * (cy - cam.y),
+  );
+  final carouselDepth = cam.depthOf(cx, cy);
+  final near = dist < 750;
   // Stepped round base.
   _addCylinder(
     items,
@@ -2341,7 +2431,8 @@ void _addCarousel(
     segments: 20,
   );
   // Striped scalloped valance around the canopy edge.
-  const segs = 16;
+  final segs = dist < 750 ? 16 : 10;
+  final valancePolys = <(List<_P3>, Color)>[];
   for (var i = 0; i < segs; i++) {
     final a0 = i * 2 * math.pi / segs;
     final a1 = (i + 1) * 2 * math.pi / segs;
@@ -2351,18 +2442,18 @@ void _addCarousel(
     final p1 = (cx + math.cos(a1) * r, cy + math.sin(a1) * r, 108.0);
     final q0 = (cx + math.cos(a0) * r, cy + math.sin(a0) * r, 97.0);
     final q1 = (cx + math.cos(a1) * r, cy + math.sin(a1) * r, 97.0);
-    final mid = ((p0.$1 + p1.$1) / 2, (p0.$2 + p1.$2) / 2);
-    _addWorldPoly(
-      items,
-      f,
-      [p0, p1, q1, q0],
-      c,
-      sortDepth: f.cam.depthOf(mid.$1, mid.$2),
-      bias: 0.08,
-    );
+    valancePolys.add(([p0, p1, q1, q0], c));
   }
+  _addPolyBatch(
+    items,
+    f,
+    valancePolys,
+    sortDepth: carouselDepth,
+    bias: 0.08,
+  );
   // Tent roof: alternating wedge triangles meeting at a peak.
   final apex = (cx, cy, 168.0);
+  final roofPolys = <(List<_P3>, Color)>[];
   for (var i = 0; i < segs; i++) {
     final a0 = i * 2 * math.pi / segs;
     final a1 = (i + 1) * 2 * math.pi / segs;
@@ -2371,14 +2462,18 @@ void _addCarousel(
     final p1 = (cx + math.cos(a1) * r, cy + math.sin(a1) * r, 118.0);
     final c = i.isEven ? red : cream;
     final shade = 0.84 + 0.12 * math.sin((a0 + a1) / 2);
-    _addWorldPoly(
-      items,
-      f,
+    roofPolys.add((
       [p0, p1, apex],
-      _shaded(c, shade.clamp(0.7, 1.0)),
-      bias: 0.05,
-    );
+      _shaded(c, shade > 0.88 ? 0.94 : 0.82),
+    ));
   }
+  _addPolyBatch(
+    items,
+    f,
+    roofPolys,
+    sortDepth: carouselDepth,
+    bias: 0.05,
+  );
   _addPolyline3D(
     items,
     f,
@@ -2442,120 +2537,124 @@ void _addCarousel(
   ];
   final spin = f.time * 0.6;
   const horses = 6;
-  for (var i = 0; i < horses; i++) {
-    final a = i * 2 * math.pi / horses + spin;
-    final hx = cx + math.cos(a) * (radius * 0.66);
-    final hy = cy + math.sin(a) * (radius * 0.66);
-    final stride = math.sin(spin * 2 + i * 1.3);
-    final hz = 44 + stride * 4;
-    // Brass pole.
-    _addPolyline3D(
-      items,
-      f,
-      [
-        (hx, hy, 15),
-        (hx, hy, 108),
-      ],
-      color: gold,
-      widthWorld: 3,
-      maxPx: 5.5,
-      bias: 0.24,
-    );
-    // Barrel body facing tangent to the circle.
-    final fx = -math.sin(a);
-    final fy = math.cos(a);
-    final l = _Local(hx, hy, fx, fy);
-    final c = horseColors[i % horseColors.length];
-    _addOrientedBox(
-      items,
-      f,
-      l,
-      s0: -18,
-      s1: 18,
-      t0: -6.5,
-      t1: 6.5,
-      z0: hz - 7,
-      z1: hz + 7,
-      color: c,
-      topColor: _tone(c, 0.18),
-      plinth: _tone(c, -0.24),
-      plinthH: 3,
-    );
-    // Neck and head.
-    _addOrientedBox(
-      items,
-      f,
-      l,
-      s0: 14,
-      s1: 24,
-      t0: -4,
-      t1: 4,
-      z0: hz + 4,
-      z1: hz + 20,
-      color: c,
-      topColor: _tone(c, 0.16),
-      drawTop: true,
-    );
-    _addSphere(
-      items,
-      f,
-      hx + fx * 10,
-      hy + fy * 10,
-      hz + 21,
-      5.2,
-      _tone(c, 0.08),
-      bias: 0.3,
-      highlight: 0.5,
-    );
-    // Saddle.
-    _addOrientedBox(
-      items,
-      f,
-      l,
-      s0: -8,
-      s1: 6,
-      t0: -7.5,
-      t1: 7.5,
-      z0: hz + 6,
-      z1: hz + 9,
-      color: red,
-      topColor: _tone(red, 0.2),
-      plinth: _tone(red, -0.3),
-      plinthH: 1.2,
-    );
-    // Legs swinging with the ride.
-    for (final s in const [-12.0, 12.0]) {
-      final swing = stride * 5 * (s < 0 ? 1 : -1);
+  if (dist < 1100) {
+    for (var i = 0; i < horses; i++) {
+      final a = i * 2 * math.pi / horses + spin;
+      final hx = cx + math.cos(a) * (radius * 0.66);
+      final hy = cy + math.sin(a) * (radius * 0.66);
+      final stride = math.sin(spin * 2 + i * 1.3);
+      final hz = 44 + stride * 4;
+      // Brass pole.
       _addPolyline3D(
         items,
         f,
         [
-          (hx + fx * s, hy + fy * s, hz - 6),
-          (hx + fx * (s + swing), hy + fy * (s + swing), hz - 24),
+          (hx, hy, 15),
+          (hx, hy, 108),
         ],
-        color: _tone(c, -0.12),
-        widthWorld: 4.2,
-        minPx: 1.4,
-        maxPx: 6,
-        bias: 0.22,
+        color: gold,
+        widthWorld: 3,
+        maxPx: 5.5,
+        bias: 0.24,
+      );
+      // Barrel body facing tangent to the circle.
+      final fx = -math.sin(a);
+      final fy = math.cos(a);
+      final l = _Local(hx, hy, fx, fy);
+      final c = horseColors[i % horseColors.length];
+      _addOrientedBox(
+        items,
+        f,
+        l,
+        s0: -18,
+        s1: 18,
+        t0: -6.5,
+        t1: 6.5,
+        z0: hz - 7,
+        z1: hz + 7,
+        color: c,
+        topColor: _tone(c, 0.18),
+        plinth: near ? _tone(c, -0.24) : null,
+        plinthH: 3,
+      );
+      // Neck and head.
+      _addOrientedBox(
+        items,
+        f,
+        l,
+        s0: 14,
+        s1: 24,
+        t0: -4,
+        t1: 4,
+        z0: hz + 4,
+        z1: hz + 20,
+        color: c,
+        topColor: _tone(c, 0.16),
+        drawTop: near,
+      );
+      if (!near) continue;
+      _addSphere(
+        items,
+        f,
+        hx + fx * 10,
+        hy + fy * 10,
+        hz + 21,
+        5.2,
+        _tone(c, 0.08),
+        bias: 0.3,
+        highlight: 0.5,
+      );
+      // Saddle.
+      _addOrientedBox(
+        items,
+        f,
+        l,
+        s0: -8,
+        s1: 6,
+        t0: -7.5,
+        t1: 7.5,
+        z0: hz + 6,
+        z1: hz + 9,
+        color: red,
+        topColor: _tone(red, 0.2),
+        plinth: _tone(red, -0.3),
+        plinthH: 1.2,
+      );
+      // Legs swinging with the ride.
+      for (final s in const [-12.0, 12.0]) {
+        final swing = stride * 5 * (s < 0 ? 1 : -1);
+        _addPolyline3D(
+          items,
+          f,
+          [
+            (hx + fx * s, hy + fy * s, hz - 6),
+            (hx + fx * (s + swing), hy + fy * (s + swing), hz - 24),
+          ],
+          color: _tone(c, -0.12),
+          widthWorld: 4.2,
+          minPx: 1.4,
+          maxPx: 6,
+          bias: 0.22,
+        );
+      }
+      // Ride head silhouette.
+      _addSphere(
+        items,
+        f,
+        hx - fx * 1.6,
+        hy - fy * 1.6,
+        hz + 14,
+        4.2,
+        const Color(0xFFF2C9A4),
+        bias: 0.32,
+        highlight: 0.4,
       );
     }
-    // Ride head silhouette.
-    _addSphere(
-      items,
-      f,
-      hx - fx * 1.6,
-      hy - fy * 1.6,
-      hz + 14,
-      4.2,
-      const Color(0xFFF2C9A4),
-      bias: 0.32,
-      highlight: 0.4,
-    );
   }
   if (f.lampsOn) {
-    for (var i = 0; i < 12; i++) {
-      final a = i * 2 * math.pi / 12;
+    final glowCount = dist < 700 ? 12 : 6;
+    for (var i = 0; i < glowCount; i++) {
+      final a = i * 2 * math.pi / glowCount;
       final r = radius + 13;
       final lx = cx + math.cos(a) * r;
       final ly = cy + math.sin(a) * r;
@@ -2590,6 +2689,8 @@ void _addTicketBooth(
   double y,
 ) {
   final l = _Local(x, y, 0, 1);
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
   const teal = Color(0xFF2F7F86);
   const cream = Color(0xFFF7EFE0);
   const red = Color(0xFFD4403A);
@@ -2665,24 +2766,26 @@ void _addTicketBooth(
   _addRoofSlope(items, f, [c3, c4, apex], red, cull: false);
   _addRoofSlope(items, f, [c4, c1, apex], cream, cull: false);
   // Scalloped valance.
-  const stripe = 8;
-  for (var i = 0; i < stripe; i++) {
-    final t0 = -26 + i * 52 / stripe;
-    final t1 = t0 + 52 / stripe;
-    final c = i.isEven ? red : cream;
-    _addOrientedBox(
-      items,
-      f,
-      l,
-      s0: 30,
-      s1: 31.5,
-      t0: t0,
-      t1: t1,
-      z0: 70,
-      z1: 79,
-      color: c,
-      drawTop: false,
-    );
+  if (dist < 850) {
+    const stripe = 8;
+    for (var i = 0; i < stripe; i++) {
+      final t0 = -26 + i * 52 / stripe;
+      final t1 = t0 + 52 / stripe;
+      final c = i.isEven ? red : cream;
+      _addOrientedBox(
+        items,
+        f,
+        l,
+        s0: 30,
+        s1: 31.5,
+        t0: t0,
+        t1: t1,
+        z0: 70,
+        z1: 79,
+        color: c,
+        drawTop: false,
+      );
+    }
   }
   // Sign.
   final front = _orientedBoxFaces(l, -26, 26, -18, 18, 74).front;
@@ -2840,6 +2943,8 @@ void _addFairTent(
   Color b = const Color(0xFFF7EFE0),
 }) {
   final l = _Local(x, y, 0, 1);
+  final cam = f.cam;
+  final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
   // Counter base.
   _addOrientedBox(
     items,
@@ -2872,43 +2977,46 @@ void _addFairTent(
     topColor: _tone(a, 0.18),
   );
   // Corner posts.
-  for (final sx in const [-30.0, 30.0]) {
-    for (final ty in const [-20.0, 20.0]) {
-      _addOrientedBox(
-        items,
-        f,
-        l,
-        s0: sx - 2.4,
-        s1: sx + 2.4,
-        t0: ty - 2.4,
-        t1: ty +2.4,
-        z0: 39,
-        z1: 88,
-        color: const Color(0xFFE8DCC8),
-        drawTop: false,
-      );
+  if (dist < 900) {
+    for (final sx in const [-30.0, 30.0]) {
+      for (final ty in const [-20.0, 20.0]) {
+        _addOrientedBox(
+          items,
+          f,
+          l,
+          s0: sx - 2.4,
+          s1: sx + 2.4,
+          t0: ty - 2.4,
+          t1: ty +2.4,
+          z0: 39,
+          z1: 88,
+          color: const Color(0xFFE8DCC8),
+          drawTop: false,
+        );
+      }
     }
   }
-  // Striped cone canopy.
+  // Striped cone canopy, batched into one draw item.
   final apex = l.p(0, 0, 126);
   const segs = 8;
   final rx = 42.0;
   final ry = 32.0;
+  final canopyPolys = <(List<_P3>, Color)>[];
   for (var i = 0; i < segs; i++) {
     final a0 = i * 2 * math.pi / segs;
     final a1 = (i + 1) * 2 * math.pi / segs;
     final p0 = l.p(math.cos(a0) * rx, math.sin(a0) * ry, 88);
     final p1 = l.p(math.cos(a1) * rx, math.sin(a1) * ry, 88);
     final c = i.isEven ? a : b;
-    _addWorldPoly(
-      items,
-      f,
-      [p0, p1, apex],
-      _shaded(c, 0.9),
-      sortDepth: f.cam.depthOf(x, y),
-      bias: 0.06,
-    );
+    canopyPolys.add(([p0, p1, apex], _shaded(c, 0.9)));
   }
+  _addPolyBatch(
+    items,
+    f,
+    canopyPolys,
+    sortDepth: f.cam.depthOf(x, y),
+    bias: 0.06,
+  );
   _addSphere(
     items,
     f,
@@ -2920,25 +3028,27 @@ void _addFairTent(
     bias: 0.4,
   );
   // Goods on the counter.
-  const goods = [
-    Color(0xFFF7D154),
-    Color(0xFFE45858),
-    Color(0xFF6BBF59),
-    Color(0xFF4D96D8),
-  ];
-  for (var i = 0; i < 4; i++) {
-    final p = l.p(-21 + i * 14, 0, 43);
-    _addSphere(
-      items,
-      f,
-      p.$1,
-      p.$2,
-      p.$3,
-      5.5,
-      goods[i],
-      bias: 0.32,
-      highlight: 0.8,
-    );
+  if (dist < 800) {
+    const goods = [
+      Color(0xFFF7D154),
+      Color(0xFFE45858),
+      Color(0xFF6BBF59),
+      Color(0xFF4D96D8),
+    ];
+    for (var i = 0; i < 4; i++) {
+      final p = l.p(-21 + i * 14, 0, 43);
+      _addSphere(
+        items,
+        f,
+        p.$1,
+        p.$2,
+        p.$3,
+        5.5,
+        goods[i],
+        bias: 0.32,
+        highlight: 0.8,
+      );
+    }
   }
 }
 
@@ -2950,6 +3060,8 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
   final r = Rect.fromLTWH(loc.x, loc.y, loc.w, loc.h);
   final cx = r.center.dx;
   final cy = r.center.dy;
+  final lotRadius = math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 90;
+  if (!_inView(f, cx, cy, lotRadius, maxDistance: 2300)) return;
   switch (loc.id) {
     case 'park':
       // Entrance sign on the path edge.

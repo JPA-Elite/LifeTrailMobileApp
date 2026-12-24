@@ -10,6 +10,7 @@ import 'interactable.dart';
 import 'life_world.dart';
 import 'map_data.dart';
 import 'pedestrian.dart';
+import 'top_view_props.dart';
 import 'vehicle.dart';
 import 'interior_world.dart' show drawCenteredLabel;
 import '../../models/location_dialogue.dart';
@@ -216,7 +217,6 @@ class TownWorld extends LifeWorld implements TrafficHost {
   /// procedural fallback until the art arrives.
   void _loadStreetSprites() {
     const files = {
-      'bench': 'street_bench.png',
       'lamp': 'street_lamp.png',
       'hydrant': 'street_hydrant.png',
     };
@@ -229,15 +229,6 @@ class TownWorld extends LifeWorld implements TrafficHost {
           })
           .catchError((_) {});
     });
-    Sprite.load('street_bench_north.png')
-        .then((sprite) {
-          for (final prop in streetProps) {
-            if (prop.decoration.kind == 'bench') {
-              prop.setNorthBenchSprite(sprite);
-            }
-          }
-        })
-        .catchError((_) {});
   }
 
   /// A handful of townspeople wandering the sidewalks on their own routes.
@@ -275,6 +266,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
         hair: hairs[i % hairs.length],
         walkSpeed: 58 + random.nextDouble() * 32,
         variant: i % 5,
+        // Some townspeople jog while the rest stroll.
+        runner: i == 1 || i == 4 || i == 7,
       );
       walker.pickTarget(bands);
       // Spread everyone out so they do not drift as one crowd, and keep the
@@ -312,6 +305,20 @@ class TownWorld extends LifeWorld implements TrafficHost {
     _separateTraffic();
 
     final bands = _walkBands;
+    // Stand a knocked-down walker back up on the nearest sidewalk as soon
+    // as the tumble finishes. This must run before the collision pass,
+    // because a recovered walker is no longer flagged as hit and would
+    // otherwise be treated as standing in the road on the recovery frame
+    // (and could be knocked again before ever leaving the roadway).
+    for (final walker in pedestrians) {
+      if (walker.isHit) continue;
+      if (walker.consumeRecovered()) {
+        final safe = _safeWalkPoint(walker.position);
+        walker.position.setFrom(safe);
+        walker.previousPosition.setFrom(safe);
+        walker.pickTarget(bands, allowCross: false);
+      }
+    }
     // Townspeople collide with scenery and buildings only. Traffic is not a
     // wall for them: cars never stop for walkers, and a moving vehicle that
     // reaches one knocks them down just like the player.
@@ -333,20 +340,81 @@ class TownWorld extends LifeWorld implements TrafficHost {
         walker.previousPosition.setFrom(walker.position);
       }
     }
-    // Vehicle impacts on townspeople. A knocked-down walker gets back up on
-    // the nearest sidewalk once the tumble finishes.
+    // Public-life actions: wave at passing traffic, shake hands with a
+    // neighbour, check a phone, stretch or look around.
+    _updatePedestrianActions(dt);
+    // Vehicle impacts on townspeople. A knocked-down walker tumbles for a
+    // moment, then gets back up on the nearest sidewalk (handled above).
     for (final walker in pedestrians) {
-      if (walker.isHit) {
-        if (walker.consumeRecovered()) {
-          final safe = _safeWalkPoint(walker.position);
-          walker.position.setFrom(safe);
-          walker.previousPosition.setFrom(safe);
-          walker.pickTarget(bands, allowCross: false);
-        }
-        continue;
-      }
+      if (walker.isHit) continue;
       final hit = movingVehicleOverlapping(walkerBody.rectAt(walker.position));
       if (hit != null) walker.takeHit(hit.dir.toDouble());
+    }
+  }
+
+  /// Gives townspeople small public actions so the streets feel alive:
+  /// waving at passing vehicles, shaking hands with a nearby person, and
+  /// occasionally checking a phone, stretching or looking around.
+  void _updatePedestrianActions(double dt) {
+    for (final walker in pedestrians) {
+      if (walker.isHit || !walker.canAct) continue;
+      VehicleComponent? nearVehicle;
+      for (final v in vehicles) {
+        if (v.speed < 24) continue;
+        final dx = (v.position.x - walker.position.x).abs();
+        final dy = (v.position.y - walker.position.y).abs();
+        if (dx < 230 && dy < 110) {
+          nearVehicle = v;
+          break;
+        }
+      }
+      if (nearVehicle != null && random.nextDouble() < dt * 0.9) {
+        final dx = nearVehicle.position.x - walker.position.x;
+        walker.startAction(
+          PedestrianAction.wave,
+          facingX: dx >= 0 ? 1 : -1,
+          duration: 1.5,
+        );
+        continue;
+      }
+      if (random.nextDouble() < dt * 0.055) {
+        final pick = random.nextInt(4);
+        final action = switch (pick) {
+          0 => PedestrianAction.phone,
+          1 => PedestrianAction.stretch,
+          2 => PedestrianAction.wave,
+          _ => PedestrianAction.lookAround,
+        };
+        walker.startAction(
+          action,
+          facingX: walker.lookFacing,
+          duration: 1.4 + random.nextDouble() * 0.8,
+        );
+      }
+    }
+    // Handshake between two nearby walkers who are both free.
+    for (var i = 0; i < pedestrians.length; i++) {
+      final a = pedestrians[i];
+      if (a.isHit || !a.canAct) continue;
+      for (var j = i + 1; j < pedestrians.length; j++) {
+        final b = pedestrians[j];
+        if (b.isHit || !b.canAct) continue;
+        final dx = (a.position.x - b.position.x).abs();
+        final dy = (a.position.y - b.position.y).abs();
+        if (dx + dy > 110) continue;
+        if (random.nextDouble() > dt * 0.8) continue;
+        a.startAction(
+          PedestrianAction.handshake,
+          facingX: b.position.x >= a.position.x ? 1 : -1,
+          duration: 1.8,
+        );
+        b.startAction(
+          PedestrianAction.handshake,
+          facingX: a.position.x >= b.position.x ? 1 : -1,
+          duration: 1.8,
+        );
+        break;
+      }
     }
   }
 
@@ -744,6 +812,7 @@ class TownBackdrop extends PositionComponent {
   static final List<TownDecoration> _planting = [
     for (final d in buildTownDecorations())
       if (!d.solid &&
+          d.kind != 'flowers' &&
           !decorationOnRoad(d.y, margin: 24) &&
           !isOnAnyAsphalt(d.x, d.y))
         d,
@@ -767,22 +836,41 @@ class TownBackdrop extends PositionComponent {
 
   ui.Image? _grassTile;
 
+  // The whole backdrop is static, so it is recorded once into a Picture in
+  // world coordinates and replayed each frame instead of rebuilding paints,
+  // dashes and planting loops on every tick. Rebuilt only when the grass
+  // tile finishes decoding.
+  ui.Picture? _cachedPicture;
+  ui.Image? _cachedTile;
+
   @override
-  Future<void> onLoad() async {
-    await super.onLoad();
-    try {
-      final sprite = await Sprite.load('grass_tile.png');
+  void onLoad() {
+    super.onLoad();
+    // Load the tile in the background: waiting for an image decode here
+    // would hold up the lifecycle queue and stall every town object behind
+    // this component (flat green fallback covers the first frames).
+    Sprite.load('grass_tile.png').then((sprite) {
       _grassTile = sprite.image;
-    } catch (_) {
+    }).catchError((_) {
       _grassTile = null;
-    }
+    });
   }
 
   @override
   void render(Canvas canvas) {
+    final tile = _grassTile;
+    if (_cachedPicture == null || _cachedTile != tile) {
+      final recorder = ui.PictureRecorder();
+      _paintBackdrop(Canvas(recorder), tile);
+      _cachedPicture = recorder.endRecording();
+      _cachedTile = tile;
+    }
+    canvas.drawPicture(_cachedPicture!);
+  }
+
+  void _paintBackdrop(Canvas canvas, ui.Image? tile) {
     // Ground: realistic tiled grass, single draw via ImageShader.
     // Falls back to a natural flat green if the tile is not ready.
-    final tile = _grassTile;
     if (tile != null) {
       // Base underneath (seams / load gaps never flash light green).
       canvas.drawRect(
@@ -1192,12 +1280,7 @@ class StreetProp extends PositionComponent
   /// Falls back to the procedural canopy until it arrives.
   Sprite? _treeSprite;
 
-  /// Custom bench / lamp / hydrant art, assigned in the background.
-  Sprite? _benchSprite;
-
-  /// Bench seen from behind, for benches south of the highway that face
-  /// north toward the road above them.
-  Sprite? _benchNorthSprite;
+  /// Custom lamp / hydrant art, assigned in the background.
   Sprite? _lampSprite;
   Sprite? _hydrantSprite;
 
@@ -1207,9 +1290,6 @@ class StreetProp extends PositionComponent
 
   void setStreetSprite(Sprite sprite) {
     switch (decoration.kind) {
-      case 'bench':
-        _benchSprite = sprite;
-        break;
       case 'lamp':
         _lampSprite = sprite;
         break;
@@ -1217,10 +1297,6 @@ class StreetProp extends PositionComponent
         _hydrantSprite = sprite;
         break;
     }
-  }
-
-  void setNorthBenchSprite(Sprite sprite) {
-    _benchNorthSprite = sprite;
   }
 
   /// True when the bench sits south of the highway it serves, so its seat
@@ -1331,32 +1407,9 @@ class StreetProp extends PositionComponent
         );
         break;
       case 'bench':
-        final benchSprite = _facesNorth
-            ? (_benchNorthSprite ?? _benchSprite)
-            : _benchSprite;
-        if (benchSprite != null) {
-          _drawBottomSprite(canvas, benchSprite, s * 1.12);
-          break;
-        }
-        final wood = Paint()..color = const Color(0xFF8C6239);
-        final metal = Paint()..color = const Color(0xFF5A5A5A);
-        canvas.drawRect(
-          Rect.fromLTWH(0, size.y * 0.1, size.x, size.y * 0.45),
-          wood,
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(4, size.y * 0.6, 10, size.y * 0.4),
-          metal,
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(size.x - 14, size.y * 0.6, 10, size.y * 0.4),
-          metal,
-        );
-        // Backrest.
-        canvas.drawRect(
-          Rect.fromLTWH(0, -size.y * 0.5, size.x, size.y * 0.35),
-          Paint()..color = const Color(0xFF7A5230),
-        );
+        // The bench photos are perspective shots that look tilted from
+        // above; draw a level top-down bench so every bench lines up.
+        drawTopViewBench(canvas, Rect.fromLTWH(0, 0, size.x, size.y));
         break;
       case 'lamp':
         final lampSprite = _lampSprite;
@@ -1485,8 +1538,10 @@ class AtmProp extends PositionComponent implements Interactable {
     final booth = _boothSprite;
     if (booth != null) {
       // Bottom-center anchored booth rising above the small footprint.
+      // Sized to match the other street props (the old 132px kiosk looked
+      // larger than a building door in the top-down map).
       final src = booth.srcSize;
-      const drawW = 132.0;
+      const drawW = 54.0;
       final drawH = drawW * src.y / src.x;
       booth.render(
         canvas,
@@ -1647,13 +1702,17 @@ class BuildingBlock extends RectangleComponent implements Interactable {
       final offset = (size - drawSize) / 2;
       lotSprite.render(canvas, position: offset, size: drawSize);
       canvas.restore();
-      drawCenteredLabel(
-        canvas,
-        Vector2(size.x, size.y + 36),
-        location.name,
-        color: _spriteLabelColor,
-        fontSize: 28,
-      );
+      // The police lot art already carries its own "POLICE STATION" sign,
+      // so do not draw a second word label under it.
+      if (location.id != 'police') {
+        drawCenteredLabel(
+          canvas,
+          Vector2(size.x, size.y + 36),
+          location.name,
+          color: _spriteLabelColor,
+          fontSize: 28,
+        );
+      }
       return;
     }
     super.render(canvas);
@@ -1704,14 +1763,16 @@ class BuildingBlock extends RectangleComponent implements Interactable {
       light,
     );
 
-    drawCenteredLabel(
-      canvas,
-      Vector2(size.x, size.y * 0.6),
-      location.name,
-      color: Colors.white,
-      fontSize: 28,
-      shadow: true,
-    );
+    if (location.id != 'police') {
+      drawCenteredLabel(
+        canvas,
+        Vector2(size.x, size.y * 0.6),
+        location.name,
+        color: Colors.white,
+        fontSize: 28,
+        shadow: true,
+      );
+    }
   }
 }
 

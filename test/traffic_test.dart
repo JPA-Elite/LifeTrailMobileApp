@@ -318,6 +318,53 @@ void main() {
     expect(car.speed, greaterThan(100));
   });
 
+  testWidgets('hit pedestrian tumbles then recovers onto a sidewalk', (
+    tester,
+  ) async {
+    final game = LifeGame(
+      onNearestChanged: (_) {},
+      onEnterLocation: (_) {},
+      onOpenLocationMenu: (_) {},
+      onLeftLocation: (_) {},
+      onTalkTo: (_) {},
+      onMessage: (_) {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: GameWidget(game: game))),
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final town = game.town!;
+    final walker = town.pedestrians.first;
+    // Put the walker in the road, then knock them down.
+    walker.position.setValues(1100, laneCenterY(kHighwayTops[0], 1));
+    walker.previousPosition.setFrom(walker.position);
+    walker.takeHit(1);
+    expect(walker.isHit, isTrue);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(walker.isHit, isTrue);
+    expect(walker.hitProgress, greaterThan(0));
+    expect(walker.hitProgress, lessThan(1));
+    // Tumble finishes (1.6s) and the walker respawns before another hit.
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(walker.isHit, isFalse);
+    expect(town.pedestrians, contains(walker));
+    final bands = buildPedestrianBands();
+    final p = walker.position;
+    expect(p.x, inInclusiveRange(0, kWorldWidth));
+    expect(p.y, inInclusiveRange(0, kWorldHeight));
+    expect(
+      bands.any((b) => b.inflate(60).contains(Offset(p.x, p.y))),
+      isTrue,
+      reason: 'recovered walker should stand on the pavement, not the road',
+    );
+  });
+
   testWidgets('town spawns sparse traffic on both north-south streets', (
     tester,
   ) async {

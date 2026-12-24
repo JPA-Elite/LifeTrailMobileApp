@@ -1327,7 +1327,96 @@ void _addCrossPlate(
   );
 }
 
+/// Adds the church tower on the front of its wall. Every tower piece uses the
+/// nearest wall corner as its depth, so the entire tower always paints after
+/// the wall and its sides can never swap with the facade as the player moves.
+void _addTowerInFront(
+  List<_Item> items,
+  _Frame f,
+  _Face face,
+  _BuildingSpec spec,
+  LocationModel loc,
+  int seed,
+) {
+  final near = math.min(
+    f.cam.depthOf(face.ax, face.ay),
+    f.cam.depthOf(face.bx, face.by),
+  );
+  final prev = f.objectDepth;
+  f.objectDepth = near - 0.5;
+  _addChurchTower(items, f, face, spec, loc, seed);
+  f.objectDepth = prev;
+}
+
 // --- Facade assembly -------------------------------------------------------
+
+/// Buildings that have a generated front facade texture in
+/// `assets/images/facades/<id>_front.png`. Side and rear walls keep the
+/// drawn 3D wall finishes and windows.
+const Set<String> _facadeBuildings = {
+  'repair',
+  'bookstore',
+  'supermarket',
+  'pizzahut',
+  'hospital',
+  'restaurant',
+  'laundry',
+  'school',
+  'church',
+  'home',
+  'workplace',
+  'bank',
+  'mall',
+  'police',
+  'computer',
+  'hotel',
+};
+
+/// Maps a generated facade image onto a whole wall face. The image covers
+/// the wall from the ground to the roofline; faces whose left-to-right
+/// direction runs opposite to the viewer's right are mirrored in U so the
+/// facade is never flipped.
+void _addFacadeTexture(
+  List<_Item> items,
+  _Frame f,
+  _Face face,
+  double z0,
+  double z1,
+  _AssetImage img,
+) {
+  final cam = f.cam;
+  final len = face.length;
+  if (len <= 0.001 || z1 <= z0) return;
+  final vs = [
+    cam.toCam(face.ax, face.ay, z0),
+    cam.toCam(face.bx, face.by, z0),
+    cam.toCam(face.bx, face.by, z1),
+    cam.toCam(face.ax, face.ay, z1),
+  ];
+  // Viewer's right when looking at this face from outside is (ny, -nx).
+  final flip = (face.bx - face.ax) * face.ny - (face.by - face.ay) * face.nx < 0;
+  final uA = flip ? 1.0 : 0.0;
+  final uB = flip ? 0.0 : 1.0;
+  final uvs = [
+    Offset(uA, 1),
+    Offset(uB, 1),
+    Offset(uB, 0),
+    Offset(uA, 0),
+  ];
+  final depth = _polyDepth(vs);
+  if (!depth.isFinite) return;
+  final shade = _faceShade(face);
+  final darken = ((1 - shade) * 1.15).clamp(0.0, 0.4);
+  _addTexturedQuad(
+    items,
+    f,
+    vs,
+    uvs,
+    img,
+    darken: darken,
+    sortDepth: depth,
+  );
+}
 
 void _addFacade(
   List<_Item> items,
@@ -1340,11 +1429,32 @@ void _addFacade(
   required bool doorFace,
 }) {
   final L = face.length;
+  final midX = (face.ax + face.bx) * 0.5;
+  final midY = (face.ay + face.by) * 0.5;
+  if (!_inView(f, midX, midY, L * 0.5 + 30, maxDistance: 2300)) {
+    return;
+  }
   final h = spec.height;
   final panels = <_Panel>[];
   final center = L / 2;
   final doorH = spec.storefront ? 70.0 : 66.0;
   final doorW = spec.storefront ? 78.0 : 60.0;
+
+  // Painted facade images replace the drawn front wall and its flat details
+  // once they are decoded. The church tower and hotel marquee are real 3D
+  // pieces that stick out from the wall, so they stay.
+  final facadeTex = doorFace && _facadeBuildings.contains(loc.id)
+      ? _assetImage('facades/${loc.id}_front.png')
+      : null;
+  if (facadeTex != null) {
+    _addFacadeTexture(items, f, face, 0, h, facadeTex);
+    if (doorFace && spec.tower) {
+      _addTowerInFront(items, f, face, spec, loc, seed);
+    }
+    // The hotel facade picture already paints its own sign and canopy;
+    // an extra 3D marquee sat on top of those letters.
+    return;
+  }
 
   _addFloorBands(panels, spec: spec, L: L, h: h);
 
@@ -1572,7 +1682,6 @@ void _addFacade(
     plinthH: 11,
     panels: panels,
     finish: spec.finish,
-    chunk: 170,
   );
 
   if (!doorFace) return;
@@ -1616,7 +1725,7 @@ void _addFacade(
     assert(p.$3 > 0);
   }
   if (spec.tower) {
-    _addChurchTower(items, f, face, spec, loc, seed);
+    _addTowerInFront(items, f, face, spec, loc, seed);
   }
   if (loc.id == 'hotel') {
     _addMarquee(items, f, face, center, doorW);
@@ -2350,7 +2459,7 @@ void _addChurchTower(
     drawTop: false,
   );
   final frontPt = l.xy(s1, 0);
-  final frontDepth = f.cam.depthOf(frontPt.$1, frontPt.$2);
+  final frontDepth = f.objectDepth ?? f.cam.depthOf(frontPt.$1, frontPt.$2);
   // Stained rose window above the door.
   final roseC = l.p(s1 + 0.15, 0, 154);
   _addDisc3D(
@@ -2419,7 +2528,7 @@ void _addChurchTower(
   _addRoofSlope(items, f, [bl, fl, apex], _tone(roof, -0.04), cull: false);
   _addRoofSlope(items, f, [fr, br, apex], _tone(roof, -0.08), cull: false);
   _addRoofSlope(items, f, [fl, fr, apex], _tone(roof, 0.14), cull: false);
-  final apexDepth = f.cam.depthOf(apex.$1, apex.$2);
+  final apexDepth = f.objectDepth ?? f.cam.depthOf(apex.$1, apex.$2);
   // Gold finial cross.
   _addPolyline3D(
     items,
@@ -2653,7 +2762,12 @@ void _addEaveFascia(
   required bool visible,
 }) {
   if (!visible) return;
-  final depth = f.cam.depthOf((a.$1 + b.$1) / 2, (a.$2 + b.$2) / 2);
+  // Use the nearest end so this overhang always paints after the wall top
+  // and never pops in and out behind a nearer wall chunk.
+  final depth = math.min(
+    f.cam.depthOf(a.$1, a.$2),
+    f.cam.depthOf(b.$1, b.$2),
+  );
   _addWorldPoly(
     items,
     f,
@@ -3113,6 +3227,10 @@ void _addRooftopAntenna(
 void _addBuilding(List<_Item> items, _Frame f, BuildingBlock block) {
   final loc = block.location;
   final rect = Rect.fromLTWH(loc.x, loc.y, loc.w, loc.h);
+  final radius = math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 60;
+  if (!_inView(f, rect.center.dx, rect.center.dy, radius, maxDistance: 2300)) {
+    return;
+  }
   final spec = _specFor(loc.id, Color(loc.color));
   final seed = _idSeed(loc.id);
   final h = spec.height;

@@ -83,6 +83,10 @@ class LifeGame extends FlameGame {
     Vector2.zero(),
   );
 
+  /// Where the player faces on the map: 0 = north/up, +pi/2 = east/right.
+  /// First-person uses the view yaw; top-down uses the last walk direction.
+  final ValueNotifier<double> playerMapHeading = ValueNotifier(0);
+
   /// The map currently on screen: the town, or the room the player is in.
   /// Kept in step with the active scene so the minimap always matches.
   final ValueNotifier<MiniMapScene> miniMapScene = ValueNotifier(
@@ -342,8 +346,11 @@ class LifeGame extends FlameGame {
     world = interior;
     town?.playerPosition = null;
     // Move the figure into the room first so it never renders for a frame at
-    // its old town coordinates.
+    // its old town coordinates. Reset the previous position too: the next
+    // collision pass would otherwise read the town-to-room jump as one huge
+    // step and snap the player sideways.
     hero.position = interior.entrySpawn;
+    hero.previousPosition.setFrom(interior.entrySpawn);
     hero.moveInput = Vector2.zero();
     // Walk in through the bottom doorway, looking into the room.
     _snapViewYaw(0);
@@ -370,6 +377,7 @@ class LifeGame extends FlameGame {
     miniMapScene.value = buildMiniMapScene(null);
     world = townWorld;
     hero.position = townWorld.doorSpawn(locationId);
+    hero.previousPosition.setFrom(hero.position);
     hero.moveInput = Vector2.zero();
     // Step out facing the street, away from the door just left.
     var exitYaw = pi;
@@ -610,8 +618,13 @@ class LifeGame extends FlameGame {
     // before the collision resolver pushes the player clear.
     if (world is TownWorld) _detectVehicleCrash(hero, world);
 
-    // Report the position for the minimap (no rebuild while standing still).
+    // Report the position and facing for the minimap (no rebuild while
+    // standing still).
     playerMapPosition.value = Vector2(hero.position.x, hero.position.y);
+    final heading = firstPerson ? viewYaw : hero.facingYaw;
+    if ((heading - playerMapHeading.value).abs() > 0.002) {
+      playerMapHeading.value = heading;
+    }
 
     // Feed the town's traffic: cars halt when the player is on a zebra.
     // Feed interiors too: furniture depth-sorts against the player.
@@ -745,16 +758,17 @@ class LifeGame extends FlameGame {
   /// pans the map and stops following the player so the user can explore;
   /// the distance accumulates and update() glides through it smoothly,
   /// while world bounds clamp the camera. In first-person it looks around
-  /// so the scene follows the finger, matching the top-down drag direction.
+  /// in the direction of the finger: drag left to look left, drag right to
+  /// look right.
   void panBy(Offset screenDelta) {
     if (!isLoaded) return;
-    // First-person: dragging moves the scene the same way the top-down map
-    // moves under the finger. Drag right and the world slides right (the
-    // view turns left); drag up and the world slides up (the view tilts
-    // down toward the ground). Dragging down looks up at the sky.
+    // First-person: the finger turns the view the same way it moves, like
+    // the usual touch look. Drag left to look left (yaw falls), drag right
+    // to look right (yaw rises); drag up to look up at the sky and drag
+    // down to look down toward the ground.
     if (firstPerson) {
-      _yawTarget -= screenDelta.dx * 0.006;
-      _pitchTarget = (_pitchTarget - screenDelta.dy * 0.0045)
+      _yawTarget += screenDelta.dx * 0.006;
+      _pitchTarget = (_pitchTarget + screenDelta.dy * 0.0045)
           .clamp(-maxViewPitch, maxViewPitch)
           .toDouble();
       return;

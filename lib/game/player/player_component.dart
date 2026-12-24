@@ -27,6 +27,10 @@ class PlayerComponent extends PositionComponent {
   /// +1 faces right, -1 faces left.
   double _facing = 1;
 
+  /// Last movement direction in the top-down plane, for the map arrow.
+  double _dirX = 1;
+  double _dirY = 0;
+
   /// Walk cycle phase, in radians.
   double _phase = 0;
 
@@ -71,6 +75,16 @@ class PlayerComponent extends PositionComponent {
 
   bool get isMoving => moveInput.length > stickDeadband;
 
+  /// Walk cycle angle, stride blend (0 standing .. 1 full stride) and idle
+  /// breath phase. The first-person view animates the visible hands and
+  /// feet with these, so the body agrees with the walk/run animation.
+  double get gaitPhase => _phase;
+  double get gaitStride => _stride;
+  double get idlePhase => _idle;
+
+  /// Facing angle for the map arrow: 0 = north/up, +pi/2 = east/right.
+  double get facingYaw => math.atan2(_dirX, -_dirY);
+
   /// Small box around the feet: what collides with the world and interacts.
   ///
   /// Shares [FeetBody] with `resolveFeetCollision`, so the box used to detect
@@ -87,6 +101,8 @@ class PlayerComponent extends PositionComponent {
 
     if (isMoving) {
       final direction = moveInput.normalized();
+      _dirX = direction.x;
+      _dirY = direction.y;
       final strength =
           ((moveInput.length - stickDeadband) / (1.0 - stickDeadband)).clamp(
             0.0,

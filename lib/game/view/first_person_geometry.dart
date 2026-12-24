@@ -136,7 +136,7 @@ _PolyItem? _addWorldPoly(
   final vs = [for (final p in worldPts) cam.toCam(p.$1, p.$2, p.$3)];
   final projected = _projectPoly(cam, vs);
   if (projected == null || !_onScreen(projected, f.screen)) return null;
-  final depth = sortDepth ?? _polyDepth(vs);
+  final depth = sortDepth ?? f.objectDepth ?? _polyDepth(vs);
   if (!depth.isFinite) return null;
   final fogT = fog ? f.fogAmount(depth) : 0.0;
   final shaded = fog ? f.fogged(color, depth) : color;
@@ -356,7 +356,7 @@ List<(double, double, double)> _addWall3(
   _WallFinish finish = _WallFinish.plain,
   double? uStart,
   double? uEnd,
-  double chunk = 170,
+  double chunk = 90,
   double depthBias = 0,
   double? shadeOverride,
   bool wall = true,
@@ -372,6 +372,16 @@ List<(double, double, double)> _addWall3(
   final uy = (face.by - face.ay) / len;
   final shade = shadeOverride ?? _faceShade(face);
   final wallColor = _shaded(color, shade);
+  // One fog depth for the whole face keeps haze continuous across the
+  // sorting chunks (no visible seams on big walls).
+  final faceMid = _faceBase(face, len / 2);
+  final fogDepth = f.objectDepth ?? cam.depthOf(faceMid.$1, faceMid.$2);
+  final pxPerUnit = cam.focal / math.max(fogDepth, _Cam.near);
+  final showFinish = fogDepth < 700;
+  final showCornice =
+      cornice != null && corniceH > 0 && corniceH * pxPerUnit >= 1.2;
+  final showPlinth =
+      plinth != null && plinthH > 0 && plinthH * pxPerUnit >= 1.2;
   final chunks = math.max(1, (span / chunk).ceil());
   final spans = <(double, double, double)>[];
   double wx(double u) => face.ax + ux * u;
@@ -388,33 +398,35 @@ List<(double, double, double)> _addWall3(
       cam.toCam(wx(e1), wy(e1), z1),
       cam.toCam(wx(e0), wy(e0), z1),
     ];
-    final chunkDepth = _polyDepth(vs);
+    final chunkDepth = f.objectDepth ?? _polyDepth(vs);
     if (!chunkDepth.isFinite) continue;
     spans.add((c0, c1, chunkDepth));
     if (wall) {
-      final strokes = _wallFinishStrokes(
-        f,
-        face,
-        e0,
-        e1,
-        z0,
-        z1,
-        finish,
-        chunkDepth,
-      );
+      final strokes = showFinish
+          ? _wallFinishStrokes(
+              f,
+              face,
+              e0,
+              e1,
+              z0,
+              z1,
+              finish,
+              fogDepth,
+            )
+          : const <_StrokeSpec>[];
       final pts = _projectPoly(cam, vs);
       if (pts != null && _onScreen(pts, f.screen)) {
         items.add(
           _PolyItem(
             pts,
-            f.fogged(wallColor, chunkDepth),
+            f.fogged(wallColor, fogDepth),
             chunkDepth - depthBias,
             strokes: strokes,
           ),
         );
       }
     }
-    if (cornice != null && corniceH > 0) {
+    if (showCornice) {
       _addWallQuad(
         items,
         f,
@@ -426,22 +438,26 @@ List<(double, double, double)> _addWall3(
         _shaded(cornice, shade),
         bias: 0.04 + depthBias,
         sortDepth: chunkDepth,
+        fogDepth: fogDepth,
       );
       // A thin bright lip under the cornice reads as a beveled overhang.
-      _addWallQuad(
-        items,
-        f,
-        face,
-        c0,
-        c1,
-        z1 - corniceH,
-        z1 - corniceH + math.min(2.2, corniceH * 0.35),
-        _tone(_shaded(cornice, shade), 0.25),
-        bias: 0.05 + depthBias,
-        sortDepth: chunkDepth,
-      );
+      if (fogDepth < 1100) {
+        _addWallQuad(
+          items,
+          f,
+          face,
+          c0,
+          c1,
+          z1 - corniceH,
+          z1 - corniceH + math.min(2.2, corniceH * 0.35),
+          _tone(_shaded(cornice, shade), 0.25),
+          bias: 0.05 + depthBias,
+          sortDepth: chunkDepth,
+          fogDepth: fogDepth,
+        );
+      }
     }
-    if (plinth != null && plinthH > 0) {
+    if (showPlinth) {
       _addWallQuad(
         items,
         f,
@@ -453,29 +469,62 @@ List<(double, double, double)> _addWall3(
         _shaded(plinth, shade),
         bias: 0.04 + depthBias,
         sortDepth: chunkDepth,
+        fogDepth: fogDepth,
       );
     }
   }
 
-  for (final p in panels) {
-    final pu0 = p.u;
-    final pu1 = p.u + p.w;
+  if (panels.isNotEmpty) {
+    final shade = f.fogged;
     for (final (c0, c1, chunkDepth) in spans) {
-      final o0 = math.max(pu0, c0);
-      final o1 = math.min(pu1, c1);
-      if (o1 <= o0) continue;
-      if (p.z + p.h < z0 - 0.5 || p.z > z1 + 0.5) continue;
-      _addWallQuad(
-        items,
-        f,
-        face,
-        o0,
-        o1,
-        math.max(z0, p.z),
-        math.min(z1, p.z + p.h),
-        p.color,
-        bias: p.bias + depthBias,
-        sortDepth: chunkDepth,
+      // Collect every panel slice on this wall chunk, then draw them as one
+      // layered batch item in ascending bias order. This keeps windows,
+      // doors and trim pixel-identical while cutting hundreds of sort items
+      // per building down to one.
+      final pieces = <(double, Path, Color)>[];
+      for (var pi = 0; pi < panels.length; pi++) {
+        final p = panels[pi];
+        if (p.z + p.h < z0 - 0.5 || p.z > z1 + 0.5) continue;
+        // Tiny panels (window mullions, glints, trim lines) vanish at
+        // distance; skip them instead of projecting sub-pixel quads.
+        if (p.h * pxPerUnit < 1.4 || p.w * pxPerUnit < 1.4) continue;
+        final o0 = math.max(p.u, c0);
+        final o1 = math.min(p.u + p.w, c1);
+        if (o1 <= o0) continue;
+        final pz0 = math.max(z0, p.z);
+        final pz1 = math.min(z1, p.z + p.h);
+        if (pz1 <= pz0) continue;
+        final vs = [
+          cam.toCam(wx(o0), wy(o0), pz0),
+          cam.toCam(wx(o1), wy(o1), pz0),
+          cam.toCam(wx(o1), wy(o1), pz1),
+          cam.toCam(wx(o0), wy(o0), pz1),
+        ];
+        final pts = _projectPoly(cam, vs);
+        if (pts == null || !_onScreen(pts, f.screen)) continue;
+        pieces.add((
+          p.bias + depthBias,
+          Path()..addPolygon(pts, true),
+          shade(p.color, fogDepth),
+        ));
+      }
+      if (pieces.isEmpty) continue;
+      // Stable sort by bias so lower layers paint first and trim/mullions
+      // stay on top of glass, matching the old per-panel depth ordering.
+      final order = List<int>.generate(pieces.length, (i) => i)
+        ..sort((a, b) {
+          final c = pieces[a].$1.compareTo(pieces[b].$1);
+          return c != 0 ? c : a.compareTo(b);
+        });
+      final maxBias = pieces[order.last].$1;
+      final maxDepth = chunkDepth - maxBias;
+      if (!maxDepth.isFinite) continue;
+      items.add(
+        _PathBatchItem(
+          [for (final i in order) pieces[i].$2],
+          [for (final i in order) pieces[i].$3],
+          maxDepth,
+        ),
       );
     }
   }
@@ -673,7 +722,7 @@ void _addDisc3D(
   final vs = [for (final p in pts) cam.toCam(p.$1, p.$2, p.$3)];
   final projected = _projectPoly(cam, vs);
   if (projected == null || !_onScreen(projected, f.screen)) return;
-  final depth = sortDepth ?? _polyDepth(vs);
+  final depth = sortDepth ?? f.objectDepth ?? _polyDepth(vs);
   if (!depth.isFinite) return;
   final path = Path()..addPolygon(projected, true);
   final itemDepth = depth - bias;
@@ -703,15 +752,129 @@ class _StrokeDiscItem implements _Item {
 
   @override
   void paint(Canvas canvas) {
-    canvas.drawPath(_path, Paint()..color = color);
+    canvas.drawPath(_path, _fillPaint..shader = null..color = color);
     canvas.drawPath(
       _path,
-      Paint()
-        ..style = PaintingStyle.stroke
+      _strokePaint
         ..strokeWidth = width
         ..color = stroke,
     );
   }
+}
+
+/// Several filled polygons painted together as one draw item. Used to fold
+/// wheels, arch bands, foliage and other repeated small faces into a few
+/// canvas draw calls instead of one item per triangle or quad.
+class _PathBatchItem implements _Item {
+  _PathBatchItem(this.paths, this.colors, this.depth);
+  final List<Path> paths;
+  final List<Color> colors;
+  @override
+  final double depth;
+
+  @override
+  void paint(Canvas canvas) {
+    for (var i = 0; i < paths.length; i++) {
+      canvas.drawPath(paths[i], _fillPaint..shader = null..color = colors[i]);
+    }
+  }
+}
+
+/// Projects a list of world polygons and adds the visible ones as a single
+/// batched draw item, grouping polygons that share a colour into one path.
+void _addPolyBatch(
+  List<_Item> items,
+  _Frame f,
+  List<(List<_P3>, Color)> polys, {
+  required double sortDepth,
+  double bias = 0,
+  bool fog = true,
+}) {
+  if (polys.isEmpty) return;
+  final cam = f.cam;
+  final depth = sortDepth - bias;
+  if (!depth.isFinite) return;
+  final paths = <int, Path>{};
+  final colors = <int, Color>{};
+  for (final (pts, col) in polys) {
+    if (pts.length < 3) continue;
+    final vs = [for (final p in pts) cam.toCam(p.$1, p.$2, p.$3)];
+    final projected = _projectPoly(cam, vs);
+    if (projected == null || !_onScreen(projected, f.screen)) continue;
+    final shaded = fog ? f.fogged(col, sortDepth) : col;
+    final key = shaded.toARGB32();
+    (paths[key] ??= Path()).addPolygon(projected, true);
+    colors[key] = shaded;
+  }
+  if (paths.isEmpty) return;
+  final keys = paths.keys.toList(growable: false);
+  items.add(
+    _PathBatchItem(
+      [for (final k in keys) paths[k]!],
+      [for (final k in keys) colors[k]!],
+      depth,
+    ),
+  );
+}
+
+/// Batches many 3D line segments into one stroked path item.
+void _addLineBatch3D(
+  List<_Item> items,
+  _Frame f,
+  List<(_P3, _P3)> segs, {
+  required Color color,
+  required double widthWorld,
+  double minPx = 1.2,
+  double maxPx = 9.0,
+  required double sortDepth,
+  double bias = 0.25,
+}) {
+  if (segs.isEmpty) return;
+  final cam = f.cam;
+  final path = Path();
+  var count = 0;
+  var nearest = double.infinity;
+  for (final (p1, p2) in segs) {
+    var a = cam.toCam(p1.$1, p1.$2, p1.$3);
+    var b = cam.toCam(p2.$1, p2.$2, p2.$3);
+    final aIn = a.dep >= _Cam.near;
+    final bIn = b.dep >= _Cam.near;
+    if (!aIn && !bIn) continue;
+    if (aIn != bIn) {
+      final t = (_Cam.near - a.dep) / (b.dep - a.dep);
+      final c = _V(
+        a.lat + (b.lat - a.lat) * t,
+        _Cam.near,
+        a.dz + (b.dz - a.dz) * t,
+        a.hdep + (b.hdep - a.hdep) * t,
+      );
+      if (aIn) {
+        b = c;
+      } else {
+        a = c;
+      }
+    }
+    final pa = cam.project(a);
+    final pb = cam.project(b);
+    if (!pa.dx.isFinite || !pa.dy.isFinite) continue;
+    path.moveTo(pa.dx, pa.dy);
+    path.lineTo(pb.dx, pb.dy);
+    count++;
+    if (a.dep < nearest) nearest = a.dep;
+    if (b.dep < nearest) nearest = b.dep;
+  }
+  if (count == 0 || !nearest.isFinite) return;
+  final w = (widthWorld * cam.focal / math.max(nearest, _Cam.near))
+      .clamp(minPx, maxPx)
+      .toDouble();
+  items.add(
+    _Line3DItem(
+      path,
+      _fogPreserveAlpha(f, color, sortDepth),
+      w,
+      sortDepth - bias,
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -737,10 +900,9 @@ void _paintGroundPoly(
   if (!depth.isFinite) return;
   canvas.drawPath(
     Path()..addPolygon(pts, true),
-    Paint()
-      ..color = fog
-          ? _fogPreserveAlpha(f, color, depth)
-          : color,
+    _fillPaint
+      ..shader = null
+      ..color = fog ? _fogPreserveAlpha(f, color, depth) : color,
   );
 }
 
@@ -839,10 +1001,9 @@ void _paintGroundLine(
   canvas.drawLine(
     pa,
     pb,
-    Paint()
+    _strokePaint
       ..color = _fogPreserveAlpha(f, color, mid)
-      ..strokeWidth = w
-      ..strokeCap = StrokeCap.round,
+      ..strokeWidth = w,
   );
 }
 
@@ -960,7 +1121,7 @@ _PolyItem? _addRoofSlope(
   final vs = [for (final p in pts) cam.toCam(p.$1, p.$2, p.$3)];
   final projected = _projectPoly(cam, vs);
   if (projected == null || !_onScreen(projected, f.screen)) return null;
-  final depth = sortDepth ?? _polyDepth(vs);
+  final depth = sortDepth ?? f.objectDepth ?? _polyDepth(vs);
   if (!depth.isFinite) return null;
   final strokes = <_StrokeSpec>[];
   if (edge != null) {
@@ -996,11 +1157,9 @@ class _Line3DItem implements _Item {
   void paint(Canvas canvas) {
     canvas.drawPath(
       path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width
-        ..strokeCap = StrokeCap.round
+      _strokePaint
         ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = width
         ..color = color,
     );
   }
@@ -1059,7 +1218,7 @@ void _addPolyline3D(
   }
   if (closed) seg(pts.last, pts.first);
   if (count == 0 || depthN == 0) return;
-  final depth = sortDepth ?? depthSum / depthN;
+  final depth = sortDepth ?? f.objectDepth ?? (depthSum / depthN);
   if (!depth.isFinite) return;
   final mid = pts[pts.length ~/ 2];
   final mc = cam.toCam(mid.$1, mid.$2, mid.$3);
@@ -1105,47 +1264,70 @@ class _SphereItem implements _Item {
   void paint(Canvas canvas) {
     final r = radiusPx;
     if (r <= 0.3) return;
-    final rect = Rect.fromCircle(center: center, radius: r);
-    canvas.drawCircle(
-      center,
-      r,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.38, -0.42),
-          radius: 1.12,
-          colors: [light, mid, dark],
-          stops: const [0.0, 0.52, 1.0],
-        ).createShader(rect),
-    );
+    // Draw with a cached unit-circle gradient and a canvas scale so the
+    // shader is not rebuilt for every sphere on every frame.
+    final shader = _sphereShader(light, mid, dark);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(r, r);
+    canvas.drawCircle(Offset.zero, 1.0, _fillPaint..shader = shader);
+    canvas.restore();
     if (highlight > 0.01 && r > 2.5) {
       final hr = r * 0.26;
-      canvas.drawCircle(
-        Offset(center.dx - r * 0.3, center.dy - r * 0.34),
-        hr,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              Colors.white.withValues(alpha: 0.42 * highlight),
-              Colors.white.withValues(alpha: 0),
-            ],
-          ).createShader(Rect.fromCircle(
-            center: Offset(center.dx - r * 0.3, center.dy - r * 0.34),
-            radius: hr,
-          )),
-      );
+      final hl = _highlightShader((0.42 * highlight * 10).round() / 10);
+      canvas.save();
+      canvas.translate(center.dx - r * 0.3, center.dy - r * 0.34);
+      canvas.scale(hr, hr);
+      canvas.drawCircle(Offset.zero, 1.0, _fillPaint..shader = hl);
+      canvas.restore();
     }
     final rimColor = rim;
     if (rimColor != null) {
       canvas.drawCircle(
         center,
         r,
-        Paint()
-          ..style = PaintingStyle.stroke
+        _strokePaint
           ..strokeWidth = (r * 0.07).clamp(0.7, 2.2).toDouble()
           ..color = rimColor,
       );
     }
   }
+}
+
+final Map<int, ui.Shader> _sphereShaderCache = {};
+
+ui.Shader _sphereShader(Color light, Color mid, Color dark) {
+  final key =
+      (light.toARGB32() << 40) ^
+      (mid.toARGB32() << 20) ^
+      dark.toARGB32();
+  final cached = _sphereShaderCache[key];
+  if (cached != null) return cached;
+  final shader = RadialGradient(
+    center: const Alignment(-0.38, -0.42),
+    radius: 1.12,
+    colors: [light, mid, dark],
+    stops: const [0.0, 0.52, 1.0],
+  ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1.0));
+  if (_sphereShaderCache.length > 500) _sphereShaderCache.clear();
+  _sphereShaderCache[key] = shader;
+  return shader;
+}
+
+final Map<int, ui.Shader> _highlightShaderCache = {};
+
+ui.Shader _highlightShader(double alpha) {
+  final key = (alpha * 100).round();
+  final cached = _highlightShaderCache[key];
+  if (cached != null) return cached;
+  final shader = RadialGradient(
+    colors: [
+      Colors.white.withValues(alpha: alpha.clamp(0.0, 1.0)),
+      Colors.white.withValues(alpha: 0),
+    ],
+  ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1.0));
+  _highlightShaderCache[key] = shader;
+  return shader;
 }
 
 /// Adds a shaded sphere in world space. Returns true when drawn.
@@ -1178,7 +1360,7 @@ bool _addSphere(
       c.dy - r > f.screen.height + 4) {
     return false;
   }
-  final depth = sortDepth ?? v.hdep;
+  final depth = sortDepth ?? f.objectDepth ?? v.hdep;
   if (!depth.isFinite) return false;
   final light = _tone(color, 0.30);
   final dark = _tone(color, -0.42);
@@ -1197,6 +1379,8 @@ bool _addSphere(
   return true;
 }
 
+final Map<int, ui.Shader> _glowShaderCache = {};
+
 /// Soft additive light halo at a world point (lamp heads, traffic lights).
 class _GlowItem implements _Item {
   _GlowItem(this.center, this.radiusPx, this.color, this.depth);
@@ -1210,15 +1394,20 @@ class _GlowItem implements _Item {
   void paint(Canvas canvas) {
     final r = radiusPx;
     if (r <= 0.2) return;
-    final rect = Rect.fromCircle(center: center, radius: r);
-    canvas.drawCircle(
-      center,
-      r,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [color, color.withValues(alpha: 0)],
-        ).createShader(rect),
-    );
+    final key = color.toARGB32();
+    var shader = _glowShaderCache[key];
+    if (shader == null) {
+      shader = RadialGradient(
+        colors: [color, color.withValues(alpha: 0)],
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1.0));
+      if (_glowShaderCache.length > 200) _glowShaderCache.clear();
+      _glowShaderCache[key] = shader;
+    }
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(r, r);
+    canvas.drawCircle(Offset.zero, 1.0, _fillPaint..shader = shader);
+    canvas.restore();
   }
 }
 
@@ -1231,6 +1420,7 @@ void _addGlow(
   double radius,
   Color color, {
   double bias = 0.6,
+  double? sortDepth,
 }) {
   final cam = f.cam;
   final v = cam.toCam(wx, wy, wz);
@@ -1244,5 +1434,7 @@ void _addGlow(
       c.dy - r > f.screen.height) {
     return;
   }
-  items.add(_GlowItem(c, r, color, v.hdep - bias));
+  final depth = sortDepth ?? f.objectDepth ?? v.hdep;
+  if (!depth.isFinite) return;
+  items.add(_GlowItem(c, r, color, depth - bias));
 }
