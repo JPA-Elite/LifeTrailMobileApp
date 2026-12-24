@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide DayPeriod;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../game/state/game_state.dart';
+import '../game/weather.dart';
 import '../models/game_time.dart';
 import 'stat_bar.dart';
 
@@ -15,7 +16,16 @@ class GameHud extends ConsumerWidget {
   /// separated by the same 6px gap used between the three cards.
   final Widget? belowRight;
 
-  const GameHud({super.key, this.onSave, this.belowLeft, this.belowRight});
+  /// Current town weather, shown as a small icon and label on the clock card.
+  final TownWeather? weather;
+
+  const GameHud({
+    super.key,
+    this.onSave,
+    this.belowLeft,
+    this.belowRight,
+    this.weather,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -129,15 +139,41 @@ class GameHud extends ConsumerWidget {
               ),
             ],
           ),
-          Text(
-            state.pesoBalance,
-            style: const TextStyle(
-              color: Color(0xFFFFD966),
-              fontWeight: FontWeight.bold,
-              fontSize: 12,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  state.pesoBalance,
+                  style: const TextStyle(
+                    color: Color(0xFFFFD966),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (weather != null) ...[
+                Icon(
+                  _weatherIcon(weather!),
+                  color: _weatherColor(weather!),
+                  size: 12,
+                ),
+                const SizedBox(width: 3),
+                Flexible(
+                  child: Text(
+                    weather!.label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 9.5,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -238,3 +274,21 @@ class GameHud extends ConsumerWidget {
     );
   }
 }
+
+IconData _weatherIcon(TownWeather kind) => switch (kind) {
+  TownWeather.sunny => Icons.wb_sunny_rounded,
+  TownWeather.cloudy => Icons.cloud_rounded,
+  TownWeather.rain => Icons.water_drop_rounded,
+  TownWeather.snow => Icons.ac_unit_rounded,
+  TownWeather.windy => Icons.air_rounded,
+  TownWeather.spring => Icons.local_florist_rounded,
+};
+
+Color _weatherColor(TownWeather kind) => switch (kind) {
+  TownWeather.sunny => const Color(0xFFFFD966),
+  TownWeather.cloudy => const Color(0xFFD5DDE5),
+  TownWeather.rain => const Color(0xFF8ECBFF),
+  TownWeather.snow => const Color(0xFFE6F4FF),
+  TownWeather.windy => const Color(0xFFCDE8D4),
+  TownWeather.spring => const Color(0xFFFFB3D1),
+};

@@ -3257,30 +3257,10 @@ class InteriorPropBlock extends RectangleComponent
       drawTopViewBench(canvas, rect);
       return;
     }
-    // Sprite art replaces the flat rect + text label (the art speaks for
-    // itself). A raised shadow, dark base edge and highlighted rim give
-    // the art real furniture edges instead of a floating flat picture.
+    // Sprite art replaces the flat rect + text label. In the top view the
+    // asset draws alone: no colored plate, shadow, or rim behind it.
     final sprite = _sprite;
     if (sprite != null) {
-      final base = Color(prop.color);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          rect.shift(const Offset(3, 5)).deflate(2),
-          const Radius.circular(5),
-        ),
-        Paint()..color = const Color(0x2E000000),
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          rect.translate(0, 3).deflate(1.5),
-          const Radius.circular(4),
-        ),
-        Paint()..color = _mixColor(base, Colors.black, 0.34),
-      );
-      canvas.save();
-      canvas.clipRRect(
-        RRect.fromRectAndRadius(rect.deflate(1), const Radius.circular(3)),
-      );
       // Rotated art (e.g. the dining table turned 90° CCW): spin the
       // canvas around the rect center, then fit into the swapped box.
       // Positive [artTurns] = counter-clockwise.
@@ -3291,9 +3271,11 @@ class InteriorPropBlock extends RectangleComponent
             ? eff.x / src.x
             : eff.y / src.y;
         final drawSize = Vector2(src.x * fit, src.y * fit);
+        canvas.save();
         canvas.translate(size.x / 2, size.y / 2);
         canvas.rotate(-math.pi / 2 * prop.artTurns);
         sprite.render(canvas, position: -drawSize / 2, size: drawSize);
+        canvas.restore();
       } else {
         final src = sprite.srcSize;
         final fit = (size.x / src.x < size.y / src.y)
@@ -3303,22 +3285,6 @@ class InteriorPropBlock extends RectangleComponent
         final offset = (size - drawSize) / 2;
         sprite.render(canvas, position: offset, size: drawSize);
       }
-      canvas.restore();
-      // Crisp rim and top highlight for a solid 3D edge.
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.deflate(0.75), const Radius.circular(4)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = _mixColor(base, Colors.black, 0.36),
-      );
-      canvas.drawLine(
-        Offset(rect.left + 5, rect.top + 1.5),
-        Offset(rect.right - 5, rect.top + 1.5),
-        Paint()
-          ..color = Colors.white.withAlpha(70)
-          ..strokeWidth = 1.2,
-      );
       return;
     }
     super.render(canvas);

@@ -5,11 +5,6 @@ class ActionButtons extends StatelessWidget {
   final bool isSeat;
   final VoidCallback onInteract;
   final VoidCallback onPhone;
-  final VoidCallback onHome;
-
-  /// False hides the HOME button (inside the home building, where it is
-  /// already home).
-  final bool showHome;
   final bool running;
   final ValueChanged<bool> onRunChanged;
 
@@ -19,8 +14,6 @@ class ActionButtons extends StatelessWidget {
     this.isSeat = false,
     required this.onInteract,
     required this.onPhone,
-    required this.onHome,
-    this.showHome = true,
     required this.running,
     required this.onRunChanged,
   });
@@ -69,14 +62,6 @@ class ActionButtons extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (showHome) ...[
-                  _roundBtn(
-                    icon: Icons.home_rounded,
-                    label: 'HOME',
-                    onTap: onHome,
-                  ),
-                  const SizedBox(width: 8),
-                ],
                 _roundBtn(
                   icon: running ? Icons.directions_run : Icons.directions_walk,
                   label: 'RUN',

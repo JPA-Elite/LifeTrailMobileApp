@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' hide DayPeriod;
 import '../../models/game_time.dart';
 import '../../models/location_dialogue.dart';
 import '../player/stick_figure.dart';
+import '../weather.dart';
 import '../world/entrance_gate.dart';
 import '../world/interior_data.dart';
 import '../world/interior_world.dart';
@@ -16,13 +17,13 @@ import '../world/pedestrian.dart';
 import '../world/town_world.dart';
 import '../world/vehicle.dart';
 
-
 part 'first_person_geometry.dart';
 part 'first_person_architecture.dart';
 part 'first_person_lots.dart';
 part 'first_person_props.dart';
 part 'first_person_vehicles.dart';
 part 'first_person_interior.dart';
+
 /// First-person renderer: draws the active scene from the player's eyes
 /// instead of the top-down map.
 ///
@@ -42,6 +43,7 @@ class FirstPersonView {
     required double pitch,
     required double time,
     required DayPeriod period,
+    TownWeather weather = TownWeather.sunny,
     double zoom = 1.0,
     TownWorld? town,
     InteriorWorld? interior,
@@ -59,7 +61,13 @@ class FirstPersonView {
       horizon: screen.height / 2,
       eyeZ: _eyeZ,
     );
-    final f = _Frame(cam: cam, screen: screen, time: time, period: period);
+    final f = _Frame(
+      cam: cam,
+      screen: screen,
+      time: time,
+      period: period,
+      weather: weather,
+    );
     if (interior != null) {
       _renderInterior(canvas, f, interior);
     } else if (town != null) {
@@ -163,8 +171,9 @@ class _Frame {
     required this.screen,
     required this.time,
     required this.period,
+    this.weather = TownWeather.sunny,
   }) {
-    final (top, horizon, fog) = _skyColors(period);
+    final (top, horizon, fog) = _skyColors(period, weather);
     skyTop = top;
     skyHorizon = horizon;
     this.fog = fog;
@@ -174,6 +183,7 @@ class _Frame {
   final Size screen;
   final double time;
   final DayPeriod period;
+  final TownWeather weather;
   late final Color skyTop;
   late final Color skyHorizon;
   late final Color fog;
@@ -208,28 +218,94 @@ class _Frame {
   bool get lampsOn => windowsLit;
 }
 
-(Color, Color, Color) _skyColors(DayPeriod period) => switch (period) {
-  DayPeriod.morning => (
-    const Color(0xFF6FA8E8),
-    const Color(0xFFFFE6C6),
-    const Color(0xFFE9EEF2),
-  ),
-  DayPeriod.afternoon => (
-    const Color(0xFF4C93DF),
-    const Color(0xFFC7E4FA),
-    const Color(0xFFDCEBF7),
-  ),
-  DayPeriod.evening => (
-    const Color(0xFF3B3677),
-    const Color(0xFFFF9F66),
-    const Color(0xFFE9A47A),
-  ),
-  DayPeriod.night => (
-    const Color(0xFF060A1F),
-    const Color(0xFF1B2552),
-    const Color(0xFF141C3C),
-  ),
-};
+(Color, Color, Color) _skyColors(DayPeriod period, TownWeather weather) {
+  final (Color, Color, Color) base = switch (period) {
+    DayPeriod.morning => (
+      const Color(0xFF6FA8E8),
+      const Color(0xFFFFE6C6),
+      const Color(0xFFE9EEF2),
+    ),
+    DayPeriod.afternoon => (
+      const Color(0xFF4C93DF),
+      const Color(0xFFC7E4FA),
+      const Color(0xFFDCEBF7),
+    ),
+    DayPeriod.evening => (
+      const Color(0xFF3B3677),
+      const Color(0xFFFF9F66),
+      const Color(0xFFE9A47A),
+    ),
+    DayPeriod.night => (
+      const Color(0xFF060A1F),
+      const Color(0xFF1B2552),
+      const Color(0xFF141C3C),
+    ),
+  };
+  // How strongly each weather overrides the time-of-day sky.
+  final (Color, Color, Color) target;
+  final double blend;
+  switch (weather) {
+    case TownWeather.sunny:
+      target = (
+        const Color(0xFF3E8EE0),
+        const Color(0xFFBFE2FB),
+        const Color(0xFFD9EBF8),
+      );
+      // Normal weather keeps the plain time-of-day sky.
+      blend = 0.0;
+    case TownWeather.cloudy:
+      target = (
+        const Color(0xFF7F8C99),
+        const Color(0xFFB5C0C8),
+        const Color(0xFFC3CCD3),
+      );
+      blend = period == DayPeriod.night
+          ? 0.55
+          : (period == DayPeriod.evening ? 0.60 : 0.85);
+    case TownWeather.rain:
+      target = (
+        const Color(0xFF3D4C60),
+        const Color(0xFF6E7C8D),
+        const Color(0xFF8A97A6),
+      );
+      blend = period == DayPeriod.night
+          ? 0.50
+          : (period == DayPeriod.evening ? 0.65 : 0.85);
+    case TownWeather.snow:
+      target = (
+        const Color(0xFF8FA4BC),
+        const Color(0xFFD3E0EE),
+        const Color(0xFFE5EDF6),
+      );
+      blend = period == DayPeriod.night
+          ? 0.55
+          : (period == DayPeriod.evening ? 0.65 : 0.85);
+    case TownWeather.windy:
+      target = (
+        const Color(0xFF5E9AD6),
+        const Color(0xFFD2E6F3),
+        const Color(0xFFDCE9F2),
+      );
+      blend = period == DayPeriod.night
+          ? 0.15
+          : (period == DayPeriod.evening ? 0.35 : 0.60);
+    case TownWeather.spring:
+      target = (
+        const Color(0xFF7CB6EA),
+        const Color(0xFFFFDFEA),
+        const Color(0xFFF8E8EE),
+      );
+      blend = period == DayPeriod.night
+          ? 0.15
+          : (period == DayPeriod.evening ? 0.45 : 0.75);
+  }
+  if (blend <= 0) return base;
+  return (
+    Color.lerp(base.$1, target.$1, blend)!,
+    Color.lerp(base.$2, target.$2, blend)!,
+    Color.lerp(base.$3, target.$3, blend)!,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Projection helpers
@@ -387,7 +463,12 @@ class _PolyItem implements _Item {
 
   @override
   void paint(Canvas canvas) {
-    canvas.drawPath(_path, _fillPaint..shader = null..color = color);
+    canvas.drawPath(
+      _path,
+      _fillPaint
+        ..shader = null
+        ..color = color,
+    );
     if (_strokes.isEmpty) return;
     canvas.save();
     canvas.clipPath(_path);
@@ -599,10 +680,22 @@ class _AssetImage {
   /// Identity matrix for ImageShader (kept local to avoid the Matrix4
   /// name clash between Flame's and Flutter's vector_math exports).
   static final Float64List _identity = Float64List.fromList(const [
-    1, 0, 0, 0,
-    0, 1, 0, 0,
-    0, 0, 1, 0,
-    0, 0, 0, 1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
   ]);
 
   /// Image shader in image-pixel space, matching the UVs of textured quads.
@@ -749,65 +842,59 @@ bool _addTexturedQuad(
         (vs[a].dz + vs[b].dz) / 2,
         (vs[a].hdep + vs[b].hdep) / 2,
       );
-      Offset midUv(int a, int b) => Offset(
-        (uvs[a].dx + uvs[b].dx) / 2,
-        (uvs[a].dy + uvs[b].dy) / 2,
-      );
+      Offset midUv(int a, int b) =>
+          Offset((uvs[a].dx + uvs[b].dx) / 2, (uvs[a].dy + uvs[b].dy) / 2);
       var added = false;
       if (depthU >= depthV) {
         final m01 = midV(0, 1);
         final m32 = midV(3, 2);
         final u01 = midUv(0, 1);
         final u32 = midUv(3, 2);
-        added |=
-            _addTexturedQuad(
-              items,
-              f,
-              [vs[0], m01, m32, vs[3]],
-              [uvs[0], u01, u32, uvs[3]],
-              image,
-              darken: darken,
-              depthBias: depthBias,
-              level: level + 1,
-            );
-        added |=
-            _addTexturedQuad(
-              items,
-              f,
-              [m01, vs[1], vs[2], m32],
-              [u01, uvs[1], uvs[2], u32],
-              image,
-              darken: darken,
-              depthBias: depthBias,
-              level: level + 1,
-            );
+        added |= _addTexturedQuad(
+          items,
+          f,
+          [vs[0], m01, m32, vs[3]],
+          [uvs[0], u01, u32, uvs[3]],
+          image,
+          darken: darken,
+          depthBias: depthBias,
+          level: level + 1,
+        );
+        added |= _addTexturedQuad(
+          items,
+          f,
+          [m01, vs[1], vs[2], m32],
+          [u01, uvs[1], uvs[2], u32],
+          image,
+          darken: darken,
+          depthBias: depthBias,
+          level: level + 1,
+        );
       } else {
         final m03 = midV(0, 3);
         final m12 = midV(1, 2);
         final u03 = midUv(0, 3);
         final u12 = midUv(1, 2);
-        added |=
-            _addTexturedQuad(
-              items,
-              f,
-              [vs[0], vs[1], m12, m03],
-              [uvs[0], uvs[1], u12, u03],
-              image,
-              darken: darken,
-              depthBias: depthBias,
-              level: level + 1,
-            );
-        added |=
-            _addTexturedQuad(
-              items,
-              f,
-              [m03, m12, vs[2], vs[3]],
-              [u03, u12, uvs[2], uvs[3]],
-              image,
-              darken: darken,
-              depthBias: depthBias,
-              level: level + 1,
-            );
+        added |= _addTexturedQuad(
+          items,
+          f,
+          [vs[0], vs[1], m12, m03],
+          [uvs[0], uvs[1], u12, u03],
+          image,
+          darken: darken,
+          depthBias: depthBias,
+          level: level + 1,
+        );
+        added |= _addTexturedQuad(
+          items,
+          f,
+          [m03, m12, vs[2], vs[3]],
+          [u03, u12, uvs[2], uvs[3]],
+          image,
+          darken: darken,
+          depthBias: depthBias,
+          level: level + 1,
+        );
       }
       return added;
     }
@@ -1076,7 +1163,12 @@ class _LabelItem implements _Item {
   void paint(Canvas canvas) {
     final bg = _bg;
     if (bg != null) {
-      canvas.drawPath(bg, _fillPaint..shader = null..color = background);
+      canvas.drawPath(
+        bg,
+        _fillPaint
+          ..shader = null
+          ..color = background,
+      );
     }
     painter.paint(
       canvas,
@@ -1178,6 +1270,10 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
         colors: [f.skyTop, f.skyHorizon],
       ).createShader(rect),
   );
+  final clearNight =
+      f.weather == TownWeather.sunny ||
+      f.weather == TownWeather.windy ||
+      f.weather == TownWeather.spring;
   switch (f.period) {
     case DayPeriod.night:
       if (stars) {
@@ -1189,7 +1285,10 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
           canvas.drawCircle(
             Offset(x, y),
             s.$3,
-            Paint()..color = Colors.white.withValues(alpha: 0.85 * twinkle),
+            Paint()
+              ..color = Colors.white.withValues(
+                alpha: 0.85 * twinkle * (clearNight ? 1 : 0.15),
+              ),
           );
         }
       }
@@ -1226,18 +1325,46 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
     case DayPeriod.morning:
     case DayPeriod.afternoon:
     case DayPeriod.evening:
-      final cloudColor = f.period == DayPeriod.evening
-          ? const Color(0xFFFFC7A8)
-          : Colors.white;
+      final heavy =
+          f.weather == TownWeather.cloudy ||
+          f.weather == TownWeather.rain ||
+          f.weather == TownWeather.snow;
+      final cloudColor = switch (f.weather) {
+        TownWeather.cloudy => const Color(0xFF6F7B86),
+        TownWeather.rain => const Color(0xFF3F4B59),
+        TownWeather.snow => const Color(0xFFE4ECF3),
+        TownWeather.spring => const Color(0xFFFFF0F5),
+        TownWeather.windy => const Color(0xFFF4F7FA),
+        TownWeather.sunny =>
+          f.period == DayPeriod.evening
+              ? const Color(0xFFFFC7A8)
+              : Colors.white,
+      };
+      final cloudAlpha = switch (f.weather) {
+        TownWeather.cloudy => 0.80,
+        TownWeather.rain => 0.85,
+        TownWeather.snow => 0.80,
+        TownWeather.windy => 0.50,
+        TownWeather.spring => 0.50,
+        TownWeather.sunny => 0.55,
+      };
+      final cloudSize = heavy ? 1.35 : 1.0;
+      final cloudSpeed = f.weather == TownWeather.windy ? 3.0 : 1.0;
       final span = w + 260;
       for (final c in _clouds) {
         final x =
-            _wrap(c.$1 * span - f.cam.yaw * 55 + f.time * c.$4, span) - 130;
+            _wrap(
+              c.$1 * span - f.cam.yaw * 55 + f.time * c.$4 * cloudSpeed,
+              span,
+            ) -
+            130;
         final y = horizonY * c.$2;
-        final s = c.$3;
+        final s = c.$3 * cloudSize;
         // Soft cloud: no saveLayer (an offscreen layer per cloud every
         // frame is costly on phones); semi-transparent ovals read the same.
-        final paint = _fillPaint..shader = null..color = cloudColor.withValues(alpha: 0.55);
+        final paint = _fillPaint
+          ..shader = null
+          ..color = cloudColor.withValues(alpha: cloudAlpha);
         canvas.drawOval(
           Rect.fromCenter(center: Offset(x, y), width: 150 * s, height: 34 * s),
           paint,
@@ -1259,7 +1386,7 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
           paint,
         );
       }
-      if (f.period == DayPeriod.evening) {
+      if (f.period == DayPeriod.evening && !heavy) {
         final sun = Offset(w * 0.5, horizonY);
         canvas.drawCircle(
           sun,
@@ -1433,9 +1560,13 @@ void _paintGroundLayers(Canvas canvas, _Frame f, List<_GroundSpec> specs) {
   final draws = <(_GroundSpec, double)>[];
   for (final s in specs) {
     final r = s.rect;
-    if (!_inView(f, r.center.dx, r.center.dy,
-        math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 40,
-        maxDistance: 3200)) {
+    if (!_inView(
+      f,
+      r.center.dx,
+      r.center.dy,
+      math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 40,
+      maxDistance: 3200,
+    )) {
       continue;
     }
     final dx = r.center.dx - cam.x;
@@ -1460,7 +1591,9 @@ void _paintGroundLayers(Canvas canvas, _Frame f, List<_GroundSpec> specs) {
     final depth = _polyDepth(vs);
     canvas.drawPath(
       Path()..addPolygon(pts, true),
-      _fillPaint..shader = null..color = f.fogged(d.$1.color, depth),
+      _fillPaint
+        ..shader = null
+        ..color = f.fogged(d.$1.color, depth),
     );
   }
 }
@@ -1702,13 +1835,14 @@ void _addMarker(List<_Item> items, _Frame f, double wx, double wy, double wz) {
         canvas.drawCircle(
           Offset.zero,
           1.8,
-          _fillPaint..shader = null..color = Colors.white.withValues(alpha: 0.86),
+          _fillPaint
+            ..shader = null
+            ..color = Colors.white.withValues(alpha: 0.86),
         );
       },
     ),
   );
 }
-
 
 // ---------------------------------------------------------------------------
 // Town
@@ -1733,8 +1867,13 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
     if (_isOpenLot(b.location.id)) {
       final loc = b.location;
       final radius = math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 80;
-      if (_inView(f, loc.x + loc.w * 0.5, loc.y + loc.h * 0.5, radius,
-          maxDistance: 2400)) {
+      if (_inView(
+        f,
+        loc.x + loc.w * 0.5,
+        loc.y + loc.h * 0.5,
+        radius,
+        maxDistance: 2400,
+      )) {
         _paintOpenLotGround(canvas, f, loc);
       }
     }
@@ -1785,4 +1924,3 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
 
   _paintItems(canvas, items);
 }
-

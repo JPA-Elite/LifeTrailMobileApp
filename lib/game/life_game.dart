@@ -14,6 +14,7 @@ import 'world/life_world.dart';
 import 'world/mini_map_scene.dart';
 import 'world/vehicle.dart';
 import 'view/first_person_view.dart';
+import 'weather.dart';
 
 class LifeGame extends FlameGame {
   final void Function(Interactable?) onNearestChanged;
@@ -120,6 +121,18 @@ class LifeGame extends FlameGame {
   /// Latest day period fed by GameScreen; picks the first-person sky.
   DayPeriod dayPeriod = DayPeriod.morning;
 
+  /// Random town weather. It changes on its own and draws over the scene
+  /// (outdoors only), on top of both the first-person view and the map.
+  final WeatherSystem weather;
+
+  static const Set<String> _openAirInteriors = {
+    'park',
+    'plaza',
+    'beach',
+    'fishing',
+    'amusement',
+  };
+
   /// Seconds of game time, drives the pulsing first-person markers.
   double _elapsed = 0;
 
@@ -161,6 +174,12 @@ class LifeGame extends FlameGame {
 
   void setGameDay(int day) {
     if (day >= 1) gameDay = day;
+  }
+
+  /// Feeds the in-game clock into the weather system so a special weather
+  /// returns to normal (sunny) after one in-game hour.
+  void setGameClock(int day, int minutes) {
+    weather.setClockMinutes(day * 1440 + minutes);
   }
 
   /// Tint drawn with [nightAlpha]. Changes per DayPeriod so morning reads
@@ -229,7 +248,9 @@ class LifeGame extends FlameGame {
     void Function()? onUseAtm,
     void Function(int points)? onExertion,
     void Function(VehicleKind kind)? onVehicleCrash,
+    void Function(TownWeather kind)? onWeatherChanged,
     Random? random,
+    WeatherSystem? weather,
     this.canEnterLocation,
     this.locationBlockedMessage,
   }) : onSitDown = onSitDown ?? (() {}),
@@ -237,7 +258,8 @@ class LifeGame extends FlameGame {
        onUseAtm = onUseAtm ?? (() {}),
        onExertion = onExertion ?? ((_) {}),
        onVehicleCrash = onVehicleCrash ?? ((_) {}),
-       random = random ?? Random();
+       random = random ?? Random(),
+       weather = weather ?? WeatherSystem(onChanged: onWeatherChanged);
 
   LifeInteractContext get interactContext => LifeInteractContext(
     showMessage: onMessage,
@@ -542,6 +564,7 @@ class LifeGame extends FlameGame {
     // screen shake. 50ms keeps motion smooth without visible slowdown.
     if (dt > 0.05) dt = 0.05;
     _elapsed += dt;
+    weather.update(dt);
 
     // Ease the first-person view toward the drag target.
     if (firstPerson) {
@@ -868,6 +891,7 @@ class LifeGame extends FlameGame {
         pitch: viewPitch,
         time: _elapsed,
         period: dayPeriod,
+        weather: weather.kind,
         zoom: zoom,
         town: world is TownWorld ? town : null,
         interior: world is InteriorWorld ? world : null,
@@ -882,6 +906,14 @@ class LifeGame extends FlameGame {
         Rect.fromLTWH(0, 0, size.x, size.y),
         Paint()..color = dayNightTint.withValues(alpha: nightAlpha),
       );
+    }
+    // Weather sits on top of the scene and the night tint. Only outdoors:
+    // closed rooms hide the sky and keep their own light.
+    final outdoor =
+        world is TownWorld ||
+        (world is InteriorWorld && _openAirInteriors.contains(world.layout.id));
+    if (outdoor && isLoaded) {
+      weather.paint(canvas, Size(canvasSize.x, canvasSize.y), _elapsed);
     }
   }
 }

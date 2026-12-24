@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../game/life_game.dart';
+import '../game/weather.dart';
 import '../game/state/game_state.dart';
 import '../game/state/phone_state.dart';
 import '../game/world/interactable.dart';
@@ -76,6 +77,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   bool _running = false;
   String _message = '';
   Timer? _messageTimer;
+  TownWeather _weather = TownWeather.sunny;
   DialogueNode? _dialogue;
   String? _dialogueNpcId;
   String? _locationSheet;
@@ -225,6 +227,68 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     );
   }
 
+  /// View switch and HOME link tucked under the HUD cards on the left.
+  Widget _leftControls(LifeGame? game) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _viewToggleButton(game),
+        if (game?.currentLocationId != 'home') _homeLinkButton(),
+      ],
+    );
+  }
+
+  /// HOME link under the view switch: only the icon and the text, no
+  /// background, so it stays quiet over the game picture.
+  Widget _homeLinkButton() {
+    final shadow = Shadow(
+      color: Colors.black.withValues(alpha: 0.75),
+      blurRadius: 4,
+      offset: const Offset(0, 1),
+    );
+    return Semantics(
+      button: true,
+      label: 'Go home',
+      child: Tooltip(
+        message: 'Go straight home',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('home-button'),
+            onTap: _goHome,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 12, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.home_rounded,
+                    color: Colors.white,
+                    size: 20,
+                    shadows: [shadow],
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'HOME',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                      shadows: [shadow],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// View switch tucked under the HUD cards: a clear, labelled pill showing
   /// the current view and how to swap. The 48px tap target and plain wording
   /// replace the old tiny icon-only square, which was hard to spot and easy
@@ -321,6 +385,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           // the clock (TV, cooking, eating, travel).
           _game?.setDayPeriod(next.time.period);
           _game?.setGameDay(next.time.day);
+          _game?.setGameClock(next.time.day, next.time.minutes);
         });
       }
     });
@@ -368,6 +433,10 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           if (!mounted || gs.player.energy <= 0) return;
           gs.changeEnergy(-points);
         },
+        onWeatherChanged: (kind) {
+          _syncState(() => _weather = kind);
+          _flashMessage('${kind.label}: ${kind.sentence}', seconds: 4);
+        },
         // Each vehicle impact costs exactly 1 health (LifeGame rate-limits
         // repeats to one hit every two seconds) and knocks 2 off your mood.
         onVehicleCrash: (kind) {
@@ -390,6 +459,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           _flashMessage('A $what hit you! -1 health, -2 mood.');
         },
       );
+      _weather = _game!.weather.kind;
       if (mounted) setState(() {});
       _waitForGameReady();
     } catch (e) {
@@ -406,6 +476,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         final gs = ref.read(gameStateProvider);
         game.setDayPeriod(gs.time.period);
         game.setGameDay(gs.time.day);
+        game.setGameClock(gs.time.day, gs.time.minutes);
         // Trigger a rebuild in case the first frame rendered
         // while the game was still loading.
         if (mounted) setState(() {});
@@ -1119,6 +1190,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     _refreshNpcMarkers();
     _game?.setDayPeriod(gs.time.period);
     _game?.setGameDay(gs.time.day);
+    _game?.setGameClock(gs.time.day, gs.time.minutes);
     _syncState(() => _locationSheet = null);
     _flashMessage(
       'Entered ${LocationHours.name(id)} (+20m) — Day ${gs.time.day} '
@@ -1134,6 +1206,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (game != null) {
       game.setDayPeriod(gs.time.period);
       game.setGameDay(gs.time.day);
+      game.setGameClock(gs.time.day, gs.time.minutes);
       game.setRunning(_running);
       game.setPlayerOutfit(gs.player.shirtIndex, gs.player.shortsIndex);
     }
@@ -1193,7 +1266,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           // (The full map is still one tap away via Phone > Map.)
           GameHud(
             onSave: _quickSave,
-            belowLeft: _viewToggleButton(game),
+            weather: _weather,
+            belowLeft: _leftControls(game),
             belowRight: (game != null && !game.isInsideBuilding)
                 ? GestureDetector(
                     onTap: _openTownMap,
@@ -1210,8 +1284,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             isSeat: _nearest?.isSeat ?? false,
             onInteract: _sitOrInteract,
             onPhone: () => _openPhone(),
-            onHome: _goHome,
-            showHome: game?.currentLocationId != 'home',
             running: _running,
             onRunChanged: (v) => setState(() => _running = v),
           ),
@@ -2339,10 +2411,7 @@ class _PhoneSheet extends ConsumerWidget {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => app));
   }
 
-  void _phoneFullMap(
-    BuildContext context,
-    ValueListenable<double> heading,
-  ) {
+  void _phoneFullMap(BuildContext context, ValueListenable<double> heading) {
     final size = MediaQuery.of(context).size;
     showDialog(
       context: context,
