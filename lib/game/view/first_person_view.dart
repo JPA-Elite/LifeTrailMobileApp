@@ -637,7 +637,7 @@ _TexturePaint _shadedTexturePaint(
   bool tile,
 ) {
   final key =
-      (identityHashCode(image) * 31 + identityHashCode(fogColor)) * 100000 +
+      (identityHashCode(image) * 31 + fogColor.toARGB32()) * 100000 +
       d.round() * 100 +
       fog.round();
   final cached = _texturePaintCache[key];
@@ -858,6 +858,7 @@ bool _addTexturedQuad(
           image,
           darken: darken,
           depthBias: depthBias,
+          sortDepth: sortDepth,
           level: level + 1,
         );
         added |= _addTexturedQuad(
@@ -868,6 +869,7 @@ bool _addTexturedQuad(
           image,
           darken: darken,
           depthBias: depthBias,
+          sortDepth: sortDepth,
           level: level + 1,
         );
       } else {
@@ -883,6 +885,7 @@ bool _addTexturedQuad(
           image,
           darken: darken,
           depthBias: depthBias,
+          sortDepth: sortDepth,
           level: level + 1,
         );
         added |= _addTexturedQuad(
@@ -893,13 +896,21 @@ bool _addTexturedQuad(
           image,
           darken: darken,
           depthBias: depthBias,
+          sortDepth: sortDepth,
           level: level + 1,
         );
       }
       return added;
     }
     // Tiny leftover cell that still crosses the plane: clip and draw affine.
-    final item = _texturedPoly(f, vs, uvs, image, darken: darken);
+    final item = _texturedPoly(
+      f,
+      vs,
+      uvs,
+      image,
+      darken: darken,
+      sortDepth: sortDepth,
+    );
     if (item == null) return false;
     items.add(item);
     return true;
@@ -958,9 +969,23 @@ bool _addTexturedQuad(
     if (!v.isFinite) return false;
   }
   // A projection that folds back on itself (denominator crossing zero)
-  // would mirror the image, so reject it instead of drawing a jumbled wall.
+  // would mirror the image. Draw that piece as a clipped textured polygon
+  // instead of dropping it, so walls never lose a part while the player
+  // walks past or turns.
   for (final p in const [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]) {
-    if (h[6] * p.$1 + h[7] * p.$2 + 1 <= 0.01) return false;
+    if (h[6] * p.$1 + h[7] * p.$2 + 1 <= 0.01) {
+      final item = _texturedPoly(
+        f,
+        vs,
+        uvs,
+        image,
+        darken: darken,
+        sortDepth: depth,
+      );
+      if (item == null) return false;
+      items.add(item);
+      return true;
+    }
   }
   final iw = image.width;
   final ih = image.height;
@@ -1232,28 +1257,49 @@ TextPainter _fittedText(
 // Sky, ground and haze
 // ---------------------------------------------------------------------------
 
+// Stars and clouds are stored as fixed sky directions (azimuth around the
+// horizon, elevation above it) and projected through the camera. That keeps
+// every cloud in one place in the world when the player turns or tilts the
+// view, instead of sliding with the screen.
 final List<(double, double, double)> _stars = (() {
   final r = math.Random(7);
   return [
     for (var i = 0; i < 70; i++)
-      (r.nextDouble(), r.nextDouble(), 0.7 + r.nextDouble() * 1.3),
+      (
+        (r.nextDouble() - 0.5) * math.pi * 2,
+        0.03 + r.nextDouble() * 0.62,
+        0.7 + r.nextDouble() * 1.3,
+      ),
   ];
 })();
 
 final List<(double, double, double, double)> _clouds = (() {
   final r = math.Random(21);
   return [
-    for (var i = 0; i < 7; i++)
+    for (var i = 0; i < 8; i++)
       (
-        r.nextDouble(),
-        0.2 + r.nextDouble() * 0.55,
+        (r.nextDouble() - 0.5) * 4.2,
+        0.10 + r.nextDouble() * 0.34,
         0.7 + r.nextDouble() * 0.9,
-        2.0 + r.nextDouble() * 4.0,
+        0.55 + r.nextDouble() * 0.9,
       ),
   ];
 })();
 
-double _wrap(double value, double span) => ((value % span) + span) % span;
+/// Projects a fixed sky direction (azimuth, elevation in radians) to screen.
+/// Returns null when the direction is behind the camera or too far up/down
+/// for a stable tangent value.
+Offset? _skyPoint(_Frame f, double az, double el) {
+  var rel = az - f.cam.yaw;
+  rel = math.atan2(math.sin(rel), math.cos(rel));
+  if (rel.abs() > 1.25) return null;
+  final total = el + f.cam.pitch;
+  if (total < -1.25 || total > 1.25) return null;
+  final x = f.cam.cx + math.tan(rel) * f.cam.focal;
+  final y = f.cam.horizon - math.tan(total) * f.cam.focal;
+  if (!x.isFinite || !y.isFinite) return null;
+  return Offset(x, y);
+}
 
 void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
   final w = f.screen.width;
@@ -1279,11 +1325,14 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
       if (stars) {
         for (var i = 0; i < _stars.length; i++) {
           final s = _stars[i];
-          final x = _wrap(s.$1 * w - f.cam.yaw * 120, w);
-          final y = s.$2 * horizonY * 0.92;
+          final p = _skyPoint(f, s.$1, s.$2);
+          if (p == null) continue;
+          if (p.dx < -8 || p.dx > w + 8 || p.dy < -8 || p.dy > horizonY) {
+            continue;
+          }
           final twinkle = 0.55 + 0.45 * math.sin(f.time * 1.6 + i * 1.7);
           canvas.drawCircle(
-            Offset(x, y),
+            p,
             s.$3,
             Paint()
               ..color = Colors.white.withValues(
@@ -1292,36 +1341,37 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
           );
         }
       }
-      // Moon with a soft halo.
-      final mx = _wrap(0.74 * w - f.cam.yaw * 120, w);
-      final my = horizonY * 0.28;
-      final moonCenter = Offset(mx, my);
-      canvas.drawCircle(
-        moonCenter,
-        70,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              const Color(0xFFDDE6FF).withValues(alpha: 0.35),
-              const Color(0xFFDDE6FF).withValues(alpha: 0),
-            ],
-          ).createShader(Rect.fromCircle(center: moonCenter, radius: 70)),
-      );
-      canvas.drawCircle(
-        moonCenter,
-        24,
-        Paint()..color = const Color(0xFFF3F1E2),
-      );
-      canvas.drawCircle(
-        moonCenter + const Offset(-7, -5),
-        4.5,
-        Paint()..color = const Color(0xFFD9D6C4),
-      );
-      canvas.drawCircle(
-        moonCenter + const Offset(6, 8),
-        3.2,
-        Paint()..color = const Color(0xFFD9D6C4),
-      );
+      // Moon with a soft halo, fixed in the sky.
+      final moonPos = _skyPoint(f, 0.62, 0.52);
+      if (moonPos != null) {
+        final moonCenter = moonPos;
+        canvas.drawCircle(
+          moonCenter,
+          70,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [
+                const Color(0xFFDDE6FF).withValues(alpha: 0.35),
+                const Color(0xFFDDE6FF).withValues(alpha: 0),
+              ],
+            ).createShader(Rect.fromCircle(center: moonCenter, radius: 70)),
+        );
+        canvas.drawCircle(
+          moonCenter,
+          24,
+          Paint()..color = const Color(0xFFF3F1E2),
+        );
+        canvas.drawCircle(
+          moonCenter + const Offset(-7, -5),
+          4.5,
+          Paint()..color = const Color(0xFFD9D6C4),
+        );
+        canvas.drawCircle(
+          moonCenter + const Offset(6, 8),
+          3.2,
+          Paint()..color = const Color(0xFFD9D6C4),
+        );
+      }
     case DayPeriod.morning:
     case DayPeriod.afternoon:
     case DayPeriod.evening:
@@ -1349,22 +1399,25 @@ void _paintSky(Canvas canvas, _Frame f, {required bool stars}) {
         TownWeather.sunny => 0.55,
       };
       final cloudSize = heavy ? 1.35 : 1.0;
-      final cloudSpeed = f.weather == TownWeather.windy ? 3.0 : 1.0;
-      final span = w + 260;
+      final cloudSpeed = f.weather == TownWeather.windy ? 0.016 : 0.0035;
+      final paint = _fillPaint
+        ..shader = null
+        ..color = cloudColor.withValues(alpha: cloudAlpha);
       for (final c in _clouds) {
-        final x =
-            _wrap(
-              c.$1 * span - f.cam.yaw * 55 + f.time * c.$4 * cloudSpeed,
-              span,
-            ) -
-            130;
-        final y = horizonY * c.$2;
-        final s = c.$3 * cloudSize;
+        // Fixed direction in the sky with a very slow drift in azimuth, so a
+        // cloud stays put while the player turns the view.
+        final az = c.$1 + f.time * cloudSpeed * c.$4;
+        final p = _skyPoint(f, az, c.$2);
+        if (p == null) continue;
+        final x = p.dx;
+        final y = p.dy;
+        if (x < -260 || x > w + 260 || y < -140 || y > horizonY + 30) {
+          continue;
+        }
+        // Scale with perspective: clouds high in the sky look smaller.
+        final s = c.$3 * cloudSize * (f.cam.focal / 620).clamp(0.55, 1.7);
         // Soft cloud: no saveLayer (an offscreen layer per cloud every
         // frame is costly on phones); semi-transparent ovals read the same.
-        final paint = _fillPaint
-          ..shader = null
-          ..color = cloudColor.withValues(alpha: cloudAlpha);
         canvas.drawOval(
           Rect.fromCenter(center: Offset(x, y), width: 150 * s, height: 34 * s),
           paint,
@@ -1602,6 +1655,41 @@ void _paintGroundLayers(Canvas canvas, _Frame f, List<_GroundSpec> specs) {
 /// tiled with the same grass_tile.png texture the top-down backdrop uses.
 /// Cells are kept small enough that the per-triangle texture mapping still
 /// reads as a ground plane in perspective.
+/// Row-major 3x3 helpers used by the ground-plane projection.
+List<double> _invert3(List<double> m) {
+  final a = m[0], b = m[1], c = m[2];
+  final d = m[3], e = m[4], f = m[5];
+  final g = m[6], h = m[7], i = m[8];
+  final det = a * (e * i - f * h) -
+      b * (d * i - f * g) +
+      c * (d * h - e * g);
+  if (det.abs() < 1e-12) return const [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  final inv = 1.0 / det;
+  return [
+    (e * i - f * h) * inv,
+    (c * h - b * i) * inv,
+    (b * f - c * e) * inv,
+    (f * g - d * i) * inv,
+    (a * i - c * g) * inv,
+    (c * d - a * f) * inv,
+    (d * h - e * g) * inv,
+    (b * g - a * h) * inv,
+    (a * e - b * d) * inv,
+  ];
+}
+
+List<double> _mul3(List<double> a, List<double> b) => [
+  for (var r = 0; r < 3; r++)
+    for (var c = 0; c < 3; c++)
+      a[r * 3] * b[c] +
+          a[r * 3 + 1] * b[3 + c] +
+          a[r * 3 + 2] * b[6 + c],
+];
+
+/// Paints the grass base from the horizon down to the bottom of the screen.
+/// The ground plane is drawn with one perspective-correct homography instead
+/// of many big textured cells, so the tile stays fixed in the world and
+/// never swims, cracks or shimmers while the player walks over it.
 void _paintGrassGround(
   Canvas canvas,
   _Frame f,
@@ -1615,40 +1703,70 @@ void _paintGrassGround(
   canvas.drawRect(base, Paint()..color = const Color(0xFF6F9155));
   if (grass == null) return;
   final cam = f.cam;
-  const cell = 480.0;
-  const radius = 1760.0;
-  const tile = 256.0;
-  final i0 = ((cam.x - radius) / cell).floor();
-  final i1 = ((cam.x + radius) / cell).ceil();
-  final j0 = ((cam.y - radius) / cell).floor();
-  final j1 = ((cam.y + radius) / cell).ceil();
-  final maxD = radius + cell;
-  for (var i = i0; i < i1; i++) {
-    final x0 = i * cell;
-    final x1 = x0 + cell;
-    for (var j = j0; j < j1; j++) {
-      final y0 = j * cell;
-      final y1 = y0 + cell;
-      final dx = (x0 + x1) * 0.5 - cam.x;
-      final dy = (y0 + y1) * 0.5 - cam.y;
-      if (dx * dx + dy * dy > maxD * maxD) continue;
-      final vs = [
-        cam.toCam(x0, y0, 0),
-        cam.toCam(x1, y0, 0),
-        cam.toCam(x1, y1, 0),
-        cam.toCam(x0, y1, 0),
-      ];
-      if (vs.every((v) => v.dep < _Cam.near)) continue;
-      final uvs = [
-        Offset(x0 / tile, y0 / tile),
-        Offset(x1 / tile, y0 / tile),
-        Offset(x1 / tile, y1 / tile),
-        Offset(x0 / tile, y1 / tile),
-      ];
-      final item = _texturedPoly(f, vs, uvs, grass, tile: true);
-      item?.paint(canvas);
+  canvas.save();
+  canvas.clipRect(base);
+  // Build a world trapezoid that covers the whole visible ground between a
+  // near depth and a far one. All four corners sit in front of the camera,
+  // so the perspective transform stays stable at every look angle.
+  final cosP = math.cos(cam.pitch);
+  final sinP = math.sin(cam.pitch);
+  final dep0 = math.max(15.0, 62.0 * sinP + 1.0);
+  final dep1 = 2300.0;
+  double hdepOf(double dep) => (dep - 62.0 * sinP) / math.max(cosP, 0.2);
+  double lateralFor(double dep) => (w * 0.5 + 160) * dep / cam.focal;
+  double wx(double d, double l) => cam.x + cam.fx * d + cam.rx * l;
+  double wy(double d, double l) => cam.y + cam.fy * d + cam.ry * l;
+  final h0 = hdepOf(dep0);
+  final h1 = hdepOf(dep1);
+  final l0 = lateralFor(dep0);
+  final l1 = lateralFor(dep1);
+  final world = [
+    Offset(wx(h0, -l0), wy(h0, -l0)),
+    Offset(wx(h0, l0), wy(h0, l0)),
+    Offset(wx(h1, l1), wy(h1, l1)),
+    Offset(wx(h1, -l1), wy(h1, -l1)),
+  ];
+  final screenPts = <Offset>[];
+  for (final p in world) {
+    final v = cam.toCam(p.dx, p.dy, 0);
+    if (v.dep < _Cam.near) {
+      canvas.restore();
+      return;
     }
+    final s = cam.project(v);
+    if (!s.dx.isFinite || !s.dy.isFinite) {
+      canvas.restore();
+      return;
+    }
+    screenPts.add(s);
   }
+  final hw = _squareToQuad(world);
+  final hs = _squareToQuad(screenPts);
+  final hws = _mul3(hs, _invert3(hw));
+  final m = Float64List(16);
+  m[0] = hws[0];
+  m[4] = hws[1];
+  m[12] = hws[2];
+  m[1] = hws[3];
+  m[5] = hws[4];
+  m[13] = hws[5];
+  m[3] = hws[6];
+  m[7] = hws[7];
+  m[15] = hws[8];
+  m[10] = 1;
+  canvas.transform(m);
+  // Work in tile coordinates so the repeating grass image lines up with the
+  // same world spacing the top-down map uses (one tile per 256 units).
+  const tileWorld = 256.0;
+  canvas.scale(tileWorld, tileWorld);
+  final quad = Path()
+    ..moveTo(world[0].dx / tileWorld, world[0].dy / tileWorld)
+    ..lineTo(world[1].dx / tileWorld, world[1].dy / tileWorld)
+    ..lineTo(world[2].dx / tileWorld, world[2].dy / tileWorld)
+    ..lineTo(world[3].dx / tileWorld, world[3].dy / tileWorld)
+    ..close();
+  canvas.drawPath(quad, grass.tilePaint);
+  canvas.restore();
 }
 
 void _paintHaze(Canvas canvas, _Frame f) {

@@ -4,6 +4,34 @@ import 'package:flutter/painting.dart';
 /// Kinds of weather that can roll over the town.
 enum TownWeather { sunny, cloudy, rain, snow, windy, spring }
 
+/// Camera data for weather drawn in the first-person view. When supplied,
+/// falling particles are placed in the world and projected through the same
+/// perspective camera as the scene, so they fall from the sky to the ground
+/// and stay fixed in place when the player turns.
+class WeatherView {
+  const WeatherView({
+    this.firstPerson = false,
+    this.yaw = 0,
+    this.pitch = 0,
+    this.focal = 600,
+    this.cx = 0,
+    this.cy = 0,
+    this.camX = 0,
+    this.camY = 0,
+    this.eyeZ = 62,
+  });
+
+  final bool firstPerson;
+  final double yaw;
+  final double pitch;
+  final double focal;
+  final double cx;
+  final double cy;
+  final double camX;
+  final double camY;
+  final double eyeZ;
+}
+
 extension TownWeatherInfo on TownWeather {
   String get label => switch (this) {
     TownWeather.sunny => 'Sunny',
@@ -144,9 +172,15 @@ class WeatherSystem {
     }
   }
 
-  void paint(Canvas canvas, Size size, double time) {
+  void paint(
+    Canvas canvas,
+    Size size,
+    double time, {
+    WeatherView? view,
+  }) {
     if (fade <= 0.001 || size.width <= 0 || size.height <= 0) return;
     final f = fade.clamp(0.0, 1.0);
+    final firstPerson = view?.firstPerson ?? false;
     canvas.save();
     switch (kind) {
       case TownWeather.sunny:
@@ -155,13 +189,29 @@ class WeatherSystem {
       case TownWeather.cloudy:
         _paintCloudy(canvas, size, time, f);
       case TownWeather.rain:
-        _paintRain(canvas, size, time, f);
+        if (firstPerson) {
+          _paintRain3D(canvas, size, time, f, view!);
+        } else {
+          _paintRain(canvas, size, time, f);
+        }
       case TownWeather.snow:
-        _paintSnow(canvas, size, time, f);
+        if (firstPerson) {
+          _paintSnow3D(canvas, size, time, f, view!);
+        } else {
+          _paintSnow(canvas, size, time, f);
+        }
       case TownWeather.windy:
-        _paintWindy(canvas, size, time, f);
+        if (firstPerson) {
+          _paintWindy3D(canvas, size, time, f, view!);
+        } else {
+          _paintWindy(canvas, size, time, f);
+        }
       case TownWeather.spring:
-        _paintSpring(canvas, size, time, f);
+        if (firstPerson) {
+          _paintSpring3D(canvas, size, time, f, view!);
+        } else {
+          _paintSpring(canvas, size, time, f);
+        }
     }
     canvas.restore();
   }
@@ -580,7 +630,23 @@ void _paintRain(Canvas canvas, Size size, double time, double f) {
       ).createShader(hazeRect),
   );
 
-  // Slanted rain streaks.
+  // Wet ground sheen near the landing zone so the drops read as hitting the
+  // street instead of sliding over a flat picture.
+  final groundRect = Rect.fromLTWH(0, h * 0.62, w, h * 0.38);
+  canvas.drawRect(
+    groundRect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFF1F2D42).withValues(alpha: 0.0),
+          const Color(0xFF1F2D42).withValues(alpha: 0.22 * f),
+        ],
+      ).createShader(groundRect),
+  );
+
+  // Slanted rain streaks: smaller near the sky, larger near the ground.
   const slant = 0.26;
   final spanX = w + 300;
   final spanY = h + 120;
@@ -589,11 +655,12 @@ void _paintRain(Canvas canvas, Size size, double time, double f) {
     final speed = h * 1.75 * d.speed;
     final y = _wrap(d.y * spanY + time * speed, spanY) - 60;
     final x = _wrap(d.x * spanX - time * speed * slant, spanX) - 150;
-    final len = (16 + 16 * d.length) * scale;
+    final depthScale = 0.62 + 0.55 * (y / h).clamp(0.0, 1.0);
+    final len = (16 + 16 * d.length) * scale * depthScale;
     final dx = len * slant;
     streak
       ..color = const Color(0xFFD7E7F7).withValues(alpha: d.alpha * f)
-      ..strokeWidth = (1.0 + 0.5 * d.length) * scale;
+      ..strokeWidth = (1.0 + 0.5 * d.length) * scale * depthScale;
     canvas.drawLine(Offset(x + dx, y - len), Offset(x, y), streak);
   }
 
@@ -649,6 +716,29 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
       ).createShader(topRect),
   );
 
+  // Soft snow settling on the ground near the bottom of the view.
+  final groundRect = Rect.fromLTWH(0, h * 0.66, w, h * 0.34);
+  canvas.drawRect(
+    groundRect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFFF2F8FF).withValues(alpha: 0.0),
+          const Color(0xFFF2F8FF).withValues(alpha: 0.26 * f),
+        ],
+      ).createShader(groundRect),
+  );
+  for (var i = 0; i < 26; i++) {
+    final gx = _h(i, 51) * w;
+    final gy = h * (0.72 + 0.26 * _h(i, 52));
+    final gw = (w * 0.06 + w * 0.12 * _h(i, 53)) * scale;
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(gx, gy), width: gw, height: gw * 0.34),
+      Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: 0.20 * f),
+    );
+  }
   final spanX = w + 90;
   final spanY = h + 50;
   final flake = Paint();
@@ -663,7 +753,8 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
           spanX,
         ) -
         45;
-    final r = s.radius * scale;
+    final depthScale = 0.62 + 0.55 * (y / h).clamp(0.0, 1.0);
+    final r = s.radius * scale * depthScale;
     final a = s.alpha * f;
     if (r > 1.7 * scale) {
       canvas.drawCircle(
@@ -787,15 +878,39 @@ void _paintWindy(Canvas canvas, Size size, double time, double f) {
     canvas.drawCircle(Offset(x, y), r, dust);
   }
 
-  // Tumbling leaves carried by the wind.
+  // Leaves already resting on the ground.
+  for (var i = 0; i < 22; i++) {
+    final gx = _h(i, 81) * w;
+    final gy = h * (0.66 + 0.32 * _h(i, 82));
+    final gs = (3.0 + 3.2 * _h(i, 83)) * scale;
+    final color = _leafColors[i % _leafColors.length];
+    canvas.save();
+    canvas.translate(gx, gy);
+    canvas.rotate(_h(i, 84) * math.pi);
+    canvas.scale(1, 0.42);
+    final path = Path()
+      ..moveTo(-gs * 1.7, 0)
+      ..quadraticBezierTo(0, -gs * 1.0, gs * 1.7, 0)
+      ..quadraticBezierTo(0, gs * 1.0, -gs * 1.7, 0)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()..color = color.withValues(alpha: 0.55 * f),
+    );
+    canvas.restore();
+  }
+
+  // Tumbling leaves carried by the wind and dropping to the ground.
   for (final l in _leaves) {
     final spanLeaf = w + 220;
     final x = _wrap(l.x * spanLeaf + time * w * l.speed, spanLeaf) - 110;
     final bob =
         math.sin(time * l.flutter + l.phase) * h * 0.07 +
         math.sin(time * l.flutter * 2.1 + l.phase) * 7 * scale;
-    final y = _wrap(l.y * h + bob, h + 40) - 20;
-    final s = l.size * scale;
+    final fall = time * h * (0.03 + l.speed * 0.07);
+    final y = _wrap(l.y * h + bob + fall, h + 40) - 20;
+    final depthScale = 0.58 + 0.55 * (y / h).clamp(0.0, 1.0);
+    final s = l.size * scale * depthScale;
     final color = _leafColors[l.colorIndex % _leafColors.length];
     canvas.save();
     canvas.translate(x, y);
@@ -844,20 +959,53 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
     canvas.drawPath(path, beam);
   }
 
-  // Drifting blossom petals.
+  // Blossom petals that already settled on the ground.
+  for (var i = 0; i < 54; i++) {
+    final gx = _h(i, 71) * w;
+    final gy = h * (0.56 + 0.42 * _h(i, 72));
+    final gs = (2.4 + 3.4 * _h(i, 73)) * scale;
+    final color = _petalColors[i % _petalColors.length];
+    final sway = 0.85 + 0.15 * math.sin(time * 0.6 + i);
+    canvas.save();
+    canvas.translate(gx, gy);
+    canvas.rotate(_h(i, 74) * math.pi);
+    canvas.scale(1, 0.5);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: gs * 1.9, height: gs),
+      Paint()..color = color.withValues(alpha: 0.60 * f * sway),
+    );
+    canvas.restore();
+  }
+
+  // Drifting blossom petals falling straight from the sky to the ground.
   final span = w + 140;
   for (final p in _petals) {
-    final speed = h * p.speed;
+    final speed = h * (p.speed * 2.1);
     final y = _wrap(p.y * (h + 60) + time * speed, h + 60) - 30;
     final x =
         _wrap(
           p.x * span +
-              time * w * 0.045 +
-              math.sin(time * p.sway + p.phase) * w * 0.03,
+              time * w * 0.012 +
+              math.sin(time * p.sway + p.phase) * w * 0.025,
           span,
         ) -
         70;
-    final s = p.size * scale;
+    final depthScale = 0.55 + 0.65 * (y / h).clamp(0.0, 1.0);
+    final s = p.size * scale * depthScale;
+    if (y > h * 0.90) {
+      // Landing: flatten and fade as the petal touches the ground.
+      final land = ((y - h * 0.90) / (h * 0.10)).clamp(0.0, 1.0);
+      final color = _petalColors[p.colorIndex % _petalColors.length];
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.scale(1, 0.4);
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: s * 1.8, height: s),
+        Paint()..color = color.withValues(alpha: 0.75 * f * (1 - land * 0.6)),
+      );
+      canvas.restore();
+      continue;
+    }
     final color = _petalColors[p.colorIndex % _petalColors.length];
     canvas.save();
     canvas.translate(x, y);
@@ -904,6 +1052,441 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
       p,
       (3.0 + 3.5 * tw) * scale,
       const Color(0xFFFFFFFF).withValues(alpha: 0.65 * f * tw),
+    );
+  }
+}
+// ---------------------------------------------------------------------------
+// First-person weather (world-anchored particles projected in 3D)
+// ---------------------------------------------------------------------------
+
+class _Cam3 {
+  _Cam3(WeatherView v)
+    : camX = v.camX,
+      camY = v.camY,
+      eyeZ = v.eyeZ,
+      cx = v.cx,
+      cy = v.cy,
+      focal = v.focal,
+      fx = math.sin(v.yaw),
+      fy = -math.cos(v.yaw),
+      rx = math.cos(v.yaw),
+      ry = math.sin(v.yaw),
+      cosP = math.cos(v.pitch),
+      sinP = math.sin(v.pitch);
+
+  final double camX, camY, eyeZ, cx, cy, focal;
+  final double fx, fy, rx, ry, cosP, sinP;
+
+  /// Returns (screen point, pixels per world unit) or null when the point is
+  /// behind the camera or gives no stable projection.
+  (Offset, double)? project(double wx, double wy, double wz) {
+    final dx = wx - camX;
+    final dy = wy - camY;
+    final lat = dx * rx + dy * ry;
+    final hdep = dx * fx + dy * fy;
+    final zr = wz - eyeZ;
+    final dep = hdep * cosP - zr * sinP;
+    if (dep < 16) return null;
+    if (dep > 2400) return null;
+    final dz = hdep * sinP + zr * cosP;
+    final scale = focal / dep;
+    final o = Offset(cx + lat * scale, cy - dz * scale);
+    if (!o.dx.isFinite || !o.dy.isFinite) return null;
+    return (o, scale);
+  }
+}
+
+/// World-anchored position inside a repeating box around the camera. The
+/// modulo is taken in world space so a particle stays fixed to the world
+/// while the player turns and only recycles far away.
+double _anchored(double seed, double cam, double span) =>
+    cam + _wrap(seed * span - cam, span) - span * 0.5;
+
+bool _onScreenP(Offset p, Size size, {double margin = 60}) =>
+    p.dx >= -margin &&
+    p.dx <= size.width + margin &&
+    p.dy >= -margin &&
+    p.dy <= size.height + margin;
+
+void _rainWash(Canvas canvas, Size size, double f) {
+  final w = size.width;
+  final h = size.height;
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFF2E3F57).withValues(alpha: 0.18 * f),
+  );
+  final hazeRect = Rect.fromLTWH(0, 0, w, h * 0.55);
+  canvas.drawRect(
+    hazeRect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFF1F2D42).withValues(alpha: 0.22 * f),
+          const Color(0xFF1F2D42).withValues(alpha: 0.0),
+        ],
+      ).createShader(hazeRect),
+  );
+}
+
+void _paintRain3D(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  _rainWash(canvas, size, f);
+  final cam = _Cam3(view);
+  const span = 640.0;
+  const fallH = 320.0;
+  final streak = Paint()
+    ..strokeCap = StrokeCap.round
+    ..style = PaintingStyle.stroke;
+  for (var i = 0; i < 150; i++) {
+    final sx = _h(i, 1);
+    final sy = _h(i, 2);
+    final sp = 0.75 + 0.55 * _h(i, 3);
+    final speed = fallH * (1.15 + 0.65 * sp);
+    final phase = _wrap(_h(i, 4) + time * speed / fallH, 1.0);
+    final z = fallH * (1 - phase);
+    final wx = _anchored(sx + time * 0.012, view.camX, span);
+    final wy = _anchored(sy + time * 0.004, view.camY, span);
+    final bot = cam.project(wx, wy, z);
+    if (bot == null) continue;
+    final top = cam.project(wx, wy, z + 26 * sp);
+    if (top == null) continue;
+    if (!_onScreenP(bot.$1, size, margin: 80)) continue;
+    final widthPx = (1.0 + 0.5 * sp) * bot.$2 * 0.7;
+    streak
+      ..color = const Color(0xFFD7E7F7).withValues(alpha: 0.46 * f)
+      ..strokeWidth = widthPx.clamp(0.7, 5.0);
+    canvas.drawLine(top.$1, bot.$1, streak);
+    if (phase > 0.92) {
+      final g = cam.project(wx, wy, 0);
+      if (g == null || !_onScreenP(g.$1, size, margin: 40)) continue;
+      final tp = ((phase - 0.92) / 0.08).clamp(0.0, 1.0);
+      final r = (3.0 + tp * 12.0) * g.$2 * 0.55;
+      if (r < 0.6) continue;
+      canvas.drawOval(
+        Rect.fromCenter(center: g.$1, width: r * 2.4, height: r * 0.9),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (1.0 * g.$2 * 0.5).clamp(0.6, 2.4)
+          ..color = const Color(0xFFDCEBFA).withValues(
+            alpha: (1 - tp) * 0.5 * f,
+          ),
+      );
+    }
+  }
+}
+
+void _paintSnow3D(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFFBDD3EA).withValues(alpha: 0.15 * f),
+  );
+  final topRect = Rect.fromLTWH(0, 0, w, h * 0.55);
+  canvas.drawRect(
+    topRect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFFE7F1FC).withValues(alpha: 0.16 * f),
+          const Color(0xFFE7F1FC).withValues(alpha: 0.0),
+        ],
+      ).createShader(topRect),
+  );
+  final cam = _Cam3(view);
+  const span = 620.0;
+  const fallH = 280.0;
+  final flake = Paint();
+  // Settled snow patches on the ground.
+  for (var i = 0; i < 46; i++) {
+    final wx = _anchored(_h(i, 61), view.camX, span);
+    final wy = _anchored(_h(i, 62), view.camY, span);
+    final g = cam.project(wx, wy, 0);
+    if (g == null || !_onScreenP(g.$1, size, margin: 30)) continue;
+    final r = (5 + 9 * _h(i, 63)) * g.$2 * 0.55;
+    if (r < 0.8) continue;
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: g.$1,
+        width: r * 2.2,
+        height: r * 0.8,
+      ),
+      Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: 0.44 * f),
+    );
+  }
+  for (var i = 0; i < 140; i++) {
+    final sx = _h(i, 71);
+    final sy = _h(i, 72);
+    final speed = fallH * (0.42 + 0.55 * sy);
+    final phase = _wrap(_h(i, 73) + time * speed / fallH, 1.0);
+    final z = fallH * (1 - phase);
+    final sway =
+        math.sin(time * (0.6 + sy) + _h(i, 74) * math.pi * 2) * 9.0;
+    final wx = _anchored(sx, view.camX, span) + sway;
+    final wy = _anchored(sy, view.camY, span) + sway * 0.4;
+    final p = cam.project(wx, wy, z);
+    if (p == null || !_onScreenP(p.$1, size)) continue;
+    final r = (1.1 + 1.9 * _h(i, 75)) * p.$2 * 0.75;
+    if (r < 0.6) continue;
+    final a = 0.72 * f * (0.55 + 0.45 * _h(i, 76));
+    if (r > 1.8) {
+      canvas.drawCircle(
+        p.$1,
+        r * 2.3,
+        Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: a * 0.14),
+      );
+    }
+    flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
+    canvas.drawCircle(p.$1, r, flake);
+  }
+  // A few large close flakes.
+  for (var i = 0; i < 8; i++) {
+    final sx = _h(i, 81);
+    final sy = _h(i, 82);
+    final speed = fallH * (0.5 + 0.3 * sy);
+    final phase = _wrap(_h(i, 83) + time * speed / fallH, 1.0);
+    final z = fallH * (1 - phase);
+    final wx = _anchored(sx, view.camX, span) +
+        math.sin(time * 0.9 + i) * 14.0;
+    final wy = _anchored(sy, view.camY, span) +
+        math.cos(time * 0.7 + i) * 8.0;
+    final p = cam.project(wx, wy, z);
+    if (p == null || !_onScreenP(p.$1, size)) continue;
+    final r = (3.6 + 1.6 * _h(i, 84)) * p.$2 * 0.8;
+    canvas.drawCircle(
+      p.$1,
+      r * 2.4,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFFFFF).withValues(alpha: 0.5 * f),
+            const Color(0xFFFFFFFF).withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: p.$1, radius: r * 2.4)),
+    );
+    canvas.drawCircle(
+      p.$1,
+      r,
+      Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.8 * f),
+    );
+  }
+  // Cold frosted edges.
+  final rect = Offset.zero & size;
+  canvas.drawRect(
+    rect,
+    Paint()
+      ..shader = RadialGradient(
+        center: Alignment.center,
+        radius: 0.95,
+        colors: [
+          const Color(0xFFEAF4FF).withValues(alpha: 0.0),
+          const Color(0xFFEAF4FF).withValues(alpha: 0.0),
+          const Color(0xFFEAF4FF).withValues(alpha: 0.20 * f),
+        ],
+        stops: const [0.0, 0.62, 1.0],
+      ).createShader(rect),
+  );
+}
+
+void _paintSpring3D(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFFFFD5E4).withValues(alpha: 0.07 * f),
+  );
+  // Soft sunbeams from the upper left.
+  final beam = Paint();
+  for (var i = 0; i < 4; i++) {
+    final shimmer = 0.65 + 0.35 * math.sin(time * 0.45 + i * 1.4);
+    final x = w * (-0.05 + i * 0.16);
+    final bw = w * (0.08 + 0.02 * (i % 2));
+    beam.color = const Color(0xFFFFF4E2).withValues(alpha: 0.05 * f * shimmer);
+    final path = Path()
+      ..moveTo(x, -10)
+      ..lineTo(x + bw, -10)
+      ..lineTo(x + bw + w * 0.42, h + 10)
+      ..lineTo(x + w * 0.32, h + 10)
+      ..close();
+    canvas.drawPath(path, beam);
+  }
+  final cam = _Cam3(view);
+  const span = 560.0;
+  const fallH = 260.0;
+  // Settled petals lying on the ground.
+  for (var i = 0; i < 60; i++) {
+    final wx = _anchored(_h(i, 91), view.camX, span);
+    final wy = _anchored(_h(i, 92), view.camY, span);
+    final g = cam.project(wx, wy, 0);
+    if (g == null || !_onScreenP(g.$1, size, margin: 30)) continue;
+    final s = (2.2 + 2.0 * _h(i, 93)) * g.$2 * 0.7;
+    if (s < 0.6) continue;
+    final color = _petalColors[i % _petalColors.length];
+    canvas.save();
+    canvas.translate(g.$1.dx, g.$1.dy);
+    canvas.rotate(_h(i, 94) * math.pi);
+    canvas.scale(1, 0.55);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: s * 1.8, height: s),
+      Paint()..color = color.withValues(alpha: 0.55 * f),
+    );
+    canvas.restore();
+  }
+  for (var i = 0; i < 96; i++) {
+    final sx = _h(i, 101);
+    final sy = _h(i, 102);
+    final speed = fallH * (0.32 + 0.34 * sy);
+    final phase = _wrap(_h(i, 103) + time * speed / fallH, 1.0);
+    final z = fallH * (1 - phase);
+    final wx = _anchored(sx, view.camX, span) +
+        math.sin(time * (0.7 + sy) + _h(i, 104) * math.pi * 2) * 16.0 +
+        time * 6.0;
+    final wy = _anchored(sy, view.camY, span) +
+        math.cos(time * 0.6 + _h(i, 105) * math.pi * 2) * 9.0;
+    final p = cam.project(wx, wy, z);
+    if (p == null || !_onScreenP(p.$1, size)) continue;
+    final s = (2.6 + 2.0 * _h(i, 106)) * p.$2 * 0.7;
+    if (s < 0.6) continue;
+    final color = _petalColors[i % _petalColors.length];
+    canvas.save();
+    canvas.translate(p.$1.dx, p.$1.dy);
+    canvas.rotate(time * (1.4 + sy * 1.8) + _h(i, 107) * math.pi * 2);
+    final flat =
+        0.45 + 0.55 * math.cos(time * 2.1 + _h(i, 104) * 3.0).abs();
+    canvas.scale(1, flat);
+    final path = Path()
+      ..moveTo(0, s)
+      ..cubicTo(s * 0.92, s * 0.50, s * 0.98, -s * 0.42, s * 0.22, -s)
+      ..lineTo(0, -s * 0.62)
+      ..lineTo(-s * 0.22, -s)
+      ..cubicTo(-s * 0.98, -s * 0.42, -s * 0.92, s * 0.50, 0, s)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.9 * f));
+    canvas.drawLine(
+      Offset(0, s * 0.72),
+      Offset(0, -s * 0.5),
+      Paint()
+        ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.28 * f)
+        ..strokeWidth = math.max(0.6, s * 0.10),
+    );
+    canvas.restore();
+  }
+}
+
+void _paintWindy3D(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFFDDEBD8).withValues(alpha: 0.05 * f),
+  );
+  final cam = _Cam3(view);
+  const span = 640.0;
+  const fallH = 250.0;
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  // Wind gust arcs anchored in the world at low height.
+  for (var i = 0; i < 12; i++) {
+    final seed = _h(i, 111);
+    final wy = _anchored(_h(i, 112), view.camY, span);
+    final wx = _anchored(seed + time * (0.28 + 0.26 * _h(i, 113)), view.camX, span);
+    final z = 26 + 75 * _h(i, 114);
+    final len = 90 + 110 * _h(i, 115);
+    final a = cam.project(wx, wy, z);
+    final b = cam.project(wx + len, wy, z);
+    final mid = cam.project(
+      wx + len * 0.5,
+      wy,
+      z - (8 + 14 * _h(i, 116)),
+    );
+    if (a == null || b == null || mid == null) continue;
+    if (!_onScreenP(a.$1, size, margin: 120) &&
+        !_onScreenP(b.$1, size, margin: 120)) {
+      continue;
+    }
+    final path = Path()
+      ..moveTo(a.$1.dx, a.$1.dy)
+      ..quadraticBezierTo(mid.$1.dx, mid.$1.dy, b.$1.dx, b.$1.dy);
+    stroke
+      ..color = const Color(0xFFFFFFFF).withValues(
+        alpha: (0.18 + 0.16 * _h(i, 117)) * f,
+      )
+      ..strokeWidth = (1.2 * a.$2 * 0.5).clamp(0.6, 3.0);
+    canvas.drawPath(path, stroke);
+  }
+  // Leaves carried on the wind, falling from the sky to the ground.
+  for (var i = 0; i < 54; i++) {
+    final sx = _h(i, 121);
+    final sy = _h(i, 122);
+    final speed = fallH * (0.24 + 0.30 * sy);
+    final phase = _wrap(_h(i, 123) + time * speed / fallH, 1.0);
+    final z = fallH * (1 - phase);
+    final wx = _anchored(sx + time * 0.11, view.camX, span) -
+        math.sin(time * 1.4 + _h(i, 124) * 6.0) * 18.0;
+    final wy = _anchored(sy, view.camY, span) +
+        math.cos(time * 1.1 + _h(i, 125) * 6.0) * 12.0;
+    final p = cam.project(wx, wy, z);
+    if (p == null || !_onScreenP(p.$1, size)) continue;
+    final s = (2.8 + 2.4 * _h(i, 126)) * p.$2 * 0.75;
+    if (s < 0.6) continue;
+    final color = _leafColors[i % _leafColors.length];
+    canvas.save();
+    canvas.translate(p.$1.dx, p.$1.dy);
+    canvas.rotate(time * (1.6 + 2.2 * sy) + _h(i, 127) * math.pi * 2);
+    final flat =
+        0.32 + 0.68 * math.cos(time * 2.0 + _h(i, 124) * 4.0).abs();
+    canvas.scale(1, flat);
+    final path = Path()
+      ..moveTo(-s * 1.7, 0)
+      ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
+      ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.88 * f));
+    canvas.restore();
+  }
+  // Dust racing along the ground.
+  for (var i = 0; i < 40; i++) {
+    final wx = _anchored(
+      _h(i, 131) + time * (0.25 + 0.25 * _h(i, 132)),
+      view.camX,
+      span,
+    );
+    final wy = _anchored(_h(i, 133), view.camY, span);
+    final z = 2 + 22 * _h(i, 134);
+    final p = cam.project(wx, wy, z);
+    if (p == null || !_onScreenP(p.$1, size)) continue;
+    final r = (0.8 + 1.2 * _h(i, 135)) * p.$2 * 0.6;
+    if (r < 0.4) continue;
+    canvas.drawCircle(
+      p.$1,
+      r,
+      Paint()..color = const Color(0xFFFFF6DC).withValues(alpha: 0.3 * f),
     );
   }
 }

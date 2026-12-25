@@ -5,7 +5,15 @@ import 'package:flutter/material.dart';
 import '../player/stick_figure.dart';
 
 /// What a townsperson is doing instead of walking right now.
-enum PedestrianAction { none, wave, handshake, phone, stretch, lookAround }
+enum PedestrianAction {
+  none,
+  wave,
+  handshake,
+  phone,
+  stretch,
+  lookAround,
+  talk,
+}
 
 /// A townsperson who wanders the sidewalks on their own.
 ///
@@ -49,11 +57,34 @@ class Pedestrian extends PositionComponent {
   double _knockDir = 1;
   bool _needsRespawn = false;
 
-  /// Public-life action state (waving, handshake, phone, stretch, looking).
+  /// Public-life action state (waving, handshake, phone, stretch, looking,
+  /// talking to themselves).
   PedestrianAction _action = PedestrianAction.none;
   double _actionTime = 0;
   double _cooldown = 0;
   double _actFaceX = 1;
+
+  /// Building entry: walk to a door point, disappear inside for a while, then
+  /// come back out.
+  bool _hidden = false;
+  double _insideTimer = 0;
+  bool _headingToDoor = false;
+
+  /// Bench sitting: walk to a seat, sit for a while, then stand up.
+  bool _sitting = false;
+  bool _headingToSeat = false;
+  double _seatFacing = 1;
+  double _sitTimer = 0;
+
+  /// Paused at the curb while a vehicle passes close by.
+  bool paused = false;
+
+  /// Self-talk line shown in a speech bubble for a few seconds.
+  String _speech = '';
+  double _speechTime = 0;
+
+  /// Set when a task ends so [TownWorld] can give a new destination.
+  bool _needsNewTarget = false;
 
   Pedestrian({
     required Vector2 spawn,
@@ -99,10 +130,33 @@ class Pedestrian extends PositionComponent {
 
   /// True while the walker is free to start a new public action.
   bool get canAct =>
-      _hitTime <= 0 && _action == PedestrianAction.none && _cooldown <= 0;
+      _hitTime <= 0 &&
+      _action == PedestrianAction.none &&
+      _cooldown <= 0 &&
+      !_hidden &&
+      !_sitting &&
+      !_headingToDoor;
 
   bool get isActing => _action != PedestrianAction.none;
   bool get isRunning => runner && _stride > 0.05 && !isActing;
+
+  /// True while inside a building (hidden from both views).
+  bool get isHidden => _hidden;
+  bool get isSitting => _sitting;
+  bool get isHeadingToSeat => _headingToSeat;
+  bool get isHeadingToDoor => _headingToDoor;
+
+  /// True once when a sit or building visit ends, so [TownWorld] can pick the
+  /// next thing to do.
+  bool consumeNeedsTarget() {
+    if (!_needsNewTarget) return false;
+    _needsNewTarget = false;
+    return true;
+  }
+
+  /// Text the walker is saying to themselves, or an empty string.
+  String get speech => _speechTime > 0 ? _speech : '';
+  double get talkAmount => _action == PedestrianAction.talk ? 1.0 : 0.0;
   double get waveAmount => _action == PedestrianAction.wave ? 1.0 : 0.0;
   double get handshakeAmount =>
       _action == PedestrianAction.handshake ? 1.0 : 0.0;
@@ -141,6 +195,53 @@ class Pedestrian extends PositionComponent {
     _knockDir = direction >= 0 ? 1 : -1;
     _action = PedestrianAction.none;
     _actionTime = 0;
+    _headingToDoor = false;
+    _headingToSeat = false;
+    _sitting = false;
+    _hidden = false;
+    paused = false;
+  }
+
+  /// Sends the walker to [doorPoint] to go inside a building.
+  void goEnterBuilding(Vector2 doorPoint) {
+    target = doorPoint.clone();
+    _headingToDoor = true;
+    _headingToSeat = false;
+    _sitting = false;
+    _action = PedestrianAction.none;
+    _actionTime = 0;
+    paused = false;
+  }
+
+  /// Sends the walker to a bench seat to sit down.
+  void goSitAt(Vector2 seat, {double facingX = 1}) {
+    _seatFacing = facingX >= 0 ? 1 : -1;
+    target = seat.clone();
+    _headingToSeat = true;
+    _sitting = false;
+    _headingToDoor = false;
+    _action = PedestrianAction.none;
+    _actionTime = 0;
+    paused = false;
+  }
+
+  /// Drops the current task and returns to normal wandering.
+  void cancelTask() {
+    _headingToDoor = false;
+    _headingToSeat = false;
+    _sitting = false;
+    paused = false;
+  }
+
+  /// Shows a short self-talk line and plays the talking gesture.
+  void startTalking(String line, {double duration = 2.2}) {
+    _speech = line;
+    _speechTime = duration + 0.6;
+    _action = PedestrianAction.talk;
+    _actionTime = duration;
+    _actFaceX = _facing;
+    _dirX = _actFaceX;
+    _dirY = 0;
   }
 
   /// True once after the knock-down finishes, so [TownWorld] can stand the
@@ -153,12 +254,12 @@ class Pedestrian extends PositionComponent {
 
   /// Sends this townsperson somewhere new inside one of [bands].
   ///
-  /// Most of the time they stay on the pavement. Sometimes they jaywalk
-  /// straight across the highway to the opposite sidewalk, which is what
-  /// makes them share the road (and its hazards) with the player.
+  /// Most of the time they stay on the pavement. Sometimes they walk across
+  /// the highway to the opposite sidewalk, but only after checking traffic
+  /// (see [TownWorld]).
   void pickTarget(List<Rect> bands, {bool allowCross = true}) {
     if (bands.isEmpty) return;
-    if (allowCross && bands.length >= 8 && random.nextDouble() < 0.38) {
+    if (allowCross && bands.length >= 8 && random.nextDouble() < 0.20) {
       int? idx;
       for (var i = 0; i < 8; i++) {
         final b = bands[i];
@@ -196,6 +297,7 @@ class Pedestrian extends PositionComponent {
   void update(double dt) {
     previousPosition.setFrom(position);
     if (_cooldown > 0) _cooldown = max(0, _cooldown - dt);
+    if (_speechTime > 0) _speechTime = max(0, _speechTime - dt);
 
     if (_hitTime > 0) {
       _hitTime = max(0, _hitTime - dt);
@@ -203,6 +305,33 @@ class Pedestrian extends PositionComponent {
       if (_hitTime <= 0) _needsRespawn = true;
       _stride += (0 - _stride) * (dt * 8).clamp(0.0, 1.0);
       _idle += dt * 2.2;
+      super.update(dt);
+      return;
+    }
+
+    // Visiting a building: stay hidden inside, then come back out.
+    if (_hidden) {
+      _insideTimer -= dt;
+      _stride += (0 - _stride) * (dt * 10).clamp(0.0, 1.0);
+      _idle += dt * 2.2;
+      if (_insideTimer <= 0) {
+        _hidden = false;
+        _needsNewTarget = true;
+      }
+      super.update(dt);
+      return;
+    }
+
+    // Sitting on a bench: hold the seated pose, then stand up.
+    if (_sitting) {
+      _sitTimer -= dt;
+      _stride += (0 - _stride) * (dt * 10).clamp(0.0, 1.0);
+      _idle += dt * 2.2;
+      _speechTime = max(0, _speechTime - dt);
+      if (_sitTimer <= 0) {
+        _sitting = false;
+        _needsNewTarget = true;
+      }
       super.update(dt);
       return;
     }
@@ -225,7 +354,7 @@ class Pedestrian extends PositionComponent {
     }
 
     final toTarget = target - position;
-    final moving = toTarget.length > 10;
+    final moving = !paused && toTarget.length > 10;
     if (moving) {
       final direction = toTarget.normalized();
       // Ease the last few pixels so they do not overshoot their target.
@@ -240,6 +369,31 @@ class Pedestrian extends PositionComponent {
       _phase += dt * (runner ? 13.5 : 8.4);
     }
 
+    // Reached the door point: step inside.
+    if (_headingToDoor && position.distanceTo(target) <= 14) {
+      _headingToDoor = false;
+      _hidden = true;
+      _insideTimer = 4 + random.nextDouble() * 9;
+      _stride += (0 - _stride) * (dt * 10).clamp(0.0, 1.0);
+      _idle += dt * 2.2;
+      super.update(dt);
+      return;
+    }
+
+    // Reached the bench: sit down.
+    if (_headingToSeat && position.distanceTo(target) <= 12) {
+      _headingToSeat = false;
+      _sitting = true;
+      _sitTimer = 6 + random.nextDouble() * 9;
+      _facing = _seatFacing;
+      _dirX = _facing;
+      _dirY = 0;
+      _stride = 0;
+      _idle += dt * 2.2;
+      super.update(dt);
+      return;
+    }
+
     final wanted = moving ? 1.0 : 0.0;
     _stride += (wanted - _stride) * (dt * 8).clamp(0.0, 1.0);
     _idle += dt * 2.2 + (moving ? 0 : dt);
@@ -247,8 +401,17 @@ class Pedestrian extends PositionComponent {
     super.update(dt);
   }
 
+  /// Steps inside right away (the walker reached the door court).
+  void enterNow() {
+    _headingToDoor = false;
+    _hidden = true;
+    _insideTimer = 4 + random.nextDouble() * 9;
+    _stride = 0;
+  }
+
   @override
   void render(Canvas canvas) {
+    if (_hidden) return;
     if (_hitTime > 0) {
       // Tumble over onto the road, then wait to be stood back up.
       final progress = 1 - (_hitTime / hitDuration).clamp(0.0, 1.0);
@@ -293,6 +456,7 @@ class Pedestrian extends PositionComponent {
       facing: _facing,
       idle: _idle,
       running: isRunning,
+      sitting: _sitting,
       wave: waveAmount,
       handshake: handshakeAmount,
       phone: phoneAmount,
@@ -302,5 +466,46 @@ class Pedestrian extends PositionComponent {
       hair: hair,
       variant: variant,
     );
+    if (speech.isNotEmpty) _drawSpeechBubble(canvas, speech);
+  }
+
+  void _drawSpeechBubble(Canvas canvas, String text) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: Color(0xFF2B211B),
+          fontSize: 9,
+          fontWeight: FontWeight.w600,
+          height: 1.1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 2,
+    )..layout(maxWidth: 96);
+    final w = tp.width + 10;
+    final h = tp.height + 6;
+    final cx = size.x / 2;
+    final top = -h - 8;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(cx - w / 2, top, w, h),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(rect, Paint()..color = const Color(0xFFFDF6EC));
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0xFF6B5B4C),
+    );
+    // Little tail pointing to the speaker.
+    final tail = Path()
+      ..moveTo(cx - 4, top + h)
+      ..lineTo(cx + 4, top + h)
+      ..lineTo(cx, top + h + 5)
+      ..close();
+    canvas.drawPath(tail, Paint()..color = const Color(0xFFFDF6EC));
+    tp.paint(canvas, Offset(cx - tp.width / 2, top + 3));
   }
 }

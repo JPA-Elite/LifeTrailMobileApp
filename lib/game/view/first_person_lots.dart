@@ -1110,7 +1110,7 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   }
   // Pedestrians and NPCs: small soft blobs beneath their feet.
   for (final ped in town.pedestrians) {
-    if (ped.isHit) continue;
+    if (ped.isHit || ped.isHidden) continue;
     if (!_inView(f, ped.position.x, ped.position.y, 30, maxDistance: 1400)) {
       continue;
     }
@@ -3582,5 +3582,86 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
           );
         }
       }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Amusement park interior: the same big rides the outdoor lot shows, placed
+// inside the walkable park so the Ferris wheel and carousel are really there
+// when the player goes in.
+// ---------------------------------------------------------------------------
+
+void _addAmusementParkInterior(
+  List<_Item> items,
+  _Frame f,
+  InteriorLayout layout,
+) {
+  final w = layout.width;
+  final h = layout.height;
+  final cx = w / 2;
+  // Big wheel in the east half, facing the entrance.
+  _addFerrisWheel(items, f, w - 350, h * 0.46, radius: 94, hubZ: 166);
+  // Carousel with horses in the west half.
+  _addCarousel(items, f, 342, h * 0.47, radius: 58);
+  // Candy-striped tents in the quiet corners.
+  _addFairTent(items, f, 292, h * 0.20, a: const Color(0xFFE45858));
+  _addFairTent(
+    items,
+    f,
+    w - 300,
+    h * 0.17,
+    a: const Color(0xFF4D96D8),
+  );
+  // Balloon cart near the right side of the midway.
+  _addBalloonCart(items, f, w - 500, h * 0.80);
+  // Corner trees.
+  _addTree(items, f, 104, h * 0.14, 102, 51);
+  _addTree(items, f, w - 92, h * 0.44, 104, 63);
+  _addTree(items, f, 110, h * 0.82, 106, 57);
+  // Lamp posts along the centre path.
+  _addLotLamp(items, f, cx - 60, h * 0.56, height: 126);
+  _addLotLamp(items, f, cx + 60, h * 0.56, height: 126);
+  _addLotLamp(items, f, cx - 60, h * 0.76, height: 126);
+  _addLotLamp(items, f, cx + 60, h * 0.76, height: 126);
+  // Pennant strings across the midway path.
+  const flags = [
+    Color(0xFFE45858),
+    Color(0xFFF7D154),
+    Color(0xFF4D96D8),
+    Color(0xFF6BBF59),
+    Color(0xFF9B6BD6),
+  ];
+  for (final rowY in [h * 0.52, h * 0.72]) {
+    final a = (cx - 140.0, rowY, 150.0);
+    final b = (cx + 140.0, rowY, 150.0);
+    _addPolyline3D(
+      items,
+      f,
+      [a, (cx, rowY, 133), b],
+      color: const Color(0xFF3A3F48),
+      widthWorld: 1.4,
+      minPx: 0.6,
+      maxPx: 2,
+      bias: 0.2,
+    );
+    for (var i = 0; i < 11; i++) {
+      final t = (i + 0.5) / 11;
+      final fx = cx - 140 + 280 * t;
+      final sag =
+          133 + (150 - 133) * math.pow((2 * t - 1).abs(), 1.4).toDouble();
+      final c = flags[i % flags.length];
+      _addWorldPoly(
+        items,
+        f,
+        [
+          (fx - 5, rowY, sag),
+          (fx + 5, rowY, sag),
+          (fx, rowY, sag - 12),
+        ],
+        c,
+        sortDepth: f.cam.depthOf(fx, rowY) - 0.2,
+        bias: 0.24,
+      );
+    }
   }
 }

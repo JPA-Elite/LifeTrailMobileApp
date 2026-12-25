@@ -1208,9 +1208,9 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   final x = gate.doorX;
   final y = gate.gateY;
   final cam = f.cam;
-  if (!_inView(f, x, y, 120, maxDistance: 1500)) return;
-  final c = cam.toCam(x, y, 0);
-  if (c.dep < _Cam.near) return;
+  // Keep the gate while any part of it is still in front of the camera, even
+  // if its centre point sits just behind the near plane.
+  if (!_inView(f, x, y, 150, maxDistance: 1500)) return;
   // One shared depth for the whole gate (pillars, arch, medallion, leaves)
   // so its parts never swap with each other or with the wall behind it.
   final prevDepth = f.objectDepth;
@@ -1630,6 +1630,8 @@ void _addGateEntryArrow(List<_Item> items, _Frame f, EntranceGate gate) {
 // ---------------------------------------------------------------------------
 
 void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
+  // Townspeople inside a building are hidden until they come back out.
+  if (ped.isHidden) return;
   // A hit townsperson tumbles onto the road instead of disappearing, then
   // gets back up on the sidewalk when the knock-down timer ends.
   final fall = ped.isHit
@@ -1651,6 +1653,7 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
     idle: ped.idlePhase,
     fallAngle: fall,
     running: ped.isRunning,
+    sitting: ped.isSitting,
     wave: ped.isHit ? 0 : ped.waveAmount,
     handshake: ped.isHit ? 0 : ped.handshakeAmount,
     phone: ped.isHit ? 0 : ped.phoneAmount,
@@ -1661,6 +1664,20 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
     shorts: const Color(0xFF5B6E8C),
     variant: ped.variant,
   );
+  if (ped.speech.isNotEmpty) {
+    _addLabel(
+      items,
+      f,
+      ped.position.x,
+      ped.position.y,
+      Pedestrian.kHeight + 14,
+      ped.speech,
+      color: const Color(0xFF2B211B),
+      background: const Color(0xE6FDF6EC),
+      maxDistance: 900,
+      weight: FontWeight.w600,
+    );
+  }
 }
 
 void _addNpcMarker(List<_Item> items, _Frame f, NpcMarker marker) {
@@ -1716,6 +1733,7 @@ void _addFigure(
   double dirY = 0,
   double fallAngle = 0,
   bool running = false,
+  bool sitting = false,
   double wave = 0,
   double handshake = 0,
   double phone = 0,
@@ -1772,6 +1790,7 @@ void _addFigure(
           facing: drawFacing,
           idle: idle,
           running: running,
+          sitting: sitting,
           backView: backView,
           wave: wave,
           handshake: handshake,

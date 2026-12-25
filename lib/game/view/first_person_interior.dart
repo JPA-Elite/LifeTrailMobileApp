@@ -129,6 +129,9 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
   final items = <_Item>[];
   if (openAir) {
     _addOpenLotPerimeter(items, f, layout);
+    if (layout.id == 'amusement') {
+      _addAmusementParkInterior(items, f, layout);
+    }
   } else {
     _addInteriorWalls(items, f, layout);
   }

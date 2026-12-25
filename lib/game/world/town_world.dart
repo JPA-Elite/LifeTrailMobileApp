@@ -25,6 +25,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
   late final List<TrashBinProp> trashBins;
   final List<Pedestrian> pedestrians = [];
   final List<PositionComponent> _solids = [];
+  final List<PositionComponent> _gateRails = [];
+
+  /// Scenery solids that block townspeople. Entrance gates and their side
+  /// rails are left out so walkers can reach a door court and go inside.
+  late final List<PositionComponent> _walkerSolids;
 
   /// Static solids plus every vehicle, rebuilt once traffic has spawned.
   /// Kept separate from [solidBounds] so pedestrian tests and walk-band
@@ -125,12 +130,12 @@ class TownWorld extends LifeWorld implements TrafficHost {
       _solids.add(gate);
       add(gate);
       for (final r in [gate.leftSideRect, gate.rightSideRect]) {
-        _solids.add(
-          RectangleComponent(
-            position: Vector2(r.left, r.top),
-            size: Vector2(r.width, r.height),
-          ),
+        final rail = RectangleComponent(
+          position: Vector2(r.left, r.top),
+          size: Vector2(r.width, r.height),
         );
+        _gateRails.add(rail);
+        _solids.add(rail);
       }
     }
 
@@ -141,6 +146,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
     add(atm);
     _loadAtmSprite(atm);
 
+    _walkerSolids = [
+      for (final solid in _solids)
+        if (solid is! EntranceGate && !_gateRails.contains(solid)) solid,
+    ];
     _spawnPedestrians();
     _spawnTraffic();
 
@@ -316,40 +325,175 @@ class TownWorld extends LifeWorld implements TrafficHost {
         final safe = _safeWalkPoint(walker.position);
         walker.position.setFrom(safe);
         walker.previousPosition.setFrom(safe);
-        walker.pickTarget(bands, allowCross: false);
+        _assignTask(walker, bands, allowCross: false);
+      }
+      if (walker.consumeNeedsTarget()) {
+        _assignTask(walker, bands, allowCross: false);
       }
     }
-    // Townspeople collide with scenery and buildings only. Traffic is not a
-    // wall for them: cars never stop for walkers, and a moving vehicle that
-    // reaches one knocks them down just like the player.
+    // Townspeople collide with scenery and buildings. They never step into
+    // moving traffic: before crossing they wait at the curb, and drivers
+    // slow down for anyone already on the road.
     const walkerBody = FeetBody(halfWidth: 15, halfHeight: 15);
     for (final walker in pedestrians) {
-      if (walker.isHit) continue;
+      if (walker.isHit || walker.isHidden || walker.isSitting) continue;
+      walker.paused = _shouldWaitAtCurb(walker);
       final blocked = resolveFeetCollision(
         position: walker.position,
         previous: walker.previousPosition,
-        solids: _solids,
+        solids: _walkerSolids,
         body: walkerBody,
       );
+      if (walker.isHeadingToDoor) {
+        final nearDoor = walker.position.distanceTo(walker.target) < 170;
+        if (nearDoor && (blocked || walker.hasArrived)) {
+          walker.enterNow();
+        } else if (blocked && !nearDoor) {
+          walker.cancelTask();
+          _assignTask(walker, bands, allowCross: false);
+          walker.position.x = walker.position.x.clamp(60.0, kWorldWidth - 60);
+          walker.position.y = walker.position.y.clamp(100.0, kWorldHeight - 40);
+        }
+        walker.previousPosition.setFrom(walker.position);
+        continue;
+      }
+      if (walker.isSitting || walker.isHidden) continue;
+      if (walker.isHeadingToSeat) {
+        if (blocked && walker.position.distanceTo(walker.target) > 30) {
+          walker.cancelTask();
+          _assignTask(walker, bands, allowCross: false);
+        }
+        walker.previousPosition.setFrom(walker.position);
+        continue;
+      }
       // Blocked or arrived: pick a new route instead of grinding against a
       // wall.
       if (blocked || walker.hasArrived) {
-        walker.pickTarget(bands);
+        _assignTask(walker, bands);
         walker.position.x = walker.position.x.clamp(60.0, kWorldWidth - 60);
         walker.position.y = walker.position.y.clamp(100.0, kWorldHeight - 40);
         walker.previousPosition.setFrom(walker.position);
       }
     }
     // Public-life actions: wave at passing traffic, shake hands with a
-    // neighbour, check a phone, stretch or look around.
+    // neighbour, check a phone, stretch, look around or talk to themselves.
     _updatePedestrianActions(dt);
-    // Vehicle impacts on townspeople. A knocked-down walker tumbles for a
-    // moment, then gets back up on the nearest sidewalk (handled above).
+    // Vehicle impacts on townspeople (rare now that drivers yield and
+    // walkers wait at the curb). A knocked-down walker tumbles for a moment,
+    // then gets back up on the nearest sidewalk (handled above).
     for (final walker in pedestrians) {
-      if (walker.isHit) continue;
+      if (walker.isHit || walker.isHidden || walker.isSitting) continue;
       final hit = movingVehicleOverlapping(walkerBody.rectAt(walker.position));
       if (hit != null) walker.takeHit(hit.dir.toDouble());
     }
+  }
+
+  /// Picks the next thing a townsperson does: wander, sit on a nearby bench,
+  /// or step into a nearby building.
+  void _assignTask(
+    Pedestrian walker,
+    List<Rect> bands, {
+    bool allowCross = true,
+  }) {
+    if (random.nextDouble() < 0.07) {
+      StreetProp? bestBench;
+      var best = 520.0;
+      for (final prop in streetProps) {
+        if (prop.decoration.kind != 'bench') continue;
+        final bx = prop.decoration.x;
+        final by = prop.decoration.y + 24;
+        final d =
+            (bx - walker.position.x).abs() + (by - walker.position.y).abs();
+        if (d > best) continue;
+        final taken = pedestrians.any(
+          (o) =>
+              !identical(o, walker) &&
+              (o.isSitting || o.isHeadingToSeat) &&
+              (o.target.x - bx).abs() < 12 &&
+              (o.target.y - by).abs() < 12,
+        );
+        if (taken) continue;
+        best = d;
+        bestBench = prop;
+      }
+      if (bestBench != null) {
+        walker.goSitAt(
+          Vector2(bestBench.decoration.x, bestBench.decoration.y + 24),
+          facingX: random.nextBool() ? 1 : -1,
+        );
+        return;
+      }
+    }
+    if (random.nextDouble() < 0.10) {
+      BuildingBlock? bestBuilding;
+      var best = 460.0;
+      for (final b in buildings) {
+        final door = b.doorPosition +
+            Vector2(0, b.location.doorOnTop ? -56 : 56);
+        final d =
+            (door.x - walker.position.x).abs() +
+            (door.y - walker.position.y).abs();
+        if (d < best) {
+          best = d;
+          bestBuilding = b;
+        }
+      }
+      if (bestBuilding != null) {
+        final door = bestBuilding.doorPosition +
+            Vector2(0, bestBuilding.location.doorOnTop ? -56 : 56);
+        walker.goEnterBuilding(door);
+        return;
+      }
+    }
+    walker.pickTarget(bands, allowCross: allowCross);
+  }
+
+  bool _onRoadAt(double x, double y) {
+    for (final top in kHighwayTops) {
+      if (y > top - 2 && y < top + kHighwayHeight + 2) return true;
+    }
+    for (final left in kVerticalStreetLefts) {
+      if (x > left - 2 && x < left + kCrossStreetWidth + 2) return true;
+    }
+    return false;
+  }
+
+  bool _nearRoadAt(double x, double y) {
+    for (final top in kHighwayTops) {
+      if (y > top - 14 && y < top + kHighwayHeight + 14) return true;
+    }
+    for (final left in kVerticalStreetLefts) {
+      if (x > left - 14 && x < left + kCrossStreetWidth + 14) return true;
+    }
+    return false;
+  }
+
+  /// True when a walker is about to step onto the road while a moving
+  /// vehicle is close, so they wait on the curb instead of walking out.
+  bool _shouldWaitAtCurb(Pedestrian walker) {
+    if (walker.isHeadingToDoor) return false;
+    final pos = walker.position;
+    if (_onRoadAt(pos.x, pos.y)) return false;
+    final to = walker.target - pos;
+    final len = to.length;
+    if (len < 4) return false;
+    final dir = to / len;
+    var enters = false;
+    for (final step in const [14.0, 28.0, 44.0]) {
+      if (step > len) break;
+      if (_nearRoadAt(pos.x + dir.x * step, pos.y + dir.y * step)) {
+        enters = true;
+        break;
+      }
+    }
+    if (!enters) return false;
+    for (final v in [...vehicles, ...crossVehicles]) {
+      if (v.speed < 26) continue;
+      final dx = (v.position.x - pos.x).abs();
+      final dy = (v.position.y - pos.y).abs();
+      if (dx < 180 && dy < 110) return true;
+    }
+    return false;
   }
 
   /// Gives townspeople small public actions so the streets feel alive:
@@ -377,8 +521,24 @@ class TownWorld extends LifeWorld implements TrafficHost {
         );
         continue;
       }
-      if (random.nextDouble() < dt * 0.055) {
-        final pick = random.nextInt(4);
+      if (random.nextDouble() < dt * 0.075) {
+        final pick = random.nextInt(5);
+        if (pick == 4) {
+          const lines = [
+            'Nice day today.',
+            'Where did I park?',
+            'I could go for a coffee.',
+            'What a breeze!',
+            'Almost lunchtime...',
+            'Did I lock the door?',
+            'These shoes are new.',
+          ];
+          walker.startTalking(
+            lines[random.nextInt(lines.length)],
+            duration: 2.0 + random.nextDouble() * 1.2,
+          );
+          continue;
+        }
         final action = switch (pick) {
           0 => PedestrianAction.phone,
           1 => PedestrianAction.stretch,
@@ -541,6 +701,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     final pp = playerPosition;
     if (pp != null) consider(pp);
+    for (final walker in pedestrians) {
+      if (walker.isHidden || walker.isHit) continue;
+      consider(walker.position);
+    }
     return best;
   }
 
@@ -793,6 +957,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     final p = playerPosition;
     if (p != null) consider(p);
+    for (final walker in pedestrians) {
+      if (walker.isHidden || walker.isHit) continue;
+      consider(walker.position);
+    }
     return best;
   }
 }
@@ -1702,9 +1870,9 @@ class BuildingBlock extends RectangleComponent implements Interactable {
       final offset = (size - drawSize) / 2;
       lotSprite.render(canvas, position: offset, size: drawSize);
       canvas.restore();
-      // The police lot art already carries its own "POLICE STATION" sign,
-      // so do not draw a second word label under it.
-      if (location.id != 'police') {
+      // Some lot arts already carry their own signs, and some buildings
+      // should not show a word label in the top view.
+      if (!_noTopLabel.contains(location.id)) {
         drawCenteredLabel(
           canvas,
           Vector2(size.x, size.y + 36),
@@ -1763,7 +1931,7 @@ class BuildingBlock extends RectangleComponent implements Interactable {
       light,
     );
 
-    if (location.id != 'police') {
+    if (!_noTopLabel.contains(location.id)) {
       drawCenteredLabel(
         canvas,
         Vector2(size.x, size.y * 0.6),
@@ -1775,6 +1943,23 @@ class BuildingBlock extends RectangleComponent implements Interactable {
     }
   }
 }
+
+/// Building ids that show no name label in the top-down view.
+const Set<String> _noTopLabel = {
+  'police',
+  'repair',
+  'bookstore',
+  'supermarket',
+  'pizzahut',
+  'school',
+  'hospital',
+  'restaurant',
+  'workplace', // Café
+  'bank',
+  'laundry',
+  'computer',
+  'hotel',
+};
 
 class NpcMarker extends PositionComponent implements Interactable {
   final String npcId;

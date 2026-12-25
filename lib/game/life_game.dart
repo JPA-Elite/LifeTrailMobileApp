@@ -908,12 +908,33 @@ class LifeGame extends FlameGame {
       );
     }
     // Weather sits on top of the scene and the night tint. Only outdoors:
-    // closed rooms hide the sky and keep their own light.
+    // closed rooms hide the sky and keep their own light. In the first-person
+    // view the camera is passed so rain, snow, petals and leaves fall in the
+    // world from the sky to the ground and stay fixed while looking around.
     final outdoor =
         world is TownWorld ||
         (world is InteriorWorld && _openAirInteriors.contains(world.layout.id));
     if (outdoor && isLoaded) {
-      weather.paint(canvas, Size(canvasSize.x, canvasSize.y), _elapsed);
+      final size = Size(canvasSize.x, canvasSize.y);
+      WeatherView? view;
+      if (firstPerson && hero != null) {
+        final zoom = _defaultZoom > 0 && camera.viewfinder.zoom > 0
+            ? camera.viewfinder.zoom / _defaultZoom
+            : 1.0;
+        final focal =
+            max(size.width, size.height) * 0.62 * zoom.clamp(0.7, 2.2);
+        view = WeatherView(
+          firstPerson: true,
+          yaw: viewYaw,
+          pitch: viewPitch,
+          focal: focal,
+          cx: size.width / 2,
+          cy: size.height / 2,
+          camX: hero.position.x,
+          camY: hero.position.y,
+        );
+      }
+      weather.paint(canvas, size, _elapsed, view: view);
     }
   }
 }
