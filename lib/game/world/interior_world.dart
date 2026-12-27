@@ -140,6 +140,9 @@ class InteriorWorld extends LifeWorld {
     // player can walk up and talk to them.
     for (final npc in layout.npcs) {
       final block = InteriorNpcBlock(npc: npc);
+      // Inside people know the room: they stop instead of walking through
+      // furniture or through the player.
+      block.canWalkTo = _canNpcStand;
       _npcBlocks.add(block);
       _interactables.add(block);
       add(block);
@@ -192,6 +195,29 @@ class InteriorWorld extends LifeWorld {
   void _addSolid(PositionComponent component) {
     _solids.add(component);
     add(component);
+  }
+
+  /// True when an indoor NPC may stand at [point] without overlapping a
+  /// furniture solid or the player's feet.
+  bool _canNpcStand(Vector2 point) {
+    final body = Rect.fromCenter(
+      center: Offset(point.x, point.y - 14),
+      width: 22,
+      height: 16,
+    );
+    for (final solid in _solids) {
+      if (body.overlaps(solid.toRect())) return false;
+    }
+    final p = playerPosition;
+    if (p != null) {
+      final feet = Rect.fromCenter(
+        center: Offset(p.x, p.y - 12),
+        width: 34,
+        height: 34,
+      );
+      if (body.overlaps(feet)) return false;
+    }
+    return true;
   }
 }
 
@@ -4064,6 +4090,10 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
   late final List<String> _lines;
   int _lineIndex = 0;
 
+  /// World knowledge: returns false when the next step would walk into a
+  /// furniture solid or the player, so the NPC waits instead.
+  bool Function(Vector2 point)? canWalkTo;
+
   bool get _walks => _points.length > 1;
   double get _total => _cum.isEmpty ? 0 : _cum.last;
 
@@ -4172,25 +4202,26 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
       } else {
         final prevSeg = _segmentAt(_s);
         var next = _s + _dir * npc.speed * dt;
+        var nextDir = _dir;
+        var nextPause = _pause;
         var hitEnd = false;
         if (next >= _total) {
           next = _total;
-          _dir = -1;
-          _pause = _pauses.last;
+          nextDir = -1;
+          nextPause = _pauses.last;
           hitEnd = true;
         } else if (next <= 0) {
           next = 0;
-          _dir = 1;
-          _pause = _pauses.first;
+          nextDir = 1;
+          nextPause = _pauses.first;
           hitEnd = true;
         }
-        _s = next;
-        final seg = _segmentAt(_s);
+        final seg = _segmentAt(next);
         // Pause briefly when arriving at an intermediate route stop.
         if (!hitEnd && seg != prevSeg) {
-          final idx = _dir > 0 ? seg : seg + 1;
+          final idx = nextDir > 0 ? seg : seg + 1;
           if (idx > 0 && idx < _points.length - 1 && _pauses[idx] > 0) {
-            _pause = _pauses[idx];
+            nextPause = _pauses[idx];
           }
         }
         final a = _points[seg];
@@ -4198,19 +4229,29 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
         final segLen = _cum[seg + 1] - _cum[seg];
         final t = segLen <= 0
             ? 0.0
-            : ((_s - _cum[seg]) / segLen).clamp(0.0, 1.0);
+            : ((next - _cum[seg]) / segLen).clamp(0.0, 1.0);
         final target = a + (b - a) * t;
-        if (target.distanceTo(position) > 0.01) moving = true;
-        position.setFrom(target);
-        final dx = (b.x - a.x) * _dir;
-        final dy = (b.y - a.y) * _dir;
-        if (dx.abs() > 4) _facing = dx > 0 ? 1 : -1;
-        final segMove = math.sqrt(dx * dx + dy * dy);
-        if (segMove > 0.001) {
-          _dirX = dx / segMove;
-          _dirY = dy / segMove;
+        if (canWalkTo != null && !canWalkTo!(target)) {
+          // Someone or something is in the way: hold position, wait a
+          // moment, then try again.
+          _pause = 0.25;
+          moving = false;
+        } else {
+          _s = next;
+          _dir = nextDir;
+          _pause = nextPause;
+          if (target.distanceTo(position) > 0.01) moving = true;
+          position.setFrom(target);
+          final dx = (b.x - a.x) * _dir;
+          final dy = (b.y - a.y) * _dir;
+          if (dx.abs() > 4) _facing = dx > 0 ? 1 : -1;
+          final segMove = math.sqrt(dx * dx + dy * dy);
+          if (segMove > 0.001) {
+            _dirX = dx / segMove;
+            _dirY = dy / segMove;
+          }
+          if (moving) _phase += dt * 8.4;
         }
-        if (moving) _phase += dt * 8.4;
       }
     }
     final wanted = moving ? 1.0 : 0.0;

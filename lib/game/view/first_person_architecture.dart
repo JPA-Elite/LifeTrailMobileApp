@@ -524,14 +524,7 @@ void _addWindowPanels(
     ),
   );
   panels.add(
-    _Panel(
-      u: u - 7,
-      z: z - 7,
-      w: w + 14,
-      h: h + 14,
-      color: casing,
-      bias: 0.06,
-    ),
+    _Panel(u: u - 7, z: z - 7, w: w + 14, h: h + 14, color: casing, bias: 0.06),
   );
   panels.add(
     _Panel(
@@ -612,7 +605,14 @@ void _addWindowPanels(
 
   // Mullions / muntins.
   panels.add(
-    _Panel(u: u + w / 2 - 1.8, z: z, w: 3.6, h: h, color: frameDark, bias: 0.112),
+    _Panel(
+      u: u + w / 2 - 1.8,
+      z: z,
+      w: 3.6,
+      h: h,
+      color: frameDark,
+      bias: 0.112,
+    ),
   );
   if (mullions > 1) {
     final third = w / 3;
@@ -665,14 +665,7 @@ void _addWindowPanels(
     for (final side in const [-1.0, 1.0]) {
       final su = side < 0 ? u - 6 - sw : u + w + 6;
       panels.add(
-        _Panel(
-          u: su,
-          z: z - 4,
-          w: sw,
-          h: h + 8,
-          color: sh,
-          bias: 0.084,
-        ),
+        _Panel(u: su, z: z - 4, w: sw, h: h + 8, color: sh, bias: 0.084),
       );
       for (final frac in const [0.28, 0.5, 0.72]) {
         panels.add(
@@ -797,9 +790,7 @@ void _addFloorBands(
   }
   // Corner boards give every block crisp, solid vertical edges.
   final corner = _tone(spec.trim, -0.16);
-  panels.add(
-    _Panel(u: 0, z: 14, w: 9, h: h - 30, color: corner, bias: 0.046),
-  );
+  panels.add(_Panel(u: 0, z: 14, w: 9, h: h - 30, color: corner, bias: 0.046));
   panels.add(
     _Panel(u: L - 9, z: 14, w: 9, h: h - 30, color: corner, bias: 0.046),
   );
@@ -878,14 +869,7 @@ void _addDoorPanels(
       );
     }
     panels.add(
-      _Panel(
-        u: center - 3,
-        z: 4,
-        w: 6,
-        h: doorH - 4,
-        color: frame,
-        bias: 0.12,
-      ),
+      _Panel(u: center - 3, z: 4, w: 6, h: doorH - 4, color: frame, bias: 0.12),
     );
     panels.add(
       _Panel(
@@ -999,14 +983,7 @@ void _addDisplayWindow(
     ),
   );
   panels.add(
-    _Panel(
-      u: u - 7,
-      z: z - 7,
-      w: w + 14,
-      h: h + 14,
-      color: trim,
-      bias: 0.062,
-    ),
+    _Panel(u: u - 7, z: z - 7, w: w + 14, h: h + 14, color: trim, bias: 0.062),
   );
   panels.add(
     _Panel(
@@ -1020,14 +997,7 @@ void _addDisplayWindow(
   );
   panels.add(_Panel(u: u, z: z, w: w, h: h, color: base, bias: 0.098));
   panels.add(
-    _Panel(
-      u: u,
-      z: z + h * 0.66,
-      w: w,
-      h: h * 0.34,
-      color: hi,
-      bias: 0.104,
-    ),
+    _Panel(u: u, z: z + h * 0.66, w: w, h: h * 0.34, color: hi, bias: 0.104),
   );
   panels.add(
     _Panel(
@@ -1063,14 +1033,7 @@ void _addDisplayWindow(
     );
   }
   panels.add(
-    _Panel(
-      u: u,
-      z: z + h * 0.52 - 1.5,
-      w: w,
-      h: 3,
-      color: frame,
-      bias: 0.118,
-    ),
+    _Panel(u: u, z: z + h * 0.52 - 1.5, w: w, h: 3, color: frame, bias: 0.118),
   );
 }
 
@@ -1309,7 +1272,12 @@ void _addCrossPlate(
     items,
     f,
     face,
-    [(u - bar, z - arm), (u + bar, z - arm), (u + bar, z + arm), (u - bar, z + arm)],
+    [
+      (u - bar, z - arm),
+      (u + bar, z - arm),
+      (u + bar, z + arm),
+      (u - bar, z + arm),
+    ],
     cross,
     wallDepth: depth,
     out: 1.2,
@@ -1319,7 +1287,12 @@ void _addCrossPlate(
     items,
     f,
     face,
-    [(u - arm, z - bar), (u + arm, z - bar), (u + arm, z + bar), (u - arm, z + bar)],
+    [
+      (u - arm, z - bar),
+      (u + arm, z - bar),
+      (u + arm, z + bar),
+      (u - arm, z + bar),
+    ],
     cross,
     wallDepth: depth,
     out: 1.25,
@@ -1394,28 +1367,16 @@ void _addFacadeTexture(
     cam.toCam(face.ax, face.ay, z1),
   ];
   // Viewer's right when looking at this face from outside is (ny, -nx).
-  final flip = (face.bx - face.ax) * face.ny - (face.by - face.ay) * face.nx < 0;
+  final flip =
+      (face.bx - face.ax) * face.ny - (face.by - face.ay) * face.nx < 0;
   final uA = flip ? 1.0 : 0.0;
   final uB = flip ? 0.0 : 1.0;
-  final uvs = [
-    Offset(uA, 1),
-    Offset(uB, 1),
-    Offset(uB, 0),
-    Offset(uA, 0),
-  ];
+  final uvs = [Offset(uA, 1), Offset(uB, 1), Offset(uB, 0), Offset(uA, 0)];
   final depth = _polyDepth(vs);
   if (!depth.isFinite) return;
   final shade = _faceShade(face);
   final darken = ((1 - shade) * 1.15).clamp(0.0, 0.4);
-  _addTexturedQuad(
-    items,
-    f,
-    vs,
-    uvs,
-    img,
-    darken: darken,
-    sortDepth: depth,
-  );
+  _addTexturedQuad(items, f, vs, uvs, img, darken: darken, sortDepth: depth);
 }
 
 void _addFacade(
@@ -1505,14 +1466,7 @@ void _addFacade(
   if (doorFace) {
     if (spec.fascia != null && spec.storefront) {
       panels.add(
-        _Panel(
-          u: 0,
-          z: 80,
-          w: L,
-          h: 38,
-          color: spec.fascia!,
-          bias: 0.05,
-        ),
+        _Panel(u: 0, z: 80, w: L, h: 38, color: spec.fascia!, bias: 0.05),
       );
       panels.add(
         _Panel(
@@ -1537,7 +1491,14 @@ void _addFacade(
     }
 
     if (spec.glassAtrium) {
-      _addAtriumPanels(panels, f: f, spec: spec, center: center, doorW: doorW, seed: seed);
+      _addAtriumPanels(
+        panels,
+        f: f,
+        spec: spec,
+        center: center,
+        doorW: doorW,
+        seed: seed,
+      );
     } else if (spec.tower) {
       // Door and sign live on the tower; keep side windows clear of it.
       _addSideGroundWindows(
@@ -1800,30 +1761,69 @@ void _addStoreWindowSide(
   }
 }
 
-void _addGarageBay(List<_Panel> panels, {required _BuildingSpec spec, required double center}) {
+void _addGarageBay(
+  List<_Panel> panels, {
+  required _BuildingSpec spec,
+  required double center,
+}) {
   // Roll-up garage door on the left half of the repair shop.
   final u = math.max(22.0, center - 190.0);
   const w = 130.0;
   const h = 68.0;
   panels.add(
-    _Panel(u: u - 8, z: 0, w: w + 16, h: h + 10, color: _tone(spec.trim, -0.12), bias: 0.06),
+    _Panel(
+      u: u - 8,
+      z: 0,
+      w: w + 16,
+      h: h + 10,
+      color: _tone(spec.trim, -0.12),
+      bias: 0.06,
+    ),
   );
   panels.add(
     _Panel(u: u, z: 0, w: w, h: h, color: _tone(spec.wall, -0.08), bias: 0.08),
   );
   for (var z = 8.0; z < h; z += 9) {
     panels.add(
-      _Panel(u: u, z: z, w: w, h: 2.4, color: _tone(spec.wall, -0.34), bias: 0.09),
+      _Panel(
+        u: u,
+        z: z,
+        w: w,
+        h: 2.4,
+        color: _tone(spec.wall, -0.34),
+        bias: 0.09,
+      ),
     );
     panels.add(
-      _Panel(u: u, z: z + 2.4, w: w, h: 1.4, color: _tone(spec.wall, 0.24), bias: 0.091),
+      _Panel(
+        u: u,
+        z: z + 2.4,
+        w: w,
+        h: 1.4,
+        color: _tone(spec.wall, 0.24),
+        bias: 0.091,
+      ),
     );
   }
   panels.add(
-    _Panel(u: u, z: h - 10, w: w, h: 4, color: const Color(0xFFF2C230), bias: 0.1),
+    _Panel(
+      u: u,
+      z: h - 10,
+      w: w,
+      h: 4,
+      color: const Color(0xFFF2C230),
+      bias: 0.1,
+    ),
   );
   panels.add(
-    _Panel(u: u + w / 2 - 12, z: 4, w: 24, h: 5, color: const Color(0xFF2B2B2B), bias: 0.1),
+    _Panel(
+      u: u + w / 2 - 12,
+      z: 4,
+      w: 24,
+      h: 5,
+      color: const Color(0xFF2B2B2B),
+      bias: 0.1,
+    ),
   );
 }
 
@@ -1841,7 +1841,14 @@ void _addAtriumPanels(
   final u0 = center - w / 2;
   final frame = Color.lerp(spec.trim, const Color(0xFF1B2430), 0.72)!;
   panels.add(
-    _Panel(u: u0 - 10, z: z0 - 6, w: w + 20, h: z1 - z0 + 12, color: frame, bias: 0.058),
+    _Panel(
+      u: u0 - 10,
+      z: z0 - 6,
+      w: w + 20,
+      h: z1 - z0 + 12,
+      color: frame,
+      bias: 0.058,
+    ),
   );
   // Rows of glazing with a light glass gradient: darker at the base, sky
   // reflection higher up.
@@ -1853,8 +1860,16 @@ void _addAtriumPanels(
   for (var r = 0; r < rows; r++) {
     for (var c = 0; c < cols; c++) {
       final base = lit
-          ? Color.lerp(const Color(0xFF23304F), const Color(0xFFFFD98A), 0.25 + r * 0.08)!
-          : Color.lerp(const Color(0xFF4E7396), const Color(0xFFB9DDF5), r / (rows - 1))!;
+          ? Color.lerp(
+              const Color(0xFF23304F),
+              const Color(0xFFFFD98A),
+              0.25 + r * 0.08,
+            )!
+          : Color.lerp(
+              const Color(0xFF4E7396),
+              const Color(0xFFB9DDF5),
+              r / (rows - 1),
+            )!;
       panels.add(
         _Panel(
           u: u0 + 6 + c * gx,
@@ -1892,7 +1907,14 @@ void _addAtriumPanels(
     _Panel(u: u0 - 16, z: 112, w: w + 32, h: 12, color: spec.trim, bias: 0.074),
   );
   panels.add(
-    _Panel(u: u0 - 16, z: 112, w: w + 32, h: 3, color: _tone(spec.trim, -0.28), bias: 0.078),
+    _Panel(
+      u: u0 - 16,
+      z: 112,
+      w: w + 32,
+      h: 3,
+      color: _tone(spec.trim, -0.28),
+      bias: 0.078,
+    ),
   );
 }
 
@@ -2486,11 +2508,7 @@ void _addChurchTower(
   ];
   for (var i = 0; i < 6; i++) {
     final a = i * math.pi / 3;
-    final pc = l.p(
-      s1 + 0.2,
-      math.cos(a) * 9.5,
-      154 + math.sin(a) * 9.5,
-    );
+    final pc = l.p(s1 + 0.2, math.cos(a) * 9.5, 154 + math.sin(a) * 9.5);
     _addDisc3D(
       items,
       f,
@@ -2533,10 +2551,7 @@ void _addChurchTower(
   _addPolyline3D(
     items,
     f,
-    [
-      (apex.$1, apex.$2, apex.$3 - 4),
-      (apex.$1, apex.$2, apex.$3 + 34),
-    ],
+    [(apex.$1, apex.$2, apex.$3 - 4), (apex.$1, apex.$2, apex.$3 + 34)],
     color: const Color(0xFFE8C25A),
     widthWorld: 3.6,
     minPx: 1.6,
@@ -2547,10 +2562,7 @@ void _addChurchTower(
   _addPolyline3D(
     items,
     f,
-    [
-      l.p(-1, -11, 432 + 22),
-      l.p(-1, 11, 432 + 22),
-    ],
+    [l.p(-1, -11, 432 + 22), l.p(-1, 11, 432 + 22)],
     color: const Color(0xFFE8C25A),
     widthWorld: 3.4,
     minPx: 1.4,
@@ -2655,10 +2667,38 @@ void _addSchoolCupola(
   final c2 = (cx + half + 4, cy - half - 4, topZ);
   final c3 = (cx + half + 4, cy + half + 4, topZ);
   final c4 = (cx - half - 4, cy + half + 4, topZ);
-  _addRoofSlope(items, f, [c1, c2, apex], _tone(roof, -0.06), cull: false, edge: _tone(roof, -0.3));
-  _addRoofSlope(items, f, [c2, c3, apex], _tone(roof, -0.18), cull: false, edge: _tone(roof, -0.3));
-  _addRoofSlope(items, f, [c3, c4, apex], _tone(roof, 0.06), cull: false, edge: _tone(roof, -0.3));
-  _addRoofSlope(items, f, [c4, c1, apex], _tone(roof, 0.12), cull: false, edge: _tone(roof, -0.3));
+  _addRoofSlope(
+    items,
+    f,
+    [c1, c2, apex],
+    _tone(roof, -0.06),
+    cull: false,
+    edge: _tone(roof, -0.3),
+  );
+  _addRoofSlope(
+    items,
+    f,
+    [c2, c3, apex],
+    _tone(roof, -0.18),
+    cull: false,
+    edge: _tone(roof, -0.3),
+  );
+  _addRoofSlope(
+    items,
+    f,
+    [c3, c4, apex],
+    _tone(roof, 0.06),
+    cull: false,
+    edge: _tone(roof, -0.3),
+  );
+  _addRoofSlope(
+    items,
+    f,
+    [c4, c1, apex],
+    _tone(roof, 0.12),
+    cull: false,
+    edge: _tone(roof, -0.3),
+  );
 
   // Clock faces on all four sides.
   for (final dir in const [-1.0, 1.0]) {
@@ -2681,11 +2721,7 @@ void _addSchoolCupola(
     _addPolyline3D(
       items,
       f,
-      [
-        (cx, yC, h + 24),
-        (cx, yC, h + 33),
-        (cx + 7, yC, h + 27),
-      ],
+      [(cx, yC, h + 24), (cx, yC, h + 33), (cx + 7, yC, h + 27)],
       color: const Color(0xFF2B2620),
       widthWorld: 2.4,
       sortDepth: depth - 0.03,
@@ -2711,11 +2747,7 @@ void _addSchoolCupola(
     _addPolyline3D(
       items,
       f,
-      [
-        (xC, cy, h + 24),
-        (xC, cy, h + 33),
-        (xC, cy + 7, h + 27),
-      ],
+      [(xC, cy, h + 24), (xC, cy, h + 33), (xC, cy + 7, h + 27)],
       color: const Color(0xFF2B2620),
       widthWorld: 2.4,
       sortDepth: xDepth - 0.03,
@@ -2739,10 +2771,7 @@ void _addSchoolCupola(
   _addPolyline3D(
     items,
     f,
-    [
-      (cx, cy, topZ + 52),
-      (cx, cy, topZ + 76),
-    ],
+    [(cx, cy, topZ + 52), (cx, cy, topZ + 76)],
     color: const Color(0xFF3A4048),
     widthWorld: 2.4,
     sortDepth: apexDepth,
@@ -2764,10 +2793,7 @@ void _addEaveFascia(
   if (!visible) return;
   // Use the nearest end so this overhang always paints after the wall top
   // and never pops in and out behind a nearer wall chunk.
-  final depth = math.min(
-    f.cam.depthOf(a.$1, a.$2),
-    f.cam.depthOf(b.$1, b.$2),
-  );
+  final depth = math.min(f.cam.depthOf(a.$1, a.$2), f.cam.depthOf(b.$1, b.$2));
   _addWorldPoly(
     items,
     f,
@@ -2818,10 +2844,7 @@ void _addRoof(
           _addPolyline3D(
             items,
             f,
-            [
-              (xL + 2, y, z),
-              (xR - 2, y, z),
-            ],
+            [(xL + 2, y, z), (xR - 2, y, z)],
             color: const Color(0xFF10151E).withValues(alpha: 0.16),
             widthWorld: 1.6,
             sortDepth: cam.depthOf(cx, (yS + cy) / 2),
@@ -2840,10 +2863,7 @@ void _addRoof(
       _addPolyline3D(
         items,
         f,
-        [
-          (xL, cy, ridgeZ),
-          (xR, cy, ridgeZ),
-        ],
+        [(xL, cy, ridgeZ), (xR, cy, ridgeZ)],
         color: _tone(roof, -0.36),
         widthWorld: 3.4,
         sortDepth: cam.depthOf(cx, cy) - 0.1,
@@ -2968,10 +2988,7 @@ void _addRoof(
       _addPolyline3D(
         items,
         f,
-        [
-          (rxL, cy, ridgeZ),
-          (rxR, cy, ridgeZ),
-        ],
+        [(rxL, cy, ridgeZ), (rxR, cy, ridgeZ)],
         color: _tone(roof, -0.36),
         widthWorld: 3.4,
         sortDepth: cam.depthOf(cx, cy) - 0.1,
@@ -3170,22 +3187,14 @@ void _addRoofUnits(
   );
 }
 
-void _addRooftopAntenna(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  double h,
-) {
+void _addRooftopAntenna(List<_Item> items, _Frame f, Rect rect, double h) {
   final x = rect.left + rect.width * 0.72;
   final y = rect.center.dy - rect.height * 0.12;
   final top = h + 58;
   _addPolyline3D(
     items,
     f,
-    [
-      (x, y, h),
-      (x, y, top),
-    ],
+    [(x, y, h), (x, y, top)],
     color: const Color(0xFF3B434C),
     widthWorld: 2.6,
     sortDepth: f.cam.depthOf(x, y) - 0.05,
@@ -3196,10 +3205,7 @@ void _addRooftopAntenna(
     _addPolyline3D(
       items,
       f,
-      [
-        (x - 10, y, z),
-        (x + 10, y, z),
-      ],
+      [(x - 10, y, z), (x + 10, y, z)],
       color: const Color(0xFF3B434C),
       widthWorld: 2,
       sortDepth: f.cam.depthOf(x, y) - 0.05,
@@ -3237,17 +3243,10 @@ void _addBuilding(List<_Item> items, _Frame f, BuildingBlock block) {
 
   for (final face in _boxFaces(rect)) {
     if (!face.faces(f.cam)) continue;
-    final doorFace = loc.doorOnTop ? face.ny < -0.5 : face.ny > 0.5;
-    _addFacade(
-      items,
-      f,
-      face,
-      loc,
-      spec,
-      rect,
-      seed,
-      doorFace: doorFace,
-    );
+    final doorFace = loc.doorOnLeft
+        ? face.nx < -0.5
+        : (loc.doorOnTop ? face.ny < -0.5 : face.ny > 0.5);
+    _addFacade(items, f, face, loc, spec, rect, seed, doorFace: doorFace);
   }
   _addRoof(items, f, rect, spec, seed, h);
   if (spec.chimney) {
@@ -3260,7 +3259,13 @@ void _addBuilding(List<_Item> items, _Frame f, BuildingBlock block) {
     _addRoofUnits(items, f, rect, spec, seed, h);
   }
   if (spec.roofStyle == _RoofStyle.flat &&
-      const {'police', 'mall', 'hotel', 'computer', 'hospital'}.contains(loc.id)) {
+      const {
+        'police',
+        'mall',
+        'hotel',
+        'computer',
+        'hospital',
+      }.contains(loc.id)) {
     _addRooftopAntenna(items, f, rect, h);
   }
 }

@@ -4,7 +4,7 @@ import 'dart:ui' show Rect;
 import '../../models/location_dialogue.dart';
 
 const double kWorldWidth = 3900;
-const double kWorldHeight = 2900;
+const double kWorldHeight = 3000;
 
 // --- Highways -------------------------------------------------------------
 
@@ -349,12 +349,15 @@ List<LocationModel> buildTownLocations() => [
   const LocationModel(
     id: 'hotel',
     name: 'Hotel',
-    x: 3020,
+    // Shifted a little east of the mall row so its west-side gate has room
+    // to open onto the north-south highway without blocking the pavement.
+    x: 3060,
     y: 2555,
     w: 560,
     h: 300,
     color: 0xFFB39DDB,
-    doorSide: 'top',
+    // The hotel entrance faces the north-south highway on the west side.
+    doorSide: 'left',
   ),
 ];
 

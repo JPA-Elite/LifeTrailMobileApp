@@ -1050,7 +1050,9 @@ class TrafficLightProp extends PositionComponent {
          position: at.clone(),
          size: Vector2(_drawWidth, _drawWidth * _spriteAspect),
          anchor: Anchor.bottomCenter,
-         priority: 55,
+         // A standing street piece: above pedestrians, vehicles and the
+         // player.
+         priority: 110,
        );
 
   @override

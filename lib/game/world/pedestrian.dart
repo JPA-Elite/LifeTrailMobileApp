@@ -108,6 +108,9 @@ class Pedestrian extends PositionComponent {
 
   bool get hasArrived => position.distanceTo(target) < 14;
 
+  /// Current ground speed in world units per second.
+  double get currentSpeed => walkSpeed * (runner ? 1.85 : 1.0);
+
   /// Pose of the walk cycle, used by the first-person view to draw this
   /// person as a billboard with the same animation as the top-down sprite.
   double get walkPhase => _phase;
@@ -254,37 +257,98 @@ class Pedestrian extends PositionComponent {
 
   /// Sends this townsperson somewhere new inside one of [bands].
   ///
-  /// Most of the time they stay on the pavement. Sometimes they walk across
-  /// the highway to the opposite sidewalk, but only after checking traffic
-  /// (see [TownWorld]).
-  void pickTarget(List<Rect> bands, {bool allowCross = true}) {
+  /// Walkers know the ground they stand on: they stay on their current
+  /// pavement band and pick a clear spot there, and sometimes (when
+  /// [allowCross] is true) cross the road to the paired pavement on the
+  /// other side. [isFree] lets the town reject spots inside a tree, lamp,
+  /// bench or other solid. They still wait for traffic before crossing (see
+  /// TownWorld).
+  void pickTarget(
+    List<Rect> bands, {
+    bool allowCross = true,
+    bool Function(Vector2 point)? isFree,
+  }) {
     if (bands.isEmpty) return;
-    if (allowCross && bands.length >= 8 && random.nextDouble() < 0.20) {
-      int? idx;
-      for (var i = 0; i < 8; i++) {
-        final b = bands[i];
-        if (position.y >= b.top - 8 && position.y <= b.bottom + 8) {
-          idx = i;
-          break;
-        }
-      }
-      if (idx != null) {
-        // Pairs are [north sidewalk, south sidewalk] per highway.
-        final pair = idx.isEven ? idx + 1 : idx - 1;
-        final b = bands[pair];
-        final x = (position.x + (random.nextDouble() - 0.5) * 50).clamp(
-          b.left,
-          b.right,
-        );
-        target = Vector2(x, b.top + random.nextDouble() * b.height);
-        return;
+    // Find the band the walker is standing on (or nearest one).
+    var here = -1;
+    for (var i = 0; i < bands.length; i++) {
+      final b = bands[i].inflate(10);
+      if (position.x >= b.left &&
+          position.x <= b.right &&
+          position.y >= b.top &&
+          position.y <= b.bottom) {
+        here = i;
+        break;
       }
     }
-    final band = bands[random.nextInt(bands.length)];
-    target = Vector2(
-      band.left + random.nextDouble() * band.width,
-      band.top + random.nextDouble() * band.height,
-    );
+    if (here < 0) {
+      // Off the pavement (for example in the middle of a crossing): head
+      // for the nearest pavement, never for a random far-away band.
+      var best = double.infinity;
+      for (var i = 0; i < bands.length; i++) {
+        final b = bands[i];
+        final dx = position.x < b.left
+            ? b.left - position.x
+            : (position.x > b.right ? position.x - b.right : 0.0);
+        final dy = position.y < b.top
+            ? b.top - position.y
+            : (position.y > b.bottom ? position.y - b.bottom : 0.0);
+        final d = dx * dx + dy * dy;
+        if (d < best) {
+          best = d;
+          here = i;
+        }
+      }
+    }
+    bool clear(Vector2 p) => isFree == null || isFree(p);
+    Vector2 spotOn(Rect b, {double? nearX, double? nearY}) {
+      // Keep the chosen spot away from the road-facing edges of the band so
+      // the walker's feet stay on the pavement while they stand and wait.
+      final horizontal = b.width > b.height;
+      final marginX = horizontal
+          ? 16.0
+          : (b.width / 2 - 2).clamp(4.0, 14.0);
+      final marginY = horizontal
+          ? (b.height / 2 - 4).clamp(4.0, 14.0)
+          : 16.0;
+      for (var attempt = 0; attempt < 12; attempt++) {
+        // First keep close to the crossing line; if that spot is blocked
+        // (a street mouth, a bench), fall back to any clear spot on the band.
+        final wide = attempt >= 8;
+        final x = nearX != null && !wide
+            ? (nearX + (random.nextDouble() - 0.5) * 60).clamp(
+                b.left + marginX,
+                b.right - marginX,
+              )
+            : b.left +
+                  marginX +
+                  random.nextDouble() * (b.width - 2 * marginX);
+        final y = nearY != null && !wide
+            ? (nearY + (random.nextDouble() - 0.5) * 60).clamp(
+                b.top + marginY,
+                b.bottom - marginY,
+              )
+            : b.top +
+                  marginY +
+                  random.nextDouble() * (b.height - 2 * marginY);
+        final p = Vector2(x.toDouble(), y.toDouble());
+        if (p.distanceTo(position) < 50) continue;
+        if (clear(p)) return p;
+      }
+      return Vector2(b.center.dx, b.center.dy);
+    }
+
+    if (allowCross && here >= 0 && bands.length >= 2 && random.nextDouble() < 0.22) {
+      // Pairs are [north sidewalk, south sidewalk] per highway and
+      // [left sidewalk, right sidewalk] per vertical-street segment.
+      final partner = bands[here.isEven ? here + 1 : here - 1];
+      final horizontal = partner.top != bands[here].top;
+      target = horizontal
+          ? spotOn(partner, nearX: position.x)
+          : spotOn(partner, nearY: position.y);
+      return;
+    }
+    target = spotOn(bands[here]);
   }
 
   /// Stops walking and settles into a standing pose (used when there is
@@ -358,7 +422,7 @@ class Pedestrian extends PositionComponent {
     if (moving) {
       final direction = toTarget.normalized();
       // Ease the last few pixels so they do not overshoot their target.
-      final speed = walkSpeed * (runner ? 1.85 : 1.0);
+      final speed = currentSpeed;
       final step = speed * dt;
       position += direction * (step > toTarget.length ? toTarget.length : step);
       _dirX = direction.x;

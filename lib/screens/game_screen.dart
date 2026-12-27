@@ -503,8 +503,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     // they loiter by the door of that place. Positions come from the map
     // data so the markers can never drift out of sync with the town layout.
     final locCenters = <String, Vector2>{
-      for (final l in buildTownLocations())
-        l.id: Vector2(l.doorX, l.doorOnTop ? l.y : l.y + l.h),
+      for (final l in buildTownLocations()) l.id: Vector2(l.doorX, l.doorY),
     };
     final positions = <String, Vector2>{};
     for (final e in gs.npcs.entries) {

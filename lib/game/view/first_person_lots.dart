@@ -26,7 +26,11 @@ void _addCylinder(
   final dist = math.sqrt(
     (cx - cam.x) * (cx - cam.x) + (cy - cam.y) * (cy - cam.y),
   );
-  final segs = dist < 500 ? segments : (dist < 1200 ? math.max(8, segments * 2 ~/ 3) : math.max(6, segments ~/ 2));
+  final segs = dist < 500
+      ? segments
+      : (dist < 1200
+            ? math.max(8, segments * 2 ~/ 3)
+            : math.max(6, segments ~/ 2));
   const shadeLevels = [0.68, 0.79, 0.89, 0.97];
   final polys = <(List<_P3>, Color)>[];
   for (var i = 0; i < segs; i++) {
@@ -55,16 +59,11 @@ void _addCylinder(
     ));
   }
   if (polys.isNotEmpty) {
-    _addPolyBatch(
-      items,
-      f,
-      polys,
-      sortDepth: cam.depthOf(cx, cy),
-      bias: bias,
-    );
+    _addPolyBatch(items, f, polys, sortDepth: cam.depthOf(cx, cy), bias: bias);
   }
   if (drawTop && cam.eyeZ > z1 + 0.5) {
-    final top = topColor ?? Color.lerp(_shaded(color, 1.0), Colors.white, 0.16)!;
+    final top =
+        topColor ?? Color.lerp(_shaded(color, 1.0), Colors.white, 0.16)!;
     final pts = [
       for (var i = 0; i < segments; i++)
         (
@@ -73,7 +72,14 @@ void _addCylinder(
           z1,
         ),
     ];
-    _addWorldPoly(items, f, pts, _shaded(top, 1.0), sortDepth: cam.depthOf(cx, cy), bias: bias + 0.02);
+    _addWorldPoly(
+      items,
+      f,
+      pts,
+      _shaded(top, 1.0),
+      sortDepth: cam.depthOf(cx, cy),
+      bias: bias + 0.02,
+    );
   }
 }
 
@@ -203,8 +209,17 @@ void _addLotBench(
   final metal = const Color(0xFF2E3238);
   const depth = 26.0;
   const zSeat = 22.0;
-  void slab(double s0, double s1, double t0, double t1, double z0, double z1,
-      Color c, {Color? top, bool drawTop = true}) {
+  void slab(
+    double s0,
+    double s1,
+    double t0,
+    double t1,
+    double z0,
+    double z1,
+    Color c, {
+    Color? top,
+    bool drawTop = true,
+  }) {
     _addOrientedBox(
       items,
       f,
@@ -243,12 +258,34 @@ void _addLotBench(
   for (final sx in const [-1.0, 1.0]) {
     final t = sx * (width / 2 - 9);
     slab(-depth * 0.42 + 2, depth * 0.44 - 2, t - 3, t + 3, 0, 3.5, metal);
-    slab(depth * 0.34, depth * 0.34 + 4, t - 2.4, t + 2.4, 0, zSeat, metal,
-        drawTop: false);
-    slab(-depth * 0.44 - 3, -depth * 0.44 + 3, t - 2.4, t + 2.4, 0,
-        zSeat + 36, metal);
-    slab(-depth * 0.44 - 2, depth * 0.36, t - 3.4, t + 3.4, zSeat + 14,
-        zSeat + 18, metal);
+    slab(
+      depth * 0.34,
+      depth * 0.34 + 4,
+      t - 2.4,
+      t + 2.4,
+      0,
+      zSeat,
+      metal,
+      drawTop: false,
+    );
+    slab(
+      -depth * 0.44 - 3,
+      -depth * 0.44 + 3,
+      t - 2.4,
+      t + 2.4,
+      0,
+      zSeat + 36,
+      metal,
+    );
+    slab(
+      -depth * 0.44 - 2,
+      depth * 0.36,
+      t - 3.4,
+      t + 3.4,
+      zSeat + 14,
+      zSeat + 18,
+      metal,
+    );
   }
 }
 
@@ -355,11 +392,7 @@ void _addPalmTree(
     final z1 = height * t1;
     final w0 = (13 - i * 1.1) * k;
     final w1 = (13 - (i + 1) * 1.1) * k;
-    final c = Color.lerp(
-      const Color(0xFF8A6542),
-      const Color(0xFF6B4A2C),
-      t0,
-    )!;
+    final c = Color.lerp(const Color(0xFF8A6542), const Color(0xFF6B4A2C), t0)!;
     // Draw as a short segment between offsets.
     final mx = (tx + nx) / 2;
     final my = (ty + ny) / 2;
@@ -371,10 +404,7 @@ void _addPalmTree(
     final uy = (ny - ty) / segLen;
     final uz = (z1 - z0) / segLen;
     // Two perpendicular quads through the segment axis (a cross of leaves).
-    for (final axis in const [
-      (1.0, 0.0),
-      (0.0, 1.0),
-    ]) {
+    for (final axis in const [(1.0, 0.0), (0.0, 1.0)]) {
       final ax = axis.$1;
       final ay = axis.$2;
       // Side vector perpendicular to the trunk axis approximately.
@@ -382,8 +412,16 @@ void _addPalmTree(
       final sy = ay * w0;
       final pts = [
         (tx - sx, ty - sy, z0),
-        (nx - sx * (w1 / math.max(w0, 0.01)), ny - sy * (w1 / math.max(w0, 0.01)), z1),
-        (nx + sx * (w1 / math.max(w0, 0.01)), ny + sy * (w1 / math.max(w0, 0.01)), z1),
+        (
+          nx - sx * (w1 / math.max(w0, 0.01)),
+          ny - sy * (w1 / math.max(w0, 0.01)),
+          z1,
+        ),
+        (
+          nx + sx * (w1 / math.max(w0, 0.01)),
+          ny + sy * (w1 / math.max(w0, 0.01)),
+          z1,
+        ),
         (tx + sx, ty + sy, z0),
       ];
       trunkPolys.add((pts, i.isEven ? c : _tone(c, -0.12)));
@@ -393,13 +431,7 @@ void _addPalmTree(
     tx = nx;
     ty = ny;
   }
-  _addPolyBatch(
-    items,
-    f,
-    trunkPolys,
-    sortDepth: treeDepth,
-    bias: 0.1,
-  );
+  _addPolyBatch(items, f, trunkPolys, sortDepth: treeDepth, bias: 0.1);
   // Ring of notches at the trunk top.
   _addSphere(
     items,
@@ -463,13 +495,7 @@ void _addPalmTree(
     }
   }
   if (leafPolys.isNotEmpty) {
-    _addPolyBatch(
-      items,
-      f,
-      leafPolys,
-      sortDepth: treeDepth,
-      bias: 0.26,
-    );
+    _addPolyBatch(items, f, leafPolys, sortDepth: treeDepth, bias: 0.26);
   }
   // Coconuts under the crown.
   for (var i = 0; i < 3; i++) {
@@ -512,17 +538,12 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
       );
       // Gravel paths: entrance to the central ring and a crossing walk.
       final path = const Color(0xFFD8C39B);
-      _paintGroundPoly(
-        canvas,
-        f,
-        [
-          (cx - 30, r.bottom - 2),
-          (cx + 30, r.bottom - 2),
-          (cx + 24, cy + 10),
-          (cx - 24, cy + 10),
-        ],
-        path,
-      );
+      _paintGroundPoly(canvas, f, [
+        (cx - 30, r.bottom - 2),
+        (cx + 30, r.bottom - 2),
+        (cx + 24, cy + 10),
+        (cx - 24, cy + 10),
+      ], path);
       _paintGroundPoly(
         canvas,
         f,
@@ -610,10 +631,28 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
       _paintGroundRect(canvas, f, inset, const Color(0xFFD9CCB2));
       final tile = const Color(0xFFC5B596);
       for (var x = inset.left + 24; x < inset.right; x += 34) {
-        _paintGroundLine(canvas, f, x, inset.top, x, inset.bottom, tile, widthWorld: 1.4);
+        _paintGroundLine(
+          canvas,
+          f,
+          x,
+          inset.top,
+          x,
+          inset.bottom,
+          tile,
+          widthWorld: 1.4,
+        );
       }
       for (var y = inset.top + 24; y < inset.bottom; y += 34) {
-        _paintGroundLine(canvas, f, inset.left, y, inset.right, y, tile, widthWorld: 1.4);
+        _paintGroundLine(
+          canvas,
+          f,
+          inset.left,
+          y,
+          inset.right,
+          y,
+          tile,
+          widthWorld: 1.4,
+        );
       }
       _paintGroundEllipse(
         canvas,
@@ -644,8 +683,26 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
         (cx - 88, r.top + 46),
         (cx + 88, r.top + 46),
       ]) {
-        _paintGroundEllipse(canvas, f, fx, fy, 30, 20, const Color(0xFF8B6C49), z: 0.4);
-        _paintGroundEllipse(canvas, f, fx, fy, 25, 16, const Color(0xFF5F994C), z: 0.41);
+        _paintGroundEllipse(
+          canvas,
+          f,
+          fx,
+          fy,
+          30,
+          20,
+          const Color(0xFF8B6C49),
+          z: 0.4,
+        );
+        _paintGroundEllipse(
+          canvas,
+          f,
+          fx,
+          fy,
+          25,
+          16,
+          const Color(0xFF5F994C),
+          z: 0.41,
+        );
       }
     case 'beach':
       // Sand.
@@ -666,12 +723,7 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
       }
       // Boardwalk along the entrance edge.
       const boardH = 56.0;
-      final board = Rect.fromLTWH(
-        inset.left,
-        r.top,
-        inset.width,
-        boardH,
-      );
+      final board = Rect.fromLTWH(inset.left, r.top, inset.width, boardH);
       _paintGroundRect(canvas, f, board, const Color(0xFFB58A5A), z: 0.42);
       for (var x = board.left + 12; x < board.right; x += 18) {
         _paintGroundLine(
@@ -716,7 +768,10 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
         f,
         [
           for (var i = 0; i <= 12; i++)
-            (r.left + r.width * i / 12, shoreY + 26 + math.sin(i * 1.2 + 1) * 8),
+            (
+              r.left + r.width * i / 12,
+              shoreY + 26 + math.sin(i * 1.2 + 1) * 8,
+            ),
           (r.right, r.bottom),
           (r.left, r.bottom),
         ],
@@ -739,7 +794,16 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
         );
       }
       // A sandcastle near the boardwalk.
-      _paintGroundEllipse(canvas, f, r.right - 78, r.top + 104, 24, 16, const Color(0xFFD9BF88), z: 0.47);
+      _paintGroundEllipse(
+        canvas,
+        f,
+        r.right - 78,
+        r.top + 104,
+        24,
+        16,
+        const Color(0xFFD9BF88),
+        z: 0.47,
+      );
     case 'fishing':
       // Pond water.
       _paintGroundRect(canvas, f, inset, const Color(0xFF4E8FBF));
@@ -820,7 +884,17 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
         z: 0.42,
       );
       for (var y = inset.top + 8; y < inset.top + 50; y += 14) {
-        _paintGroundLine(canvas, f, inset.left, y, inset.right, y, deckDark, widthWorld: 1.2, z: 0.43);
+        _paintGroundLine(
+          canvas,
+          f,
+          inset.left,
+          y,
+          inset.right,
+          y,
+          deckDark,
+          widthWorld: 1.2,
+          z: 0.43,
+        );
       }
       for (var y = r.top + 54; y < r.top + 306; y += 13) {
         final wide = y >= r.top + 248;
@@ -854,7 +928,16 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
       _paintGroundRect(canvas, f, inset, const Color(0xFFE7D3AA));
       final stripe = const Color(0xFFD9BF8E);
       _paintGroundEllipse(canvas, f, cx, cy + 20, 130, 104, stripe, z: 0.37);
-      _paintGroundEllipse(canvas, f, cx, cy + 20, 112, 90, const Color(0xFFF0E2C2), z: 0.38);
+      _paintGroundEllipse(
+        canvas,
+        f,
+        cx,
+        cy + 20,
+        112,
+        90,
+        const Color(0xFFF0E2C2),
+        z: 0.38,
+      );
       // Rainbow path from the entrance.
       const ribbon = [
         Color(0xFFE45858),
@@ -879,14 +962,41 @@ void _paintOpenLotGround(Canvas canvas, _Frame f, LocationModel loc) {
         );
       }
       // Round pads under the big rides.
-      _paintGroundEllipse(canvas, f, r.left + 410, cy - 6, 96, 74, const Color(0xFFCDB98F), z: 0.39);
-      _paintGroundEllipse(canvas, f, r.left + 190, cy + 24, 84, 64, const Color(0xFFCDB98F), z: 0.39);
+      _paintGroundEllipse(
+        canvas,
+        f,
+        r.left + 410,
+        cy - 6,
+        96,
+        74,
+        const Color(0xFFCDB98F),
+        z: 0.39,
+      );
+      _paintGroundEllipse(
+        canvas,
+        f,
+        r.left + 190,
+        cy + 24,
+        84,
+        64,
+        const Color(0xFFCDB98F),
+        z: 0.39,
+      );
       // Candy-striped tent pads.
       for (final (tx, ty) in [
         (r.left + 286, r.top + 82),
         (r.left + 490, r.bottom - 58),
       ]) {
-        _paintGroundEllipse(canvas, f, tx, ty, 44, 32, const Color(0xFFD8B88A), z: 0.4);
+        _paintGroundEllipse(
+          canvas,
+          f,
+          tx,
+          ty,
+          44,
+          32,
+          const Color(0xFFD8B88A),
+          z: 0.4,
+        );
       }
   }
 }
@@ -902,35 +1012,31 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
     if (_isOpenLot(loc.id)) {
       continue;
     }
-    final shadowRadius =
-        math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 50;
-    if (!_inView(f, rect.center.dx, rect.center.dy, shadowRadius,
-        maxDistance: 2400)) {
+    final shadowRadius = math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 50;
+    if (!_inView(
+      f,
+      rect.center.dx,
+      rect.center.dy,
+      shadowRadius,
+      maxDistance: 2400,
+    )) {
       continue;
     }
     // Cast shadow toward the north-west, plus a tight contact shadow at
     // the base of the walls.
-    _paintRectShadow(
-      canvas,
-      f,
-      rect.inflate(5),
-      dx: -30,
-      dy: -24,
-      alpha: 0.26,
-    );
-    _paintRectShadow(
-      canvas,
-      f,
-      rect.deflate(3),
-      dx: 0,
-      dy: 0,
-      alpha: 0.22,
-    );
+    _paintRectShadow(canvas, f, rect.inflate(5), dx: -30, dy: -24, alpha: 0.26);
+    _paintRectShadow(canvas, f, rect.deflate(3), dx: 0, dy: 0, alpha: 0.22);
   }
   // Trees and hedges: soft canopy ellipses.
   for (final prop in town.streetProps) {
     final d = prop.decoration;
-    if (!_inView(f, d.x, d.y, math.max(36.0, d.size * 0.5), maxDistance: 2300)) {
+    if (!_inView(
+      f,
+      d.x,
+      d.y,
+      math.max(36.0, d.size * 0.5),
+      maxDistance: 2300,
+    )) {
       continue;
     }
     switch (d.kind) {
@@ -951,11 +1057,7 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
         _paintRectShadow(
           canvas,
           f,
-          Rect.fromCenter(
-            center: Offset(d.x, d.y),
-            width: d.size,
-            height: 26,
-          ),
+          Rect.fromCenter(center: Offset(d.x, d.y), width: d.size, height: 26),
           dx: -5,
           dy: -4,
           alpha: 0.2,
@@ -1022,8 +1124,13 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   }
   for (final atm in town.children.whereType<AtmProp>()) {
     final r = atm.toRect();
-    if (!_inView(f, r.center.dx, r.center.dy, math.max(r.width, r.height) * 0.5 + 20,
-        maxDistance: 1600)) {
+    if (!_inView(
+      f,
+      r.center.dx,
+      r.center.dy,
+      math.max(r.width, r.height) * 0.5 + 20,
+      maxDistance: 1600,
+    )) {
       continue;
     }
     _paintRectShadow(canvas, f, r.inflate(4), dx: -14, dy: -10, alpha: 0.24);
@@ -1035,8 +1142,8 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
       _paintGroundEllipseShadow(
         canvas,
         f,
-        g.doorX + side * offset,
-        g.gateY,
+        g.doorOnLeft ? g.doorX : g.doorX + side * offset,
+        g.doorOnLeft ? g.gateY + side * offset : g.gateY,
         12,
         9,
         dx: -5,
@@ -1044,19 +1151,7 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
         alpha: 0.2,
       );
     }
-    _paintRectShadow(
-      canvas,
-      f,
-      Rect.fromLTRB(
-        g.doorX - EntranceGate.openHalf,
-        g.gateY - 4,
-        g.doorX + EntranceGate.openHalf,
-        g.gateY + 4,
-      ),
-      dx: -5,
-      dy: -4,
-      alpha: 0.12,
-    );
+    _paintRectShadow(canvas, f, g.gateRect, dx: -5, dy: -4, alpha: 0.12);
   }
   for (final s in town.signals) {
     if (!_inView(f, s.position.x, s.position.y, 24, maxDistance: 1500)) {
@@ -1077,9 +1172,13 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
   // Vehicles: low rectangles under the bodies, pushed away from the sun.
   void vehicleShadow(VehicleComponent v) {
     final r = v.toRect();
-    if (!_inView(f, r.center.dx, r.center.dy,
-        math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 30,
-        maxDistance: 2100)) {
+    if (!_inView(
+      f,
+      r.center.dx,
+      r.center.dy,
+      math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 30,
+      maxDistance: 2100,
+    )) {
       return;
     }
     final length = math.max(r.width, r.height);
@@ -1127,8 +1226,13 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
     );
   }
   for (final marker in town.children.whereType<NpcMarker>()) {
-    if (!_inView(f, marker.position.x, marker.position.y, 30,
-        maxDistance: 1500)) {
+    if (!_inView(
+      f,
+      marker.position.x,
+      marker.position.y,
+      30,
+      maxDistance: 1500,
+    )) {
       continue;
     }
     _paintGroundEllipseShadow(
@@ -1369,12 +1473,7 @@ void _addGazebo(
   );
 }
 
-void _addFountain(
-  List<_Item> items,
-  _Frame f,
-  double cx,
-  double cy,
-) {
+void _addFountain(List<_Item> items, _Frame f, double cx, double cy) {
   const stone = Color(0xFFCFC5B2);
   const stoneLight = Color(0xFFE4DCCB);
   const water = Color(0xFF5BA8D4);
@@ -1741,12 +1840,7 @@ void _addLounger(
   // Angled backrest.
   final back = _Local(x - fx * 0 - 0, y, fx, fy);
   final hinge = l.p(-26, 0, 15);
-  final tiltBack = _Local(
-    hinge.$1,
-    hinge.$2,
-    -fx * 0.72,
-    -fy * 0.72,
-  );
+  final tiltBack = _Local(hinge.$1, hinge.$2, -fx * 0.72, -fy * 0.72);
   assert(back.cx.isFinite);
   _addOrientedBox(
     items,
@@ -1808,12 +1902,7 @@ void _addBeachBall(
   );
 }
 
-void _addBeachHut(
-  List<_Item> items,
-  _Frame f,
-  double x,
-  double y,
-) {
+void _addBeachHut(List<_Item> items, _Frame f, double x, double y) {
   final l = _Local(x, y, 0, 1);
   const white = Color(0xFFF4EFE2);
   const red = Color(0xFFD4403A);
@@ -1877,13 +1966,41 @@ void _addBeachHut(
     panels: {
       _BoxSide.front: const [
         _Panel(u: 0, z: 40, w: 54, h: 9, color: Color(0xFFD4403A), bias: 0.07),
-        _Panel(u: 10, z: 53, w: 34, h: 20, color: Color(0xFF2E4A5C), bias: 0.08),
-        _Panel(u: 12.5, z: 55.5, w: 13, h: 15, color: Color(0xFF8FC8E0), bias: 0.1),
-        _Panel(u: 28.5, z: 55.5, w: 13, h: 15, color: Color(0xFF8FC8E0), bias: 0.1),
+        _Panel(
+          u: 10,
+          z: 53,
+          w: 34,
+          h: 20,
+          color: Color(0xFF2E4A5C),
+          bias: 0.08,
+        ),
+        _Panel(
+          u: 12.5,
+          z: 55.5,
+          w: 13,
+          h: 15,
+          color: Color(0xFF8FC8E0),
+          bias: 0.1,
+        ),
+        _Panel(
+          u: 28.5,
+          z: 55.5,
+          w: 13,
+          h: 15,
+          color: Color(0xFF8FC8E0),
+          bias: 0.1,
+        ),
       ],
       _BoxSide.back: const [
         _Panel(u: 0, z: 40, w: 54, h: 9, color: Color(0xFFD4403A), bias: 0.07),
-        _Panel(u: 16, z: 52, w: 22, h: 22, color: Color(0xFF2E4A5C), bias: 0.08),
+        _Panel(
+          u: 16,
+          z: 52,
+          w: 22,
+          h: 22,
+          color: Color(0xFF2E4A5C),
+          bias: 0.08,
+        ),
       ],
     },
   );
@@ -1974,13 +2091,7 @@ void _addRowboat(
   final bowL = l.p(38, -16, 20);
   final bowR = l.p(38, 16, 20);
   final bowTip = l.p(48, 0, 22);
-  _addWorldPoly(
-    items,
-    f,
-    [bowL, bowTip, bowR],
-    _tone(hull, -0.1),
-    bias: 0.16,
-  );
+  _addWorldPoly(items, f, [bowL, bowTip, bowR], _tone(hull, -0.1), bias: 0.16);
   final sternL = l.p(-38, -16, 20);
   final sternR = l.p(-38, 16, 20);
   _addWorldPoly(
@@ -2011,10 +2122,7 @@ void _addRowboat(
     _addPolyline3D(
       items,
       f,
-      [
-        l.p(-28, side * 9, 21),
-        l.p(30, side * 7, 22),
-      ],
+      [l.p(-28, side * 9, 21), l.p(30, side * 7, 22)],
       color: const Color(0xFFD9B27A),
       widthWorld: 2.8,
       maxPx: 4.4,
@@ -2023,10 +2131,7 @@ void _addRowboat(
     _addPolyline3D(
       items,
       f,
-      [
-        l.p(30, side * 7, 22),
-        l.p(39, side * 6.4, 22),
-      ],
+      [l.p(30, side * 7, 22), l.p(39, side * 6.4, 22)],
       color: const Color(0xFFC49A63),
       widthWorld: 5.2,
       maxPx: 7,
@@ -2040,9 +2145,10 @@ void _addReeds(
   _Frame f,
   double x,
   double y,
-  int seed,
-  {int count = 5, double height = 42}
-) {
+  int seed, {
+  int count = 5,
+  double height = 42,
+}) {
   final rnd = math.Random(seed);
   final cam = f.cam;
   final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
@@ -2113,13 +2219,12 @@ void _addFerrisWheel(
   for (final off in const [-9.0, 9.0]) {
     for (final side in const [-1.0, 1.0]) {
       final baseX = cx + side * 56;
-      supportSegs.add(
-        ((baseX, cy + off, 0), (cx, cy + off, hubZ)),
-      );
+      supportSegs.add(((baseX, cy + off, 0), (cx, cy + off, hubZ)));
     }
-    tieSegs.add(
-      ((cx - 30, cy + off, hubZ * 0.46), (cx + 30, cy + off, hubZ * 0.46)),
-    );
+    tieSegs.add((
+      (cx - 30, cy + off, hubZ * 0.46),
+      (cx + 30, cy + off, hubZ * 0.46),
+    ));
   }
   _addLineBatch3D(
     items,
@@ -2148,7 +2253,11 @@ void _addFerrisWheel(
     _addRectBlock(
       items,
       f,
-      Rect.fromCenter(center: Offset(cx + side * 56, cy), width: 22, height: 30),
+      Rect.fromCenter(
+        center: Offset(cx + side * 56, cy),
+        width: 22,
+        height: 30,
+      ),
       0,
       10,
       const Color(0xFF9AA0A4),
@@ -2164,7 +2273,8 @@ void _addFerrisWheel(
   const segs = 32;
   // Rims: back first, then front.
   final backRim = [
-    for (var i = 0; i < segs; i++) rimPoint(i * 2 * math.pi / segs + rot, backY, radius),
+    for (var i = 0; i < segs; i++)
+      rimPoint(i * 2 * math.pi / segs + rot, backY, radius),
   ];
   _addPolyline3D(
     items,
@@ -2197,7 +2307,8 @@ void _addFerrisWheel(
     bias: 0.46,
   );
   final frontRim = [
-    for (var i = 0; i < segs; i++) rimPoint(i * 2 * math.pi / segs + rot, frontY, radius),
+    for (var i = 0; i < segs; i++)
+      rimPoint(i * 2 * math.pi / segs + rot, frontY, radius),
   ];
   _addPolyline3D(
     items,
@@ -2444,13 +2555,7 @@ void _addCarousel(
     final q1 = (cx + math.cos(a1) * r, cy + math.sin(a1) * r, 97.0);
     valancePolys.add(([p0, p1, q1, q0], c));
   }
-  _addPolyBatch(
-    items,
-    f,
-    valancePolys,
-    sortDepth: carouselDepth,
-    bias: 0.08,
-  );
+  _addPolyBatch(items, f, valancePolys, sortDepth: carouselDepth, bias: 0.08);
   // Tent roof: alternating wedge triangles meeting at a peak.
   final apex = (cx, cy, 168.0);
   final roofPolys = <(List<_P3>, Color)>[];
@@ -2462,25 +2567,13 @@ void _addCarousel(
     final p1 = (cx + math.cos(a1) * r, cy + math.sin(a1) * r, 118.0);
     final c = i.isEven ? red : cream;
     final shade = 0.84 + 0.12 * math.sin((a0 + a1) / 2);
-    roofPolys.add((
-      [p0, p1, apex],
-      _shaded(c, shade > 0.88 ? 0.94 : 0.82),
-    ));
+    roofPolys.add(([p0, p1, apex], _shaded(c, shade > 0.88 ? 0.94 : 0.82)));
   }
-  _addPolyBatch(
-    items,
-    f,
-    roofPolys,
-    sortDepth: carouselDepth,
-    bias: 0.05,
-  );
+  _addPolyBatch(items, f, roofPolys, sortDepth: carouselDepth, bias: 0.05);
   _addPolyline3D(
     items,
     f,
-    [
-      (cx, cy, 168),
-      (cx, cy, 184),
-    ],
+    [(cx, cy, 168), (cx, cy, 184)],
     color: gold,
     widthWorld: 3.4,
     maxPx: 6,
@@ -2548,10 +2641,7 @@ void _addCarousel(
       _addPolyline3D(
         items,
         f,
-        [
-          (hx, hy, 15),
-          (hx, hy, 108),
-        ],
+        [(hx, hy, 15), (hx, hy, 108)],
         color: gold,
         widthWorld: 3,
         maxPx: 5.5,
@@ -2682,12 +2772,7 @@ void _addCarousel(
   }
 }
 
-void _addTicketBooth(
-  List<_Item> items,
-  _Frame f,
-  double x,
-  double y,
-) {
+void _addTicketBooth(List<_Item> items, _Frame f, double x, double y) {
   final l = _Local(x, y, 0, 1);
   final cam = f.cam;
   final dist = math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y));
@@ -2740,7 +2825,14 @@ void _addTicketBooth(
         _Panel(u: 7, z: 54, w: 38, h: 13, color: Color(0xFFF7EFE0), bias: 0.08),
       ],
       _BoxSide.left: const [
-        _Panel(u: 10, z: 30, w: 16, h: 22, color: Color(0xFF1E4A56), bias: 0.06),
+        _Panel(
+          u: 10,
+          z: 30,
+          w: 16,
+          h: 22,
+          color: Color(0xFF1E4A56),
+          bias: 0.06,
+        ),
       ],
     },
   );
@@ -2816,12 +2908,7 @@ void _addTicketBooth(
   );
 }
 
-void _addBalloonCart(
-  List<_Item> items,
-  _Frame f,
-  double x,
-  double y,
-) {
+void _addBalloonCart(List<_Item> items, _Frame f, double x, double y) {
   const cartColor = Color(0xFF4D96D8);
   final l = _Local(x, y, 1, 0);
   _addOrientedBox(
@@ -2882,10 +2969,7 @@ void _addBalloonCart(
   _addPolyline3D(
     items,
     f,
-    [
-      l.p(24, 0, 34),
-      l.p(36, 0, 44),
-    ],
+    [l.p(24, 0, 34), l.p(36, 0, 44)],
     color: const Color(0xFFD9B85C),
     widthWorld: 3,
     bias: 0.3,
@@ -2910,10 +2994,7 @@ void _addBalloonCart(
     _addPolyline3D(
       items,
       f,
-      [
-        (x, y, 38),
-        (bx, by, bz - 9),
-      ],
+      [(x, y, 38), (bx, by, bz - 9)],
       color: const Color(0xFFF7EFE0).withValues(alpha: 0.7),
       widthWorld: 0.9,
       minPx: 0.5,
@@ -2987,7 +3068,7 @@ void _addFairTent(
           s0: sx - 2.4,
           s1: sx + 2.4,
           t0: ty - 2.4,
-          t1: ty +2.4,
+          t1: ty + 2.4,
           z0: 39,
           z1: 88,
           color: const Color(0xFFE8DCC8),
@@ -3176,7 +3257,11 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
         _addRectBlock(
           items,
           f,
-          Rect.fromCenter(center: Offset(cx + sx, r.top + 96), width: 12, height: 12),
+          Rect.fromCenter(
+            center: Offset(cx + sx, r.top + 96),
+            width: 12,
+            height: 12,
+          ),
           0,
           26,
           const Color(0xFFC9BFA9),
@@ -3211,13 +3296,36 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
       }
       // Umbrellas with loungers and towels.
       final umbrellas = <(double, double, Color, Color)>[
-        (r.left + 132, r.top + 138, const Color(0xFFE45858), const Color(0xFFFBF4E4)),
-        (r.right - 132, r.top + 138, const Color(0xFF2F8F9A), const Color(0xFFFBF4E4)),
-        (cx - 16, r.top + 150, const Color(0xFFF29E4C), const Color(0xFFFBF4E4)),
+        (
+          r.left + 132,
+          r.top + 138,
+          const Color(0xFFE45858),
+          const Color(0xFFFBF4E4),
+        ),
+        (
+          r.right - 132,
+          r.top + 138,
+          const Color(0xFF2F8F9A),
+          const Color(0xFFFBF4E4),
+        ),
+        (
+          cx - 16,
+          r.top + 150,
+          const Color(0xFFF29E4C),
+          const Color(0xFFFBF4E4),
+        ),
       ];
       for (var i = 0; i < umbrellas.length; i++) {
         final u = umbrellas[i];
-        _addBeachUmbrella(items, f, u.$1, u.$2, a: u.$3, b: u.$4, tilt: (i - 1) * 0.4);
+        _addBeachUmbrella(
+          items,
+          f,
+          u.$1,
+          u.$2,
+          a: u.$3,
+          b: u.$4,
+          tilt: (i - 1) * 0.4,
+        );
         _addLounger(
           items,
           f,
@@ -3240,7 +3348,11 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
         _addRectBlock(
           items,
           f,
-          Rect.fromCenter(center: Offset(u.$1, u.$2 + 48), width: 28, height: 46),
+          Rect.fromCenter(
+            center: Offset(u.$1, u.$2 + 48),
+            width: 28,
+            height: 46,
+          ),
           0,
           2,
           i == 0
@@ -3526,8 +3638,20 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
       _addTicketBooth(items, f, r.left + 74, r.top + 78);
       // Balloon cart and striped stalls.
       _addBalloonCart(items, f, r.left + 336, r.top + 78);
-      _addFairTent(items, f, r.left + 272, r.top + 44, a: const Color(0xFFE45858));
-      _addFairTent(items, f, r.left + 476, r.bottom - 48, a: const Color(0xFF4D96D8));
+      _addFairTent(
+        items,
+        f,
+        r.left + 272,
+        r.top + 44,
+        a: const Color(0xFFE45858),
+      );
+      _addFairTent(
+        items,
+        f,
+        r.left + 476,
+        r.bottom - 48,
+        a: const Color(0xFF4D96D8),
+      );
       // Lamp posts along the rainbow path.
       _addLotLamp(items, f, cx - 56, r.top + 78, height: 126);
       _addLotLamp(items, f, cx + 56, r.top + 78, height: 126);
@@ -3566,16 +3690,13 @@ void _addOpenLotObjects(List<_Item> items, _Frame f, LocationModel loc) {
         for (var i = 0; i < 9; i++) {
           final t = (i + 0.5) / 9;
           final fx = cx - 110 + 220 * t;
-          final sag = 132 + (148 - 132) * math.pow((2 * t - 1).abs(), 1.4).toDouble();
+          final sag =
+              132 + (148 - 132) * math.pow((2 * t - 1).abs(), 1.4).toDouble();
           final c = flags[i % flags.length];
           _addWorldPoly(
             items,
             f,
-            [
-              (fx - 5, y0, sag),
-              (fx + 5, y0, sag),
-              (fx, y0, sag - 12),
-            ],
+            [(fx - 5, y0, sag), (fx + 5, y0, sag), (fx, y0, sag - 12)],
             c,
             sortDepth: f.cam.depthOf(fx, y0) - 0.2,
             bias: 0.24,
@@ -3605,13 +3726,7 @@ void _addAmusementParkInterior(
   _addCarousel(items, f, 342, h * 0.47, radius: 58);
   // Candy-striped tents in the quiet corners.
   _addFairTent(items, f, 292, h * 0.20, a: const Color(0xFFE45858));
-  _addFairTent(
-    items,
-    f,
-    w - 300,
-    h * 0.17,
-    a: const Color(0xFF4D96D8),
-  );
+  _addFairTent(items, f, w - 300, h * 0.17, a: const Color(0xFF4D96D8));
   // Balloon cart near the right side of the midway.
   _addBalloonCart(items, f, w - 500, h * 0.80);
   // Corner trees.
@@ -3653,11 +3768,7 @@ void _addAmusementParkInterior(
       _addWorldPoly(
         items,
         f,
-        [
-          (fx - 5, rowY, sag),
-          (fx + 5, rowY, sag),
-          (fx, rowY, sag - 12),
-        ],
+        [(fx - 5, rowY, sag), (fx + 5, rowY, sag), (fx, rowY, sag - 12)],
         c,
         sortDepth: f.cam.depthOf(fx, rowY) - 0.2,
         bias: 0.24,

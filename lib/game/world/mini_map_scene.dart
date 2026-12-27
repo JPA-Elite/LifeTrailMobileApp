@@ -68,12 +68,7 @@ class MiniMapScene {
           label: _shortLabel(l.name),
         ),
       for (final LocationModel l in buildTownLocations())
-        MiniMapBlock.at(
-          l.doorX,
-          l.doorOnTop ? l.y : l.y + l.h,
-          70,
-          const Color(0xFFFFF3D6),
-        ),
+        MiniMapBlock.at(l.doorX, l.doorY, 70, const Color(0xFFFFF3D6)),
     ];
     return MiniMapScene(
       title: 'Town',

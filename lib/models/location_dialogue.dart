@@ -8,13 +8,13 @@ class LocationModel {
   final int color;
   final String? interiorHint;
 
-  /// Which wall the entrance is on: 'bottom' (default, face south) or 'top'
-  /// (face north). Buildings south of the highway have their door on top.
+  /// Which wall the entrance is on: 'bottom' (default, face south), 'top'
+  /// (face north) or 'left' (face west).
   final String doorSide;
 
-  /// Left/right shift of the door from the lot centre, in world pixels. Some
+  /// Shift of the door from the middle of its wall, in world pixels. Some
   /// lot pictures show the doorway off-centre, so the gate and spawn follow
-  /// the doorway drawn in the art.
+  /// the doorway drawn in the art. For a left door this shifts along Y.
   final double doorOffset;
 
   const LocationModel({
@@ -31,9 +31,18 @@ class LocationModel {
   });
 
   bool get doorOnTop => doorSide == 'top';
+  bool get doorOnLeft => doorSide == 'left';
 
-  /// World X of the doorway: lot centre plus [doorOffset].
-  double get doorX => x + w / 2 + doorOffset;
+  /// World X of the doorway.
+  double get doorX => doorOnLeft ? x : x + w / 2 + doorOffset;
+
+  /// World Y of the doorway.
+  double get doorY =>
+      doorOnLeft ? y + h / 2 + doorOffset : (doorOnTop ? y : y + h);
+
+  /// Unit vector from the doorway toward the street.
+  double get doorOutX => doorOnLeft ? -1 : 0;
+  double get doorOutY => doorOnLeft ? 0 : (doorOnTop ? -1 : 1);
 
   factory LocationModel.fromJson(Map<String, dynamic> json) => LocationModel(
     id: json['id'] as String,

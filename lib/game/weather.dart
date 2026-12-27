@@ -377,7 +377,7 @@ final List<_Leaf> _leaves = () {
     (_) => _Leaf(
       r.nextDouble(),
       r.nextDouble(),
-      4.0 + r.nextDouble() * 5.0,
+      2.6 + r.nextDouble() * 3.2,
       0.18 + r.nextDouble() * 0.24,
       1.5 + r.nextDouble() * 2.7,
       1.2 + r.nextDouble() * 1.4,
@@ -451,6 +451,14 @@ double _wrap(double value, double span) => ((value % span) + span) % span;
 double _h(int i, int salt) {
   final v = math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
   return v - v.floorToDouble();
+}
+
+/// Phase (0..1) and cycle number of a particle that falls to the ground once
+/// per [period] seconds, offset by [seed] so particles stay out of step.
+(double, int) _fallCycle(double time, double period, double seed) {
+  final t = time / period + seed;
+  final k = t.floor();
+  return (t - k, k);
 }
 
 double _scaleOf(Size size) => (size.shortestSide / 360).clamp(0.6, 2.0);
@@ -646,48 +654,58 @@ void _paintRain(Canvas canvas, Size size, double time, double f) {
       ).createShader(groundRect),
   );
 
-  // Slanted rain streaks: smaller near the sky, larger near the ground.
+  // Each drop falls from above to its own ground spot, splashes there and
+  // vanishes. A fresh drop then falls to a new spot.
   const slant = 0.26;
-  final spanX = w + 300;
-  final spanY = h + 120;
   final streak = Paint()..strokeCap = StrokeCap.round;
-  for (final d in _rainDrops) {
-    final speed = h * 1.75 * d.speed;
-    final y = _wrap(d.y * spanY + time * speed, spanY) - 60;
-    final x = _wrap(d.x * spanX - time * speed * slant, spanX) - 150;
-    final depthScale = 0.62 + 0.55 * (y / h).clamp(0.0, 1.0);
-    final len = (16 + 16 * d.length) * scale * depthScale;
-    final dx = len * slant;
-    streak
-      ..color = const Color(0xFFD7E7F7).withValues(alpha: d.alpha * f)
-      ..strokeWidth = (1.0 + 0.5 * d.length) * scale * depthScale;
-    canvas.drawLine(Offset(x + dx, y - len), Offset(x, y), streak);
-  }
-
-  // Expanding splash ripples near the ground.
   final ring = Paint()..style = PaintingStyle.stroke;
-  for (var i = 0; i < 26; i++) {
-    final cycle = 0.55 + (i % 5) * 0.12;
-    final phase = ((time + i * 0.317) / cycle) % 1.0;
-    if (phase > 0.6) continue;
-    final p = phase / 0.6;
-    final sx = _wrap(_h(i, 3) * w + time * 8, w);
-    final sy = h * (0.60 + 0.38 * _h(i, 7));
-    final r = (3 + p * 16) * scale;
-    final center = Offset(sx, sy);
+  for (var i = 0; i < _rainDrops.length; i++) {
+    final d = _rainDrops[i];
+    final (phase, k) = _fallCycle(time, 0.78 / d.speed, d.x * 9.7 + d.y * 3.3);
+    final kk = k & 4095;
+    final gx = _h(i * 13 + kk * 53, 3) * (w + 80) - 40;
+    final gy = h * (0.16 + 0.82 * _h(i * 17 + kk * 67, 7));
+    final fallH = h * (0.20 + 0.14 * d.length);
+    final fall = 1 - phase;
+    final accel = 1 - fall * fall;
+    final depth = 0.60 + 0.55 * ((gy - fallH * fall) / h).clamp(0.0, 1.0);
+    if (phase < 0.86) {
+      final x = gx - slant * fallH * fall;
+      final y = gy - fallH * fall;
+      final len = (12 + 12 * d.length) * scale * depth * (0.5 + 0.5 * accel);
+      final dx = len * slant;
+      streak
+        ..color = const Color(0xFFD7E7F7).withValues(
+          alpha: d.alpha * f * (0.35 + 0.65 * accel),
+        )
+        ..strokeWidth = (1.0 + 0.5 * d.length) * scale * depth;
+      canvas.drawLine(Offset(x + dx, y - len), Offset(x, y), streak);
+      continue;
+    }
+    // Landing: a small ripple spreads on the ground where it hit.
+    final tp = ((phase - 0.86) / 0.14).clamp(0.0, 1.0);
+    final rx = (4 + tp * 16) * scale * (0.7 + 0.3 * depth);
     ring
-      ..color = const Color(0xFFDCEBFA).withValues(alpha: (1 - p) * 0.45 * f)
+      ..color = const Color(0xFFDCEBFA).withValues(
+        alpha: (1 - tp) * 0.48 * f * d.alpha,
+      )
       ..strokeWidth = 1.1 * scale;
     canvas.drawOval(
-      Rect.fromCenter(center: center, width: r * 2.3, height: r * 0.8),
+      Rect.fromCenter(center: Offset(gx, gy), width: rx * 2.3, height: rx * 0.8),
       ring,
     );
-    if (p > 0.15 && p < 0.55) {
+    if (tp > 0.15 && tp < 0.55) {
       ring
-        ..color = const Color(0xFFDCEBFA).withValues(alpha: (1 - p) * 0.22 * f)
+        ..color = const Color(0xFFDCEBFA).withValues(
+          alpha: (1 - tp) * 0.26 * f * d.alpha,
+        )
         ..strokeWidth = 0.9 * scale;
       canvas.drawOval(
-        Rect.fromCenter(center: center, width: r * 1.3, height: r * 0.45),
+        Rect.fromCenter(
+          center: Offset(gx, gy),
+          width: rx * 1.3,
+          height: rx * 0.45,
+        ),
         ring,
       );
     }
@@ -716,47 +734,77 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
       ).createShader(topRect),
   );
 
-  // Snow drops only: no ground blobs or glow circles in the top view.
-  final spanX = w + 90;
-  final spanY = h + 50;
+  // Flakes fall from the sky onto the ground and flatten out when they
+  // touch down. Plain small drops only: no ground blobs or glow circles.
   final flake = Paint();
-  for (final s in _snowFlakes) {
-    final speed = h * s.speed;
-    final y = _wrap(s.y * spanY + time * speed, spanY) - 25;
-    final x =
-        _wrap(
-          s.x * spanX +
-              time * speed * 0.35 +
-              math.sin(time * s.sway + s.phase) * (6 + 9 * s.radius) * scale,
-          spanX,
-        ) -
-        45;
-    final depthScale = 0.62 + 0.55 * (y / h).clamp(0.0, 1.0);
-    final r = s.radius * scale * depthScale;
-    final a = s.alpha * f;
-    flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
-    canvas.drawCircle(Offset(x, y), r, flake);
+  for (var i = 0; i < _snowFlakes.length; i++) {
+    final s = _snowFlakes[i];
+    final (phase, k) = _fallCycle(time, 1.0 / s.speed, s.x * 8.1 + s.y * 2.7);
+    final kk = k & 4095;
+    final gx = _h(i * 11 + kk * 59, 23) * (w + 40) - 20;
+    final gy = h * (0.10 + 0.87 * _h(i * 7 + kk * 71, 29));
+    final fallH = h * (0.20 + 0.06 * s.radius);
+    final fall = 1 - phase;
+    final a = s.alpha * f * (0.45 + 0.55 * math.min(1.0, phase * 3.2));
+    final depth = 0.60 + 0.45 * (0.35 + 0.65 * phase);
+    if (phase < 0.86) {
+      final x =
+          gx +
+          math.sin(time * s.sway + s.phase) *
+              (6 + 9 * s.radius) *
+              scale *
+              fall;
+      final y = gy - fallH * fall;
+      flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
+      canvas.drawCircle(Offset(x, y), s.radius * scale * depth, flake);
+      continue;
+    }
+    // Touching the ground: squash flat and fade away.
+    final tp = ((phase - 0.86) / 0.14).clamp(0.0, 1.0);
+    final r = s.radius * scale * depth * (1 - 0.2 * tp);
+    canvas.save();
+    canvas.translate(gx, gy);
+    canvas.scale(1, 1 - 0.65 * tp);
+    flake.color = const Color(
+      0xFFFFFFFF,
+    ).withValues(alpha: a * (1 - 0.85 * tp));
+    canvas.drawCircle(Offset.zero, r, flake);
+    canvas.restore();
   }
 
-  // A few big close flakes, still plain drops.
-  for (final s in _bigFlakes) {
-    final speed = h * s.speed;
-    final y = _wrap(s.y * spanY + time * speed, spanY) - 25;
-    final x =
-        _wrap(
-          s.x * spanX +
-              time * speed * 0.4 +
-              math.sin(time * s.sway + s.phase) * 20 * scale,
-          spanX,
-        ) -
-        45;
-    final r = s.radius * scale;
+  // A few big close flakes, still plain drops that settle the same way.
+  for (var i = 0; i < _bigFlakes.length; i++) {
+    final s = _bigFlakes[i];
+    final (phase, k) = _fallCycle(time, 1.0 / s.speed, s.x * 5.3 + s.y * 4.9);
+    final kk = k & 4095;
+    final gx = _h(i * 19 + kk * 61, 31) * (w + 60) - 30;
+    final gy = h * (0.14 + 0.84 * _h(i * 23 + kk * 73, 37));
+    final fallH = h * (0.26 + 0.08 * s.radius);
+    final fall = 1 - phase;
     final a = s.alpha * f;
-    canvas.drawCircle(
-      Offset(x, y),
-      r,
-      Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: a),
-    );
+    if (phase < 0.88) {
+      final x =
+          gx +
+          math.sin(time * s.sway + s.phase) * 20 * scale * fall;
+      final y = gy - fallH * fall;
+      flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
+      canvas.drawCircle(
+        Offset(x, y),
+        s.radius * scale * (0.55 + 0.45 * phase),
+        flake,
+      );
+      continue;
+    }
+    final tp = ((phase - 0.88) / 0.12).clamp(0.0, 1.0);
+    final r = s.radius * scale * (1 - 0.2 * tp);
+    canvas.save();
+    canvas.translate(gx, gy);
+    canvas.scale(1, 1 - 0.65 * tp);
+    flake.color = const Color(
+      0xFFFFFFFF,
+    ).withValues(alpha: a * (1 - 0.85 * tp));
+    canvas.drawCircle(Offset.zero, r, flake);
+    canvas.restore();
   }
 
   // Cold frosted edges.
@@ -841,7 +889,7 @@ void _paintWindy(Canvas canvas, Size size, double time, double f) {
   for (var i = 0; i < 22; i++) {
     final gx = _h(i, 81) * w;
     final gy = h * (0.66 + 0.32 * _h(i, 82));
-    final gs = (3.0 + 3.2 * _h(i, 83)) * scale;
+    final gs = (2.0 + 2.0 * _h(i, 83)) * scale;
     final color = _leafColors[i % _leafColors.length];
     canvas.save();
     canvas.translate(gx, gy);
@@ -859,35 +907,63 @@ void _paintWindy(Canvas canvas, Size size, double time, double f) {
     canvas.restore();
   }
 
-  // Tumbling leaves carried by the wind and dropping to the ground.
-  for (final l in _leaves) {
-    final spanLeaf = w + 220;
-    final x = _wrap(l.x * spanLeaf + time * w * l.speed, spanLeaf) - 110;
-    final bob =
-        math.sin(time * l.flutter + l.phase) * h * 0.07 +
-        math.sin(time * l.flutter * 2.1 + l.phase) * 7 * scale;
-    final fall = time * h * (0.03 + l.speed * 0.07);
-    final y = _wrap(l.y * h + bob + fall, h + 40) - 20;
-    final depthScale = 0.58 + 0.55 * (y / h).clamp(0.0, 1.0);
-    final s = l.size * scale * depthScale;
+  // Tumbling leaves fall from the sky, land on the ground and lie flat for
+  // a moment before the wind brings a new leaf down to a fresh spot.
+  for (var i = 0; i < _leaves.length; i++) {
+    final l = _leaves[i];
+    final period = 6.0 / (0.55 + l.speed * 2.4);
+    final (phase, k) = _fallCycle(time, period, l.y * 6.7 + l.phase);
+    final kk = k & 4095;
+    final gx = _h(i * 29 + kk * 83, 41) * (w + 120) - 60;
+    final gy = h * (0.42 + 0.54 * _h(i * 31 + kk * 89, 43));
+    final fallH = h * (0.34 + 0.03 * l.size);
+    final fall = 1 - phase;
     final color = _leafColors[l.colorIndex % _leafColors.length];
+    if (phase < 0.82) {
+      final x =
+          gx -
+          (50 + 120 * l.speed) * fall +
+          math.sin(time * l.flutter + l.phase) * 16 * scale * fall;
+      final y = gy - fallH * fall;
+      final depthScale = 0.58 + 0.55 * (y / h).clamp(0.0, 1.0);
+      final s = l.size * scale * depthScale;
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(time * l.spin + l.phase);
+      final flat =
+          0.32 + 0.68 * math.cos(time * l.flutter * 1.6 + l.phase).abs();
+      canvas.scale(1, flat);
+      final path = Path()
+        ..moveTo(-s * 1.7, 0)
+        ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
+        ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
+        ..close();
+      canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.9 * f));
+      canvas.drawLine(
+        Offset(-s * 1.9, 0),
+        Offset(s * 1.4, 0),
+        Paint()
+          ..color = const Color(0xFF000000).withValues(alpha: 0.2 * f)
+          ..strokeWidth = math.max(0.8, s * 0.14),
+      );
+      canvas.restore();
+      continue;
+    }
+    // Resting flat on the ground after landing, fading as it settles.
+    final tp = ((phase - 0.82) / 0.18).clamp(0.0, 1.0);
+    final s = l.size * scale * (0.9 + 0.1 * (1 - tp));
     canvas.save();
-    canvas.translate(x, y);
-    canvas.rotate(time * l.spin + l.phase);
-    final flat = 0.32 + 0.68 * math.cos(time * l.flutter * 1.6 + l.phase).abs();
-    canvas.scale(1, flat);
+    canvas.translate(gx, gy);
+    canvas.rotate(l.phase + l.spin * 0.2);
+    canvas.scale(1, 0.36);
     final path = Path()
       ..moveTo(-s * 1.7, 0)
       ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
       ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
       ..close();
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.9 * f));
-    canvas.drawLine(
-      Offset(-s * 1.9, 0),
-      Offset(s * 1.4, 0),
-      Paint()
-        ..color = const Color(0xFF000000).withValues(alpha: 0.2 * f)
-        ..strokeWidth = math.max(0.8, s * 0.14),
+    canvas.drawPath(
+      path,
+      Paint()..color = color.withValues(alpha: 0.78 * f * (1 - tp * 0.5)),
     );
     canvas.restore();
   }
@@ -936,56 +1012,62 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
     canvas.restore();
   }
 
-  // Drifting blossom petals falling straight from the sky to the ground.
-  final span = w + 140;
-  for (final p in _petals) {
-    final speed = h * (p.speed * 2.1);
-    final y = _wrap(p.y * (h + 60) + time * speed, h + 60) - 30;
-    final x =
-        _wrap(
-          p.x * span +
-              time * w * 0.012 +
-              math.sin(time * p.sway + p.phase) * w * 0.025,
-          span,
-        ) -
-        70;
-    final depthScale = 0.55 + 0.65 * (y / h).clamp(0.0, 1.0);
-    final s = p.size * scale * depthScale;
-    if (y > h * 0.90) {
-      // Landing: flatten and fade as the petal touches the ground.
-      final land = ((y - h * 0.90) / (h * 0.10)).clamp(0.0, 1.0);
-      final color = _petalColors[p.colorIndex % _petalColors.length];
+  // Blossom petals drift from the sky to the ground, rest flat on landing
+  // for a moment, then fade as a new petal starts to fall.
+  for (var i = 0; i < _petals.length; i++) {
+    final p = _petals[i];
+    final (phase, k) = _fallCycle(
+      time,
+      1.0 / (p.speed * 2.4),
+      p.x * 7.7 + p.phase,
+    );
+    final kk = k & 4095;
+    final gx = _h(i * 37 + kk * 79, 71) * (w + 80) - 40;
+    final gy = h * (0.30 + 0.67 * _h(i * 41 + kk * 83, 73));
+    final fallH = h * (0.30 + 0.032 * p.size);
+    final fall = 1 - phase;
+    final color = _petalColors[p.colorIndex % _petalColors.length];
+    if (phase < 0.84) {
+      final x =
+          gx +
+          math.sin(time * p.sway + p.phase) * w * 0.025 * fall;
+      final y = gy - fallH * fall;
+      final depthScale = 0.55 + 0.65 * (y / h).clamp(0.0, 1.0);
+      final s = p.size * scale * depthScale;
       canvas.save();
       canvas.translate(x, y);
-      canvas.scale(1, 0.4);
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: s * 1.8, height: s),
-        Paint()..color = color.withValues(alpha: 0.75 * f * (1 - land * 0.6)),
+      canvas.rotate(time * p.spin + p.phase);
+      final flat = 0.45 + 0.55 * math.cos(time * 2.1 + p.phase).abs();
+      canvas.scale(1, flat);
+      // Blossom petal: rounded body with the classic small notch at the tip.
+      final path = Path()
+        ..moveTo(0, s)
+        ..cubicTo(s * 0.92, s * 0.50, s * 0.98, -s * 0.42, s * 0.22, -s)
+        ..lineTo(0, -s * 0.62)
+        ..lineTo(-s * 0.22, -s)
+        ..cubicTo(-s * 0.98, -s * 0.42, -s * 0.92, s * 0.50, 0, s)
+        ..close();
+      canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.90 * f));
+      canvas.drawLine(
+        Offset(0, s * 0.72),
+        Offset(0, -s * 0.5),
+        Paint()
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.28 * f)
+          ..strokeWidth = math.max(0.7, s * 0.10),
       );
       canvas.restore();
       continue;
     }
-    final color = _petalColors[p.colorIndex % _petalColors.length];
+    // Resting on the ground after landing.
+    final tp = ((phase - 0.84) / 0.16).clamp(0.0, 1.0);
+    final s = p.size * scale * 0.95;
     canvas.save();
-    canvas.translate(x, y);
-    canvas.rotate(time * p.spin + p.phase);
-    final flat = 0.45 + 0.55 * math.cos(time * 2.1 + p.phase).abs();
-    canvas.scale(1, flat);
-    // Blossom petal: rounded body with the classic small notch at the tip.
-    final path = Path()
-      ..moveTo(0, s)
-      ..cubicTo(s * 0.92, s * 0.50, s * 0.98, -s * 0.42, s * 0.22, -s)
-      ..lineTo(0, -s * 0.62)
-      ..lineTo(-s * 0.22, -s)
-      ..cubicTo(-s * 0.98, -s * 0.42, -s * 0.92, s * 0.50, 0, s)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.90 * f));
-    canvas.drawLine(
-      Offset(0, s * 0.72),
-      Offset(0, -s * 0.5),
-      Paint()
-        ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.28 * f)
-        ..strokeWidth = math.max(0.7, s * 0.10),
+    canvas.translate(gx, gy);
+    canvas.rotate(p.phase);
+    canvas.scale(1, 0.4);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: s * 1.8, height: s),
+      Paint()..color = color.withValues(alpha: 0.80 * f * (1 - tp * 0.55)),
     );
     canvas.restore();
   }
@@ -1198,11 +1280,28 @@ void _paintSnow3D(
         math.sin(time * (0.6 + sy) + _h(i, 74) * math.pi * 2) * 9.0;
     final wx = _anchored(sx, view.camX, span) + sway;
     final wy = _anchored(sy, view.camY, span) + sway * 0.4;
+    final a = 0.72 * f * (0.55 + 0.45 * _h(i, 76));
+    if (phase > 0.90) {
+      // Touching the ground: a small flat dot that fades out.
+      final g = cam.project(wx, wy, 0);
+      if (g == null || !_onScreenP(g.$1, size, margin: 30)) continue;
+      final tp = ((phase - 0.90) / 0.10).clamp(0.0, 1.0);
+      final r = (1.1 + 1.9 * _h(i, 75)) * g.$2 * 0.75;
+      if (r < 0.6) continue;
+      canvas.save();
+      canvas.translate(g.$1.dx, g.$1.dy);
+      canvas.scale(1, 1 - 0.6 * tp);
+      flake.color = const Color(
+        0xFFFFFFFF,
+      ).withValues(alpha: a * (1 - 0.85 * tp));
+      canvas.drawCircle(Offset.zero, r, flake);
+      canvas.restore();
+      continue;
+    }
     final p = cam.project(wx, wy, z);
     if (p == null || !_onScreenP(p.$1, size)) continue;
     final r = (1.1 + 1.9 * _h(i, 75)) * p.$2 * 0.75;
     if (r < 0.6) continue;
-    final a = 0.72 * f * (0.55 + 0.45 * _h(i, 76));
     if (r > 1.8) {
       canvas.drawCircle(
         p.$1,
@@ -1224,6 +1323,26 @@ void _paintSnow3D(
         math.sin(time * 0.9 + i) * 14.0;
     final wy = _anchored(sy, view.camY, span) +
         math.cos(time * 0.7 + i) * 8.0;
+    if (phase > 0.93) {
+      // Touching the ground: squash flat and fade away.
+      final g = cam.project(wx, wy, 0);
+      if (g == null || !_onScreenP(g.$1, size, margin: 30)) continue;
+      final tp = ((phase - 0.93) / 0.07).clamp(0.0, 1.0);
+      final r = (3.6 + 1.6 * _h(i, 84)) * g.$2 * 0.8;
+      if (r < 0.6) continue;
+      canvas.save();
+      canvas.translate(g.$1.dx, g.$1.dy);
+      canvas.scale(1, 1 - 0.65 * tp);
+      canvas.drawCircle(
+        Offset.zero,
+        r * 0.8,
+        Paint()..color = const Color(
+          0xFFFFFFFF,
+        ).withValues(alpha: 0.7 * f * (1 - tp)),
+      );
+      canvas.restore();
+      continue;
+    }
     final p = cam.project(wx, wy, z);
     if (p == null || !_onScreenP(p.$1, size)) continue;
     final r = (3.6 + 1.6 * _h(i, 84)) * p.$2 * 0.8;
@@ -1323,11 +1442,29 @@ void _paintSpring3D(
         time * 6.0;
     final wy = _anchored(sy, view.camY, span) +
         math.cos(time * 0.6 + _h(i, 105) * math.pi * 2) * 9.0;
+    final color = _petalColors[i % _petalColors.length];
+    if (phase > 0.88) {
+      // Landing on the ground: the petal lies flat and fades away.
+      final g = cam.project(wx, wy, 0);
+      if (g == null || !_onScreenP(g.$1, size, margin: 30)) continue;
+      final tp = ((phase - 0.88) / 0.12).clamp(0.0, 1.0);
+      final s = (2.6 + 2.0 * _h(i, 106)) * g.$2 * 0.7;
+      if (s < 0.6) continue;
+      canvas.save();
+      canvas.translate(g.$1.dx, g.$1.dy);
+      canvas.rotate(time * 1.4 + _h(i, 107) * math.pi * 2);
+      canvas.scale(1, 0.5);
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: s * 1.8, height: s),
+        Paint()..color = color.withValues(alpha: 0.75 * f * (1 - tp * 0.6)),
+      );
+      canvas.restore();
+      continue;
+    }
     final p = cam.project(wx, wy, z);
     if (p == null || !_onScreenP(p.$1, size)) continue;
     final s = (2.6 + 2.0 * _h(i, 106)) * p.$2 * 0.7;
     if (s < 0.6) continue;
-    final color = _petalColors[i % _petalColors.length];
     canvas.save();
     canvas.translate(p.$1.dx, p.$1.dy);
     canvas.rotate(time * (1.4 + sy * 1.8) + _h(i, 107) * math.pi * 2);
@@ -1410,11 +1547,34 @@ void _paintWindy3D(
         math.sin(time * 1.4 + _h(i, 124) * 6.0) * 18.0;
     final wy = _anchored(sy, view.camY, span) +
         math.cos(time * 1.1 + _h(i, 125) * 6.0) * 12.0;
+    final color = _leafColors[i % _leafColors.length];
+    if (phase > 0.88) {
+      // Landing on the ground: the leaf lies flat and fades away.
+      final g = cam.project(wx, wy, 0);
+      if (g == null || !_onScreenP(g.$1, size, margin: 30)) continue;
+      final tp = ((phase - 0.88) / 0.12).clamp(0.0, 1.0);
+      final s = (2.8 + 2.4 * _h(i, 126)) * g.$2 * 0.75;
+      if (s < 0.6) continue;
+      canvas.save();
+      canvas.translate(g.$1.dx, g.$1.dy);
+      canvas.rotate(time * 1.6 + _h(i, 127) * math.pi * 2);
+      canvas.scale(1, 0.36);
+      final path = Path()
+        ..moveTo(-s * 1.7, 0)
+        ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
+        ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()..color = color.withValues(alpha: 0.78 * f * (1 - tp * 0.5)),
+      );
+      canvas.restore();
+      continue;
+    }
     final p = cam.project(wx, wy, z);
     if (p == null || !_onScreenP(p.$1, size)) continue;
     final s = (2.8 + 2.4 * _h(i, 126)) * p.$2 * 0.75;
     if (s < 0.6) continue;
-    final color = _leafColors[i % _leafColors.length];
     canvas.save();
     canvas.translate(p.$1.dx, p.$1.dy);
     canvas.rotate(time * (1.6 + 2.2 * sy) + _h(i, 127) * math.pi * 2);

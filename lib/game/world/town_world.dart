@@ -24,6 +24,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
   late final List<StreetProp> streetProps;
   late final List<TrashBinProp> trashBins;
   final List<Pedestrian> pedestrians = [];
+
+  /// Short per-walker pause before a stand-off retarget is allowed again.
+  final Map<Pedestrian, double> _standOffCooldown = {};
   final List<PositionComponent> _solids = [];
   final List<PositionComponent> _gateRails = [];
 
@@ -129,6 +132,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final gate in gates) {
       _solids.add(gate);
       add(gate);
+      // The gate's paved floor and shadow sit below buildings and the
+      // player so the player always walks on top of every gate floor.
+      add(GateFloor(gate));
       for (final r in [gate.leftSideRect, gate.rightSideRect]) {
         final rail = RectangleComponent(
           position: Vector2(r.left, r.top),
@@ -146,10 +152,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
     add(atm);
     _loadAtmSprite(atm);
 
-    _walkerSolids = [
-      for (final solid in _solids)
-        if (solid is! EntranceGate && !_gateRails.contains(solid)) solid,
-    ];
+    // Townspeople know every solid on the ground, gates and side rails
+    // included, so they never stand inside a gate, fence, tree or wall.
+    // They still step inside a building once they reach its door court.
+    _walkerSolids = [..._solids];
     _spawnPedestrians();
     _spawnTraffic();
 
@@ -225,10 +231,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
   /// Loads the street-prop sprites in the background. Props render their
   /// procedural fallback until the art arrives.
   void _loadStreetSprites() {
-    const files = {
-      'lamp': 'street_lamp.png',
-      'hydrant': 'street_hydrant.png',
-    };
+    const files = {'lamp': 'street_lamp.png', 'hydrant': 'street_hydrant.png'};
     files.forEach((kind, file) {
       Sprite.load(file)
           .then((sprite) {
@@ -262,9 +265,13 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     for (var i = 0; i < 10; i++) {
       final band = bands[i % bands.length];
-      // Find a spot that is not inside a bench, lamp or building.
+      // Find a spot on the pavement, away from scenery and road asphalt.
       var spawn = _randomPointIn(band);
-      for (var attempt = 0; attempt < 20 && _overlapsSolid(spawn); attempt++) {
+      for (
+        var attempt = 0;
+        attempt < 20 && (_overlapsSolid(spawn) || _onRoadAt(spawn.x, spawn.y));
+        attempt++
+      ) {
         spawn = _randomPointIn(band);
       }
       final walker = Pedestrian(
@@ -278,11 +285,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
         // Some townspeople jog while the rest stroll.
         runner: i == 1 || i == 4 || i == 7,
       );
-      walker.pickTarget(bands);
-      // Spread everyone out so they do not drift as one crowd, and keep the
-      // frame-0 reference position in step with the final spot.
-      walker.position.x = (walker.position.x + random.nextDouble() * 120 - 60)
-          .clamp(60.0, kWorldWidth - 60);
+      walker.pickTarget(
+        bands,
+        allowCross: false,
+        isFree: (p) => !_overlapsSolid(p) && !_onRoadAt(p.x, p.y),
+      );
       walker.previousPosition.setFrom(walker.position);
       pedestrians.add(walker);
       add(walker);
@@ -335,13 +342,40 @@ class TownWorld extends LifeWorld implements TrafficHost {
     // moving traffic: before crossing they wait at the curb, and drivers
     // slow down for anyone already on the road.
     const walkerBody = FeetBody(halfWidth: 15, halfHeight: 15);
+    // Walkers cannot step into moving traffic either: the vehicles' current
+    // boxes act as solids for them, so a passing car nudges a walker aside
+    // instead of clipping them at the curb edge.
+    final walkerSolidsNow = <PositionComponent>[
+      ..._walkerSolids,
+      ...vehicles,
+      ...crossVehicles,
+    ];
+    for (final key in _standOffCooldown.keys.toList()) {
+      final left = _standOffCooldown[key]! - dt;
+      if (left <= 0) {
+        _standOffCooldown.remove(key);
+      } else {
+        _standOffCooldown[key] = left;
+      }
+    }
     for (final walker in pedestrians) {
       if (walker.isHit || walker.isHidden || walker.isSitting) continue;
-      walker.paused = _shouldWaitAtCurb(walker);
+      walker.paused = _shouldWaitForTraffic(walker);
+      // Facing a standing vehicle on the road can dead-lock: the car waits
+      // for the walker, the walker waits for the car. Turn the walker
+      // toward the nearest pavement instead.
+      if (walker.paused &&
+          _onRoadAt(walker.position.x, walker.position.y) &&
+          !_standOffCooldown.containsKey(walker) &&
+          _stoppedVehicleBeside(walker)) {
+        _pickWalkerTarget(walker, bands, allowCross: false);
+        _standOffCooldown[walker] = 0.8;
+        walker.paused = _shouldWaitForTraffic(walker);
+      }
       final blocked = resolveFeetCollision(
         position: walker.position,
         previous: walker.previousPosition,
-        solids: _walkerSolids,
+        solids: walkerSolidsNow,
         body: walkerBody,
       );
       if (walker.isHeadingToDoor) {
@@ -373,6 +407,46 @@ class TownWorld extends LifeWorld implements TrafficHost {
         walker.position.x = walker.position.x.clamp(60.0, kWorldWidth - 60);
         walker.position.y = walker.position.y.clamp(100.0, kWorldHeight - 40);
         walker.previousPosition.setFrom(walker.position);
+      }
+    }
+    // Keep townspeople from walking through each other: nudge overlapping
+    // pairs apart, then settle them out of any solid they were pushed into.
+    for (var i = 0; i < pedestrians.length; i++) {
+      final a = pedestrians[i];
+      if (a.isHidden || a.isHit || a.isSitting) continue;
+      for (var j = i + 1; j < pedestrians.length; j++) {
+        final b = pedestrians[j];
+        if (b.isHidden || b.isHit || b.isSitting) continue;
+        final dx = b.position.x - a.position.x;
+        final dy = b.position.y - a.position.y;
+        final d = sqrt(dx * dx + dy * dy);
+        const minDist = 24.0;
+        if (d >= minDist) continue;
+        final push = (minDist - d) * 0.5;
+        final nx = d > 0.001 ? dx / d : 1.0;
+        final ny = d > 0.001 ? dy / d : 0.0;
+        a.position.x = (a.position.x - nx * push).clamp(60.0, kWorldWidth - 60);
+        a.position.y = (a.position.y - ny * push * 0.5).clamp(
+          100.0,
+          kWorldHeight - 40,
+        );
+        b.position.x = (b.position.x + nx * push).clamp(60.0, kWorldWidth - 60);
+        b.position.y = (b.position.y + ny * push * 0.5).clamp(
+          100.0,
+          kWorldHeight - 40,
+        );
+        resolveFeetCollision(
+          position: a.position,
+          previous: a.position,
+          solids: walkerSolidsNow,
+          body: walkerBody,
+        );
+        resolveFeetCollision(
+          position: b.position,
+          previous: b.position,
+          solids: walkerSolidsNow,
+          body: walkerBody,
+        );
       }
     }
     // Public-life actions: wave at passing traffic, shake hands with a
@@ -428,24 +502,60 @@ class TownWorld extends LifeWorld implements TrafficHost {
       BuildingBlock? bestBuilding;
       var best = 460.0;
       for (final b in buildings) {
-        final door = b.doorPosition +
-            Vector2(0, b.location.doorOnTop ? -56 : 56);
+        final door =
+            b.doorPosition +
+            Vector2(b.location.doorOutX * 56, b.location.doorOutY * 56);
         final d =
             (door.x - walker.position.x).abs() +
             (door.y - walker.position.y).abs();
-        if (d < best) {
+        if (d < best && _walkerPathClear(walker.position, door)) {
           best = d;
           bestBuilding = b;
         }
       }
       if (bestBuilding != null) {
-        final door = bestBuilding.doorPosition +
-            Vector2(0, bestBuilding.location.doorOnTop ? -56 : 56);
+        final door =
+            bestBuilding.doorPosition +
+            Vector2(
+              bestBuilding.location.doorOutX * 56,
+              bestBuilding.location.doorOutY * 56,
+            );
         walker.goEnterBuilding(door);
         return;
       }
     }
-    walker.pickTarget(bands, allowCross: allowCross);
+    _pickWalkerTarget(walker, bands, allowCross: allowCross);
+  }
+
+  /// Sends [walker] to a new safe spot. Retries with clear straight-line
+  /// routes so walkers do not grind into lamps, trees or benches on the way.
+  void _pickWalkerTarget(
+    Pedestrian walker,
+    List<Rect> bands, {
+    bool allowCross = true,
+  }) {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      walker.pickTarget(
+        bands,
+        allowCross: allowCross && attempt == 0,
+        isFree: (p) => !_overlapsSolid(p) && !_onRoadAt(p.x, p.y),
+      );
+      if (_walkerPathClear(walker.position, walker.target)) break;
+    }
+  }
+
+  /// True when the straight line from [from] to [to] stays clear of every
+  /// static solid on the ground.
+  bool _walkerPathClear(Vector2 from, Vector2 to) {
+    final delta = to - from;
+    final len = delta.length;
+    if (len < 1) return true;
+    final steps = max(1, (len / 18).ceil());
+    for (var i = 1; i <= steps; i++) {
+      final p = from + delta * (i / steps);
+      if (_overlapsSolid(p)) return false;
+    }
+    return true;
   }
 
   bool _onRoadAt(double x, double y) {
@@ -458,40 +568,71 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return false;
   }
 
-  bool _nearRoadAt(double x, double y) {
-    for (final top in kHighwayTops) {
-      if (y > top - 14 && y < top + kHighwayHeight + 14) return true;
-    }
-    for (final left in kVerticalStreetLefts) {
-      if (x > left - 14 && x < left + kCrossStreetWidth + 14) return true;
-    }
-    return false;
-  }
-
-  /// True when a walker is about to step onto the road while a moving
-  /// vehicle is close, so they wait on the curb instead of walking out.
-  bool _shouldWaitAtCurb(Pedestrian walker) {
-    if (walker.isHeadingToDoor) return false;
+  /// True when a walker must hold still this frame: the ground they are
+  /// about to step on is inside (or will be crossed by) a moving vehicle.
+  /// Walkers approaching a road wait on the curb until the whole crossing
+  /// window is clear; walkers already on the road keep going unless a
+  /// vehicle is about to reach the spot right in front of them.
+  bool _shouldWaitForTraffic(Pedestrian walker) {
     final pos = walker.position;
-    if (_onRoadAt(pos.x, pos.y)) return false;
     final to = walker.target - pos;
     final len = to.length;
     if (len < 4) return false;
     final dir = to / len;
-    var enters = false;
-    for (final step in const [14.0, 28.0, 44.0]) {
-      if (step > len) break;
-      if (_nearRoadAt(pos.x + dir.x * step, pos.y + dir.y * step)) {
-        enters = true;
-        break;
-      }
-    }
-    if (!enters) return false;
+    final speed = walker.currentSpeed;
+    final onRoad = _onRoadAt(pos.x, pos.y);
+    final approaching = !onRoad && _roadAhead(pos, dir, speed);
+    final horizon = approaching ? 2.0 : 0.7;
+    final look = min(len, speed * horizon);
+    final end = pos + dir * look;
+    const bodyHalf = 15.0;
+    final path = Rect.fromLTRB(
+      min(pos.x, end.x) - bodyHalf,
+      min(pos.y, end.y) - bodyHalf,
+      max(pos.x, end.x) + bodyHalf,
+      max(pos.y, end.y) + bodyHalf,
+    );
+    final nextFeet = const FeetBody(
+      halfWidth: 15,
+      halfHeight: 15,
+    ).rectAt(pos + dir * min(len, max(1.0, speed / 30)));
     for (final v in [...vehicles, ...crossVehicles]) {
-      if (v.speed < 26) continue;
-      final dx = (v.position.x - pos.x).abs();
-      final dy = (v.position.y - pos.y).abs();
-      if (dx < 180 && dy < 110) return true;
+      final rect = v.toRect();
+      if (v.speed < 4) {
+        // A standing vehicle is yielding or stuck: keep crossing in front
+        // of it, but never step into its body from the side.
+        if (nextFeet.overlaps(rect)) return true;
+        continue;
+      }
+      // Swept box of the vehicle over the same time window.
+      final future = v is CrossStreetVehicle
+          ? rect.shift(Offset(0, v.dir * v.speed * horizon))
+          : rect.shift(Offset(v.dir * v.speed * horizon, 0));
+      final swept = rect.expandToInclude(future).inflate(10);
+      if (path.overlaps(swept)) return true;
+    }
+    return false;
+  }
+
+  /// True when a standing vehicle overlaps the walker's feet, so the
+  /// walker is waiting on a vehicle that is itself waiting.
+  bool _stoppedVehicleBeside(Pedestrian walker) {
+    final feet = const FeetBody(
+      halfWidth: 15,
+      halfHeight: 15,
+    ).rectAt(walker.position).inflate(10);
+    for (final v in [...vehicles, ...crossVehicles]) {
+      if (v.speed >= 4) continue;
+      if (feet.overlaps(v.toRect())) return true;
+    }
+    return false;
+  }
+
+  /// True when the next stretch of the walker's path touches a road edge.
+  bool _roadAhead(Vector2 pos, Vector2 dir, double speed) {
+    final reach = max(60.0, speed * 0.9);
+    for (var d = 8.0; d <= reach; d += 12) {
+      if (_onRoadAt(pos.x + dir.x * d, pos.y + dir.y * d)) return true;
     }
     return false;
   }
@@ -619,7 +760,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
   Vector2 doorSpawn(String locationId) {
     for (final b in buildings) {
       if (b.location.id == locationId) {
-        return b.doorPosition + Vector2(0, b.location.doorOnTop ? -56 : 56);
+        final loc = b.location;
+        return b.doorPosition + Vector2(loc.doorOutX * 56, loc.doorOutY * 56);
       }
     }
     return Vector2(kWorldWidth / 2, kWorldHeight / 2);
@@ -692,9 +834,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
   double? pedestrianAhead(VehicleComponent self) {
     double? best;
     void consider(Vector2 p) {
-      // Lane bodies are 100px tall with 67px cars inside: 34px keeps
-      // sidewalk walkers (50px+ from center) out of the yield check.
-      if ((p.y - self.position.y).abs() > 34) return;
+      // Yield for anyone whose feet are inside the lane (or close enough
+      // that the next step puts them there). Sidewalk walkers stay 54px+
+      // from the lane center, so they do not stop traffic.
+      if ((p.y - self.position.y).abs() > self.size.y / 2 + 18) return;
       final d = (p.x - self.position.x) * self.dir - self.halfLen;
       if (d > -6 && d < 300 && (best == null || d < best!)) best = d;
     }
@@ -941,12 +1084,13 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return vehicles.any((v) => v.toRect().overlaps(area));
   }
 
-  /// Distance from a vertical vehicle's front bumper to the player standing
-  /// in its lane ahead (null when clear). Townspeople never make it yield.
+  /// Distance from a vertical vehicle's front bumper to a person standing
+  /// in its lane ahead (null when clear). Walkers on the pavement stay out
+  /// of the check; anyone stepping onto the cross street makes it yield.
   double? _playerAheadOfCross(CrossStreetVehicle self) {
     double? best;
     void consider(Vector2 p) {
-      if ((p.x - self.position.x).abs() > 34) return;
+      if ((p.x - self.position.x).abs() > self.size.x / 2 + 18) return;
       final distance = (p.y - self.position.y) * self.dir - self.halfLen;
       if (distance > -6 &&
           distance < 300 &&
@@ -1017,11 +1161,13 @@ class TownBackdrop extends PositionComponent {
     // Load the tile in the background: waiting for an image decode here
     // would hold up the lifecycle queue and stall every town object behind
     // this component (flat green fallback covers the first frames).
-    Sprite.load('grass_tile.png').then((sprite) {
-      _grassTile = sprite.image;
-    }).catchError((_) {
-      _grassTile = null;
-    });
+    Sprite.load('grass_tile.png')
+        .then((sprite) {
+          _grassTile = sprite.image;
+        })
+        .catchError((_) {
+          _grassTile = null;
+        });
   }
 
   @override
@@ -1261,28 +1407,56 @@ class TownBackdrop extends PositionComponent {
     final fill = Paint()..color = const Color(0xFF4A4A4A);
     final edge = Paint()..color = const Color(0xFF3A3A3A);
     for (final lot in _lots) {
-      final doorX = lot.doorX;
-      final rect = lot.doorOnTop
-          ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
-          : Rect.fromLTWH(
-              doorX - width / 2,
-              lot.y + lot.h - 6,
-              width,
-              reach + 6,
-            );
+      final Rect rect;
+      if (lot.doorOnLeft) {
+        final doorY = lot.doorY;
+        rect = Rect.fromLTWH(
+          lot.x - reach,
+          doorY - width / 2,
+          reach + 6,
+          width,
+        );
+      } else if (lot.doorOnTop) {
+        final doorX = lot.doorX;
+        rect = Rect.fromLTWH(
+          doorX - width / 2,
+          lot.y - reach,
+          width,
+          reach + 6,
+        );
+      } else {
+        final doorX = lot.doorX;
+        rect = Rect.fromLTWH(
+          doorX - width / 2,
+          lot.y + lot.h - 6,
+          width,
+          reach + 6,
+        );
+      }
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, const Radius.circular(8)),
         fill,
       );
       // Darker wheel tracks for a worn, driven-on look.
-      canvas.drawRect(
-        Rect.fromLTWH(rect.left + 18, rect.top, 16, rect.height),
-        edge,
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(rect.right - 34, rect.top, 16, rect.height),
-        edge,
-      );
+      if (lot.doorOnLeft) {
+        canvas.drawRect(
+          Rect.fromLTWH(rect.left, rect.top + 18, rect.width, 16),
+          edge,
+        );
+        canvas.drawRect(
+          Rect.fromLTWH(rect.left, rect.bottom - 34, rect.width, 16),
+          edge,
+        );
+      } else {
+        canvas.drawRect(
+          Rect.fromLTWH(rect.left + 18, rect.top, 16, rect.height),
+          edge,
+        );
+        canvas.drawRect(
+          Rect.fromLTWH(rect.right - 34, rect.top, 16, rect.height),
+          edge,
+        );
+      }
     }
   }
 
@@ -1510,9 +1684,10 @@ class StreetProp extends PositionComponent
 
   StreetProp({required this.decoration})
     : super(
-        // Trees rise above benches/lamps/hydrants so canopies never
-        // get covered by nearby seating.
-        priority: decoration.kind == 'tree' ? 110 : 40,
+        // Standing street pieces (trees, lamps, hydrants, benches) draw
+        // above pedestrians, vehicles and the player. Trees sit highest so
+        // nearby lamps or seating never cover their canopies.
+        priority: decoration.kind == 'tree' ? 120 : 110,
         anchor: Anchor.topLeft,
       ) {
     final s = decoration.size;
@@ -1667,7 +1842,8 @@ class StreetProp extends PositionComponent
 /// it so it reads upright from the top-down camera.
 class AtmProp extends PositionComponent implements Interactable {
   /// Ground contact point (centre of the base).
-  AtmProp({required Vector2 at}) : super(priority: 40, anchor: Anchor.topLeft) {
+  AtmProp({required Vector2 at})
+    : super(priority: 110, anchor: Anchor.topLeft) {
     size = Vector2(56, 48);
     position = Vector2(at.x - size.x / 2, at.y - size.y / 2);
   }
@@ -1820,10 +1996,7 @@ class BuildingBlock extends RectangleComponent implements Interactable {
 
   /// Doorway on the wall facing the street, so the player can see where to
   /// go in.
-  Vector2 get doorPosition => Vector2(
-    location.doorX,
-    location.doorOnTop ? position.y : position.y + size.y,
-  );
+  Vector2 get doorPosition => Vector2(location.doorX, location.doorY);
 
   @override
   Vector2 get interactPosition => doorPosition;
@@ -1882,6 +2055,13 @@ class BuildingBlock extends RectangleComponent implements Interactable {
           ..lineTo(toX(rightX(0)), toY(0))
           ..close();
         canvas.clipPath(park);
+      } else if (location.id == 'plaza') {
+        // Cut the dark background band under the plaza picture's bottom
+        // wall so the wall itself is the bottom edge of the lot.
+        const wallBottomPx = 812.0;
+        canvas.clipRect(
+          Rect.fromLTWH(0, 0, size.x, offset.y + wallBottomPx * cover),
+        );
       }
       lotSprite.render(canvas, position: offset, size: drawSize);
       canvas.restore();
@@ -1910,41 +2090,80 @@ class BuildingBlock extends RectangleComponent implements Interactable {
     }
 
     final onTop = location.doorOnTop;
-    final doorLeft = (size.x - doorWidth) / 2;
-    final doorTop = onTop ? 0.0 : size.y - doorHeight;
-    final doorRect = Rect.fromLTWH(doorLeft, doorTop, doorWidth, doorHeight);
+    final onLeft = location.doorOnLeft;
+    final doorLeft = onLeft ? 0.0 : (size.x - doorWidth) / 2;
+    final doorTop = onLeft
+        ? (size.y - doorWidth) / 2
+        : (onTop ? 0.0 : size.y - doorHeight);
+    final doorRect = onLeft
+        ? Rect.fromLTWH(doorLeft, doorTop, doorHeight, doorWidth)
+        : Rect.fromLTWH(doorLeft, doorTop, doorWidth, doorHeight);
     final light = Paint()..color = const Color(0xFFFFF3D6);
 
     canvas.drawRect(doorRect.inflate(4), light);
     canvas.drawRect(doorRect, Paint()..color = const Color(0xFF5B3A1E));
     canvas.drawRect(
-      Rect.fromLTWH(doorLeft + 8, doorTop + 6, doorWidth - 16, doorHeight - 14),
+      onLeft
+          ? Rect.fromLTWH(
+              doorLeft + 6,
+              doorTop + 8,
+              doorHeight - 14,
+              doorWidth - 16,
+            )
+          : Rect.fromLTWH(
+              doorLeft + 8,
+              doorTop + 6,
+              doorWidth - 16,
+              doorHeight - 14,
+            ),
       Paint()..color = const Color(0xFF8C6239),
     );
     canvas.drawCircle(
-      Offset(doorLeft + doorWidth - 16, doorTop + doorHeight / 2),
+      onLeft
+          ? Offset(doorLeft + doorHeight / 2, doorTop + doorWidth - 16)
+          : Offset(doorLeft + doorWidth - 16, doorTop + doorHeight / 2),
       4,
       light,
     );
 
     // Step and entrance marker on the street side of the door.
-    final stepTop = onTop ? -24.0 : size.y + 6;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          (size.x - doorWidth - 40) / 2,
-          stepTop,
-          doorWidth + 40,
-          14,
+    if (onLeft) {
+      final stepLeft = doorLeft - 24;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            stepLeft,
+            (size.y - doorWidth - 40) / 2,
+            14,
+            doorWidth + 40,
+          ),
+          const Radius.circular(6),
         ),
-        const Radius.circular(6),
-      ),
-      Paint()..color = const Color(0xFF9E9E9E),
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(size.x / 2 - 10, onTop ? -38 : size.y + 26, 20, 6),
-      light,
-    );
+        Paint()..color = const Color(0xFF9E9E9E),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(doorLeft - 38, size.y / 2 - 10, 6, 20),
+        light,
+      );
+    } else {
+      final stepTop = onTop ? -24.0 : size.y + 6;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            (size.x - doorWidth - 40) / 2,
+            stepTop,
+            doorWidth + 40,
+            14,
+          ),
+          const Radius.circular(6),
+        ),
+        Paint()..color = const Color(0xFF9E9E9E),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(size.x / 2 - 10, onTop ? -38 : size.y + 26, 20, 6),
+        light,
+      );
+    }
 
     if (!_noTopLabel.contains(location.id)) {
       drawCenteredLabel(
@@ -2035,7 +2254,7 @@ class TrashBinProp extends PositionComponent
   final TownDecoration decoration;
 
   TrashBinProp({required this.decoration})
-    : super(priority: 40, anchor: Anchor.topLeft) {
+    : super(priority: 110, anchor: Anchor.topLeft) {
     size = Vector2(48, 34);
     position = Vector2(decoration.x - size.x / 2, decoration.y - size.y / 2);
   }

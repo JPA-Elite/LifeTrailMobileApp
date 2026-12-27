@@ -1474,10 +1474,21 @@ List<_GroundSpec> _buildTownGround() {
   const width = 132.0;
   const reach = 150.0;
   for (final lot in buildTownLocations()) {
-    final doorX = lot.doorX;
-    final rect = lot.doorOnTop
-        ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
-        : Rect.fromLTWH(doorX - width / 2, lot.y + lot.h - 6, width, reach + 6);
+    final Rect rect;
+    if (lot.doorOnLeft) {
+      final doorY = lot.doorY;
+      rect = Rect.fromLTWH(lot.x - reach, doorY - width / 2, reach + 6, width);
+    } else {
+      final doorX = lot.doorX;
+      rect = lot.doorOnTop
+          ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
+          : Rect.fromLTWH(
+              doorX - width / 2,
+              lot.y + lot.h - 6,
+              width,
+              reach + 6,
+            );
+    }
     out.add(_GroundSpec(rect, const Color(0xFF4A4A4A), 1));
   }
 
@@ -1660,9 +1671,7 @@ List<double> _invert3(List<double> m) {
   final a = m[0], b = m[1], c = m[2];
   final d = m[3], e = m[4], f = m[5];
   final g = m[6], h = m[7], i = m[8];
-  final det = a * (e * i - f * h) -
-      b * (d * i - f * g) +
-      c * (d * h - e * g);
+  final det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
   if (det.abs() < 1e-12) return const [1, 0, 0, 0, 1, 0, 0, 0, 1];
   final inv = 1.0 / det;
   return [
@@ -1681,9 +1690,7 @@ List<double> _invert3(List<double> m) {
 List<double> _mul3(List<double> a, List<double> b) => [
   for (var r = 0; r < 3; r++)
     for (var c = 0; c < 3; c++)
-      a[r * 3] * b[c] +
-          a[r * 3 + 1] * b[3 + c] +
-          a[r * 3 + 2] * b[6 + c],
+      a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c],
 ];
 
 /// Paints the grass base from the horizon down to the bottom of the screen.
@@ -2003,6 +2010,9 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
   _paintHaze(canvas, f);
 
   final items = <_Item>[];
+  // Ground decals under the depth-sorted scene (gate floor rings/pads and
+  // the like), so they never draw over the player, buildings or the gate.
+  final groundItems = <_Item>[];
 
   for (final b in town.buildings) {
     if (_isOpenLot(b.location.id)) {
@@ -2013,7 +2023,7 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
   }
   for (final g in town.gates) {
     _addGate(items, f, g);
-    _addGateEntryArrow(items, f, g);
+    _addGateEntryArrow(items, groundItems, f, g);
   }
   for (final prop in town.streetProps) {
     _addStreetProp(items, f, prop);
@@ -2040,5 +2050,6 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
     _addSignal(items, f, s);
   }
 
+  _paintItems(canvas, groundItems);
   _paintItems(canvas, items);
 }

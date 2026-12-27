@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/life_game.dart';
 import 'package:lifetrail/game/player/player_component.dart';
+import 'package:lifetrail/game/world/entrance_gate.dart';
 import 'package:lifetrail/game/world/feet_collision.dart';
 import 'package:lifetrail/game/world/interactable.dart';
 import 'package:lifetrail/game/world/interior_data.dart';
@@ -15,6 +16,7 @@ import 'package:lifetrail/game/world/map_data.dart';
 import 'package:lifetrail/game/world/mini_map_scene.dart';
 import 'package:lifetrail/game/world/interior_world.dart';
 import 'package:lifetrail/game/world/town_world.dart';
+import 'package:lifetrail/game/world/vehicle.dart';
 import 'package:lifetrail/widgets/mini_map.dart';
 
 const enterableLocations = [
@@ -33,34 +35,62 @@ void main() {
       expect(town.buildings, isNotEmpty);
 
       for (final building in town.buildings) {
+        final loc = building.location;
         final door = building.doorPosition;
-        final onTop = building.location.doorOnTop;
-        // Door sits on the wall facing the street, horizontally centered.
-        expect(
-          door.y,
-          closeTo(
-            onTop ? building.position.y : building.position.y + building.size.y,
-            0.001,
-          ),
-        );
-        expect(
-          door.x,
-          closeTo(building.location.doorX, 0.001),
-        );
+        final onTop = loc.doorOnTop;
+        final onLeft = loc.doorOnLeft;
+        // Door sits on the wall facing the street.
+        if (onLeft) {
+          expect(door.x, closeTo(building.position.x, 0.001));
+          expect(door.y, closeTo(loc.y + loc.h / 2 + loc.doorOffset, 0.001));
+        } else {
+          expect(
+            door.y,
+            closeTo(
+              onTop
+                  ? building.position.y
+                  : building.position.y + building.size.y,
+              0.001,
+            ),
+          );
+          expect(door.x, closeTo(loc.doorX, 0.001));
+        }
         // The door - not the building centre - is the interaction anchor.
         expect(building.interactPosition, door);
 
         // Leaving the building drops the player just outside that door,
         // within reach of it.
-        final spawn = town.doorSpawn(building.location.id);
-        expect(spawn.x, closeTo(door.x, 0.001));
-        if (onTop) {
-          expect(spawn.y, lessThan(door.y));
+        final spawn = town.doorSpawn(loc.id);
+        if (onLeft) {
+          expect(spawn.y, closeTo(door.y, 0.001));
+          expect(spawn.x, lessThan(door.x));
         } else {
-          expect(spawn.y, greaterThan(door.y));
+          expect(spawn.x, closeTo(door.x, 0.001));
+          if (onTop) {
+            expect(spawn.y, lessThan(door.y));
+          } else {
+            expect(spawn.y, greaterThan(door.y));
+          }
         }
         expect(spawn.distanceTo(door), lessThan(150));
       }
+    });
+
+    test('hotel gate faces the west highway and stays off the road', () {
+      final town = TownWorld(onNearestChanged: (_) {});
+      final b = town.buildings.firstWhere((e) => e.location.id == 'hotel');
+      final gate = b.entranceGate!;
+      expect(b.location.doorOnLeft, isTrue);
+      expect(gate.doorOnLeft, isTrue);
+      // Gate line sits between the west wall and the highway pavement.
+      expect(gate.doorX, lessThan(b.position.x));
+      expect(gate.doorX, greaterThan(kCrossStreetRight));
+      // Spawn is in front of the gate, on the pavement not the road.
+      final spawn = town.doorSpawn('hotel');
+      expect(spawn.x, lessThan(gate.doorX));
+      expect(isOnAnyAsphalt(spawn.x, spawn.y), isFalse);
+      // The driveway reach from the door overlaps the highway asphalt.
+      expect(b.position.x - 150, lessThan(kCrossStreetRight));
     });
 
     test('no doorway is blocked by a building, tree, bench or lamp', () {
@@ -214,8 +244,15 @@ void main() {
       );
       for (final child in game.activeWorld!.children) {
         if (identical(child, game.player)) continue;
-        // Trees draw over people by design.
-        if (child is StreetProp && child.decoration.kind == 'tree') continue;
+        // Standing street pieces (trees, lamps, hydrants, gates, signals,
+        // the ATM and bins) draw over people by design.
+        if (child is StreetProp ||
+            child is EntranceGate ||
+            child is TrafficLightProp ||
+            child is AtmProp ||
+            child is TrashBinProp) {
+          continue;
+        }
         expect(
           game.player!.priority,
           greaterThan(child.priority),
@@ -627,9 +664,15 @@ void main() {
         final b = town.buildings.firstWhere((e) => e.location.id == id);
         // Door on the street side, horizontally centered.
         final onTop = b.location.doorOnTop;
+        final onLeft = b.location.doorOnLeft;
         expect(
-          b.doorPosition.y,
-          closeTo(onTop ? b.position.y : b.position.y + b.size.y, 0.001),
+          onLeft ? b.doorPosition.x : b.doorPosition.y,
+          closeTo(
+            onLeft
+                ? b.position.x
+                : (onTop ? b.position.y : b.position.y + b.size.y),
+            0.001,
+          ),
         );
         expect(b.interactPosition, b.doorPosition);
         // Every lot keeps clear of all highway asphalt.
@@ -646,7 +689,10 @@ void main() {
       }
       for (final id in southRow) {
         final b = town.buildings.firstWhere((e) => e.location.id == id);
-        expect(b.location.doorOnTop, isTrue);
+        // Band 5 doors face the highway above, except the hotel whose
+        // entrance faces the north-south highway on its west side.
+        expect(b.location.doorOnTop, id != 'hotel');
+        expect(b.location.doorOnLeft, id == 'hotel');
       }
     });
 

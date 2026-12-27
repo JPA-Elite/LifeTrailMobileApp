@@ -324,10 +324,14 @@ class GateThemes {
 /// player walks away), so the gate is the only way into the entrance.
 class EntranceGate extends PositionComponent {
   final String locationId;
+
+  /// Gate centre in world space. A left gate's [doorX] is the gate line
+  /// beside the west wall and [gateY] is the centre of the opening.
   final double doorX;
   final double gateY;
   final double wallY;
   final bool doorOnTop;
+  final bool doorOnLeft;
   final GateTheme theme;
 
   /// Distance from the building wall to the gate line.
@@ -351,6 +355,19 @@ class EntranceGate extends PositionComponent {
   /// Maximum swing of each leaf, in radians (~76 degrees).
   static const double maxSwing = 1.33;
 
+  /// Slope of the hotel's west wall in the lot art (world dx per dy). A
+  /// left gate is drawn slanted by this angle so its line, pillars and
+  /// paved court follow the slanted wall instead of cutting straight across.
+  static const double leftWallSlant = 0.47;
+
+  /// Slant angle of a left gate line, matched to [leftWallSlant].
+  static final double leftWallAngle = math.atan(leftWallSlant);
+
+  /// Local x of the slanted west wall at the door line, and the local y
+  /// where the wall base starts below its vertical back edge (hotel.png).
+  static const double _leftWallX = 57.3;
+  static const double _leftWallCornerY = -29.3;
+
   /// Collision stays until the leaves are mostly open.
   static const double _passableAt = 0.72;
 
@@ -362,21 +379,30 @@ class EntranceGate extends PositionComponent {
 
   EntranceGate._(LocationModel location)
     : locationId = location.id,
-      doorX = location.doorX,
-      gateY = location.doorOnTop
-          ? location.y - clearance
-          : location.y + location.h + clearance,
-      wallY = location.doorOnTop ? location.y : location.y + location.h,
+      doorX = location.doorOnLeft ? location.x - clearance : location.doorX,
+      gateY = location.doorOnLeft
+          ? location.doorY
+          : (location.doorOnTop
+                ? location.y - clearance
+                : location.y + location.h + clearance),
+      wallY = location.doorOnLeft
+          ? location.x
+          : (location.doorOnTop ? location.y : location.y + location.h),
       doorOnTop = location.doorOnTop,
+      doorOnLeft = location.doorOnLeft,
       theme = GateThemes.forId(location.id),
       super(
         position: Vector2(
-          location.doorX,
-          location.doorOnTop
-              ? location.y - clearance
-              : location.y + location.h + clearance,
+          location.doorOnLeft ? location.x - clearance : location.doorX,
+          location.doorOnLeft
+              ? location.doorY
+              : (location.doorOnTop
+                    ? location.y - clearance
+                    : location.y + location.h + clearance),
         ),
-        priority: 24,
+        // Above pedestrians, vehicles and the player like the other
+        // standing street pieces.
+        priority: 110,
         anchor: Anchor.topLeft,
       );
 
@@ -385,8 +411,9 @@ class EntranceGate extends PositionComponent {
 
   /// The gate line in world space, used while the barred leaves block the
   /// doorway.
-  Rect get gateRect =>
-      Rect.fromLTRB(doorX - openHalf, gateY - 4, doorX + openHalf, gateY + 4);
+  Rect get gateRect => doorOnLeft
+      ? Rect.fromLTRB(doorX - 4, gateY - openHalf, doorX + 4, gateY + openHalf)
+      : Rect.fromLTRB(doorX - openHalf, gateY - 4, doorX + openHalf, gateY + 4);
 
   /// Solid post + side railing on the left of the opening.
   Rect get leftSideRect => _sideRect(left: true);
@@ -397,6 +424,13 @@ class EntranceGate extends PositionComponent {
   Rect _sideRect({required bool left}) {
     final inner = openHalf;
     final outer = openHalf + pillarW + 2;
+    if (doorOnLeft) {
+      final y0 = left ? gateY - outer : gateY + inner;
+      final y1 = left ? gateY - inner : gateY + outer;
+      // Front lip of the pillar base toward the street, back edge at the wall.
+      final front = doorX - 6;
+      return Rect.fromLTRB(front, y0, wallY, y1);
+    }
     final x0 = left ? doorX - outer : doorX + inner;
     final x1 = left ? doorX - inner : doorX + outer;
     // Front lip of the pillar base toward the street, back edge at the wall.
@@ -446,10 +480,19 @@ class EntranceGate extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
+    if (doorOnLeft) {
+      canvas.save();
+      canvas.rotate(-leftWallAngle);
+      _paintLeftRails(canvas);
+      _paintLeftLeaves(canvas);
+      _paintLeftArch(canvas);
+      _paintLeftPillar(canvas, -1);
+      _paintLeftPillar(canvas, 1);
+      canvas.restore();
+      return;
+    }
     // Everything is drawn in local space: x=0 is the center of the opening,
     // y=0 the gate line on the ground, negative y rising toward the camera.
-    _paintForecourt(canvas);
-    _paintShadow(canvas);
     _paintWings(canvas);
     _paintLeaves(canvas);
     _paintArch(canvas);
@@ -457,8 +500,346 @@ class EntranceGate extends PositionComponent {
     _paintPillar(canvas, 1);
   }
 
+  /// Paves the gate floor and draws its ground shadow. A separate, low
+  /// priority [GateFloor] component calls this so the player always draws
+  /// above the floor connected to every gate.
+  void renderFloor(Canvas canvas) {
+    if (doorOnLeft) {
+      canvas.save();
+      canvas.rotate(-leftWallAngle);
+      _paintLeftApron(canvas);
+      canvas.restore();
+      return;
+    }
+    _paintForecourt(canvas);
+    _paintShadow(canvas);
+  }
+
   double get _inward => doorOnTop ? 1.0 : -1.0;
   double get _outward => -_inward;
+
+  // ---------------------------------------------------------------------
+  // Left-facing gate drawn from directly above
+  // ---------------------------------------------------------------------
+  //
+  // The other gates face the camera, so their front elevation reads well in
+  // the top view. A gate on a west wall cannot show a front elevation, so it
+  // is drawn as a true overhead view instead: x=0 is the gate line, +x runs
+  // east to the building wall, and y runs north-south along the opening.
+  // The hotel's west wall is slanted in its lot art, so the whole left gate
+  // (floor included) is rotated by [leftWallAngle] to follow that wall.
+
+  /// Local x of the building wall at [localY] in the slanted gate frame.
+  double _leftWallLocalX(double localY) => localY <= _leftWallCornerY
+      ? _leftWallX + leftWallSlant * (_leftWallCornerY - localY)
+      : _leftWallX;
+
+  /// Paved apron between the gate line and the west wall.
+  void _paintLeftApron(Canvas canvas) {
+    final top = -(openHalf + pillarW + 4);
+    // Run the paved apron under the wall so the building art hides its far
+    // edge and the court visibly joins the slanted wall.
+    final rect = Rect.fromLTRB(-5, top, _leftWallLocalX(top) + 3, -top);
+    final base = Color.lerp(
+      const Color(0xFFA39F97),
+      theme.accent,
+      0.12,
+    )!.withValues(alpha: 0.95);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+      Paint()..color = base,
+    );
+    // Brick courses for a hand-laid look.
+    final joint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.14)
+      ..strokeWidth = 1;
+    final width = rect.width;
+    for (final f in const [0.34, 0.67]) {
+      final x = rect.left + width * f;
+      canvas.drawLine(Offset(x, rect.top + 3), Offset(x, rect.bottom - 3), joint);
+    }
+    for (final dy in const [-36.0, 0.0, 36.0]) {
+      canvas.drawLine(
+        Offset(rect.left + 2, dy),
+        Offset(rect.left + width * 0.34, dy),
+        joint,
+      );
+      canvas.drawLine(
+        Offset(rect.left + width * 0.67, dy + 18),
+        Offset(rect.right - 2, dy + 18),
+        joint,
+      );
+    }
+    // Threshold slab across the gate line.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: const Offset(0, 0),
+          width: 10,
+          height: openHalf * 2 + 6,
+        ),
+        const Radius.circular(3),
+      ),
+      Paint()..color = Color.lerp(theme.cap, Colors.black, 0.12)!,
+    );
+  }
+
+  /// Short iron railings that tie each gate pillar back to the west wall.
+  void _paintLeftRails(Canvas canvas) {
+    final metal = Paint()
+      ..color = theme.metal
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round;
+    final shadow = Paint()
+      ..color = const Color(0x30000000)
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+    for (final side in const [-1.0, 1.0]) {
+      final y = side * (openHalf + pillarW / 2);
+      final x0 = 0.0; // hidden under the pillar cap
+      final x1 = _leftWallLocalX(y) - 1;
+      canvas.drawLine(
+        Offset(x0 + 1.5, y + 3),
+        Offset(x1 + 1.5, y + 3),
+        shadow,
+      );
+      canvas.drawLine(Offset(x0, y), Offset(x1, y), metal);
+      // Spear finial pointing into the wall end.
+      final tip = Path()
+        ..moveTo(x1 + 5, y)
+        ..lineTo(x1 - 0.5, y - 3.2)
+        ..lineTo(x1 - 2, y)
+        ..lineTo(x1 - 0.5, y + 3.2)
+        ..close();
+      canvas.drawPath(tip, Paint()..color = theme.metal);
+      canvas.drawCircle(
+        Offset(x1 - 1.8, y),
+        1.9,
+        Paint()..color = theme.accent,
+      );
+    }
+  }
+
+  /// Both barred gate leaves seen from above, swinging outward (west) from
+  /// the pillars along the ground plane.
+  void _paintLeftLeaves(Canvas canvas) {
+    final t = _amount;
+    final swing = t * t * (3 - 2 * t);
+    final theta = maxSwing * swing;
+    final cosT = math.cos(theta);
+    final sinT = math.sin(theta);
+    const len = openHalf;
+    // The leaves sit a little inside the arch so both stay readable from
+    // above: the arch is the outer gold bow, the barred leaves sit under it.
+    const baseX = 4.0;
+    final leafMetal = Color.lerp(theme.metal, Colors.black, 0.2)!;
+    final metal = Paint()
+      ..color = leafMetal
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final dark = Paint()..color = Color.lerp(theme.metal, Colors.black, 0.4)!;
+
+    for (final s in const [-1.0, 1.0]) {
+      final hinge = Offset(baseX, s * openHalf);
+      final dir = Offset(-sinT, -s * cosT);
+      final perp = Offset(-dir.dy, dir.dx);
+      Offset at(double u) => hinge + dir * (len * u);
+
+      // Soft shadow on the ground under the leaf.
+      canvas.drawLine(
+        at(0.05) + const Offset(2.5, 3.5),
+        at(0.95) + const Offset(2.5, 3.5),
+        Paint()
+          ..color = const Color(0x33000000)
+          ..strokeWidth = 8
+          ..strokeCap = StrokeCap.round,
+      );
+
+      // Side rails of the leaf frame.
+      metal.strokeWidth = 2.4;
+      for (final o in const [-3.0, 3.0]) {
+        canvas.drawLine(at(0.02) + perp * o, at(0.98) + perp * o, metal);
+      }
+      // Thin light edge so the leaf reads over the stone apron.
+      canvas.drawLine(
+        at(0.02) + perp * -3.6,
+        at(0.98) + perp * -3.6,
+        Paint()
+          ..color = theme.light.withValues(alpha: 0.45)
+          ..strokeWidth = 0.9
+          ..strokeCap = StrokeCap.round,
+      );
+      // Cross rungs.
+      for (final u in const [0.14, 0.32, 0.5, 0.68, 0.86]) {
+        final p = at(u);
+        canvas.drawLine(
+          p - perp * 3.6,
+          p + perp * 3.6,
+          metal..strokeWidth = 2.0,
+        );
+        // Spear top seen as a small gold finial on the rail.
+        canvas.drawCircle(p, 2.0, Paint()..color = theme.accent);
+        canvas.drawCircle(
+          p - const Offset(0.6, 0.6),
+          0.7,
+          Paint()..color = Colors.white.withValues(alpha: 0.55),
+        );
+      }
+      // Ornamental rosette near the meeting edge.
+      final r = at(0.8);
+      canvas.drawCircle(r, 4.8, dark);
+      canvas.drawCircle(r, 4.0, Paint()..color = theme.metal);
+      canvas.drawCircle(r, 2.3, Paint()..color = theme.accent);
+      canvas.drawCircle(r, 1.0, dark);
+
+      // Hinge shaft.
+      canvas.drawCircle(hinge, 3.6, dark);
+      canvas.drawCircle(
+        hinge - const Offset(0.7, 0.7),
+        1.2,
+        Paint()..color = Colors.white.withValues(alpha: 0.4),
+      );
+    }
+  }
+
+  /// Fixed overthrow above the leaves, seen from above as a gold beam that
+  /// bows toward the street with the building's crest medallion.
+  void _paintLeftArch(Canvas canvas) {
+    final py = openHalf + pillarW / 2;
+    Path bow(double dx) => Path()
+      ..moveTo(0, -py)
+      ..quadraticBezierTo(dx, 0, 0, py);
+
+    canvas.save();
+    canvas.translate(3, 4);
+    canvas.drawPath(
+      bow(-16),
+      Paint()
+        ..color = const Color(0x33000000)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.restore();
+
+    canvas.drawPath(
+      bow(-16),
+      Paint()
+        ..color = theme.metal
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.6
+        ..strokeCap = StrokeCap.round,
+    );
+    // Thin highlight along the street-side edge of the beam.
+    canvas.drawPath(
+      bow(-18.8),
+      Paint()
+        ..color = theme.light.withValues(alpha: 0.6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
+    _drawMedallion(canvas, const Offset(-8, 0), 14.5);
+  }
+
+  /// One pillar seen from above: base block, cap slab and finial top.
+  void _paintLeftPillar(Canvas canvas, double side) {
+    final cy = side * (openHalf + pillarW / 2);
+    const cx = 0.0;
+
+    // Ground shadow.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(cx + 3.5, cy + 3),
+        width: 36,
+        height: 27,
+      ),
+      Paint()..color = const Color(0x33000000),
+    );
+
+    // Masonry shaft block.
+    final base = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(cx, cy), width: 28, height: 28),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(base, Paint()..color = theme.pillar);
+    canvas.save();
+    canvas.clipRRect(base);
+    canvas.drawRect(
+      Rect.fromLTRB(cx, cy - 14, cx + 14, cy + 14),
+      Paint()..color = theme.pillarShade.withValues(alpha: 0.6),
+    );
+    canvas.drawRect(
+      Rect.fromLTRB(cx - 14, cy - 14, cx - 10, cy + 14),
+      Paint()..color = Colors.white.withValues(alpha: 0.3),
+    );
+    canvas.restore();
+    canvas.drawRRect(
+      base,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.18)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+
+    // Cap slab.
+    final cap = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(cx, cy), width: 20, height: 20),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(cap, Paint()..color = theme.cap);
+    canvas.drawRRect(
+      cap,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.25)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(cx - 8, cy - 8, 16, 2),
+      Paint()..color = Colors.white.withValues(alpha: 0.32),
+    );
+
+    // Finial on top of the cap.
+    switch (theme.finial) {
+      case GateFinial.lantern:
+        canvas.drawCircle(
+          Offset(cx, cy),
+          16,
+          Paint()..color = theme.light.withValues(alpha: 0.28),
+        );
+        canvas.drawCircle(Offset(cx, cy), 8.6, Paint()..color = theme.metal);
+        canvas.drawCircle(Offset(cx, cy), 6.2, Paint()..color = theme.light);
+        canvas.drawCircle(
+          Offset(cx - 2, cy - 2.2),
+          2.0,
+          Paint()..color = Colors.white.withValues(alpha: 0.75),
+        );
+        break;
+      case GateFinial.ball:
+        canvas.drawCircle(
+          Offset(cx, cy),
+          6.4,
+          Paint()..color = Color.lerp(theme.cap, Colors.black, 0.22)!,
+        );
+        canvas.drawCircle(
+          Offset(cx - 1.8, cy - 2.0),
+          1.8,
+          Paint()..color = Colors.white.withValues(alpha: 0.55),
+        );
+        break;
+      case GateFinial.spear:
+        final tip = Path()
+          ..moveTo(cx, cy - 8)
+          ..lineTo(cx + 3.2, cy)
+          ..lineTo(cx, cy + 8)
+          ..lineTo(cx - 3.2, cy)
+          ..close();
+        canvas.drawPath(tip, Paint()..color = theme.metal);
+        canvas.drawCircle(Offset(cx, cy), 2.0, Paint()..color = theme.accent);
+        break;
+    }
+  }
 
   /// Paved entrance court between the gate and the building wall.
   void _paintForecourt(Canvas canvas) {
@@ -1442,4 +1823,23 @@ class EntranceGate extends PositionComponent {
         break;
     }
   }
+}
+
+/// Paved floor and ground shadow of an [EntranceGate].
+///
+/// Kept on its own low-priority component so it draws beneath the buildings,
+/// the player and the gate structure itself: the player always walks on top
+/// of the floor connected to every gate.
+class GateFloor extends PositionComponent {
+  final EntranceGate gate;
+
+  GateFloor(this.gate)
+    : super(
+        position: gate.position.clone(),
+        priority: 5,
+        anchor: Anchor.topLeft,
+      );
+
+  @override
+  void render(Canvas canvas) => gate.renderFloor(canvas);
 }

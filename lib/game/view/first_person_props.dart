@@ -35,11 +35,7 @@ void _addTree(
   _addRectBlock(
     items,
     f,
-    Rect.fromCenter(
-      center: Offset(x, y),
-      width: trunkW,
-      height: trunkW,
-    ),
+    Rect.fromCenter(center: Offset(x, y), width: trunkW, height: trunkW),
     0,
     trunkH,
     const Color(0xFF6B4526),
@@ -138,11 +134,7 @@ void _addTree(
   }
 }
 
-void _addBench(
-  List<_Item> items,
-  _Frame f,
-  StreetProp prop,
-) {
+void _addBench(List<_Item> items, _Frame f, StreetProp prop) {
   final d = prop.decoration;
   final w = d.size.clamp(60.0, 110.0);
   final depth = 26.0;
@@ -257,11 +249,7 @@ void _addBench(
   }
 }
 
-void _addLamp(
-  List<_Item> items,
-  _Frame f,
-  StreetProp prop,
-) {
+void _addLamp(List<_Item> items, _Frame f, StreetProp prop) {
   final d = prop.decoration;
   final x = d.x;
   final y = d.y;
@@ -318,11 +306,7 @@ void _addLamp(
   _addRectBlock(
     items,
     f,
-    Rect.fromCenter(
-      center: Offset(x, y + armDir * 11),
-      width: 4.5,
-      height: 24,
-    ),
+    Rect.fromCenter(center: Offset(x, y + armDir * 11), width: 4.5, height: 24),
     152,
     156,
     post,
@@ -439,17 +423,7 @@ void _addHydrant(List<_Item> items, _Frame f, StreetProp prop) {
     topColor: _tone(red, 0.2),
     drawTop: true,
   );
-  _addSphere(
-    items,
-    f,
-    x,
-    y,
-    35,
-    8,
-    _tone(red, 0.1),
-    bias: 0.26,
-    rim: redDark,
-  );
+  _addSphere(items, f, x, y, 35, 8, _tone(red, 0.1), bias: 0.26, rim: redDark);
   _addRectBlock(
     items,
     f,
@@ -558,8 +532,7 @@ void _addFlowers(List<_Item> items, _Frame f, StreetProp prop, int seed) {
 
 void _addStreetProp(List<_Item> items, _Frame f, StreetProp prop) {
   final d = prop.decoration;
-  if (!_inView(f, d.x, d.y, math.max(36.0, d.size * 0.6),
-      maxDistance: 2300)) {
+  if (!_inView(f, d.x, d.y, math.max(36.0, d.size * 0.6), maxDistance: 2300)) {
     return;
   }
   final c = f.cam.toCam(d.x, d.y, 0);
@@ -588,11 +561,7 @@ void _addStreetProp(List<_Item> items, _Frame f, StreetProp prop) {
 /// Draws tree / bench / lamp / hydrant art as an upright 3D cutout using the
 /// same sprite as the top-down map. Returns false when that image is not
 /// ready yet or the kind has no sprite, so the procedural fallback stays.
-bool _addStreetPropSprite(
-  List<_Item> items,
-  _Frame f,
-  StreetProp prop,
-) {
+bool _addStreetPropSprite(List<_Item> items, _Frame f, StreetProp prop) {
   final d = prop.decoration;
   final asset = prop.artAsset;
   // Benches always use the full 3D model: a flat picture panel loses the
@@ -677,14 +646,7 @@ void _addTrashBin(List<_Item> items, _Frame f, TrashBinProp bin) {
           color: const Color(0xFF15191E),
           bias: 0.08,
         ),
-        _Panel(
-          u: 9,
-          z: 9,
-          w: 16,
-          h: 9,
-          color: _tone(body, 0.28),
-          bias: 0.08,
-        ),
+        _Panel(u: 9, z: 9, w: 16, h: 9, color: _tone(body, 0.28), bias: 0.08),
       ],
       _BoxSide.back: [
         _Panel(
@@ -819,18 +781,53 @@ void _addAtm(List<_Item> items, _Frame f, AtmProp atm) {
   final face = _orientedBoxFaces(l, -24, 24, -22, 22, 96).front;
   final panels = <_Panel>[
     // Header band.
-    _Panel(u: 6, z: 78, w: 36, h: 14, color: const Color(0xFF1B3F56), bias: 0.08),
+    _Panel(
+      u: 6,
+      z: 78,
+      w: 36,
+      h: 14,
+      color: const Color(0xFF1B3F56),
+      bias: 0.08,
+    ),
     // Screen bezel and screen.
-    _Panel(u: 9, z: 44, w: 30, h: 26, color: const Color(0xFF14222E), bias: 0.08),
+    _Panel(
+      u: 9,
+      z: 44,
+      w: 30,
+      h: 26,
+      color: const Color(0xFF14222E),
+      bias: 0.08,
+    ),
     _Panel(u: 12, z: 47, w: 24, h: 18, color: screen, bias: 0.1),
     // Keypad.
-    _Panel(u: 12, z: 27, w: 24, h: 11, color: const Color(0xFF9AAAB6), bias: 0.08),
+    _Panel(
+      u: 12,
+      z: 27,
+      w: 24,
+      h: 11,
+      color: const Color(0xFF9AAAB6),
+      bias: 0.08,
+    ),
     _Panel(u: 14, z: 30, w: 6, h: 5, color: const Color(0xFF2A3742), bias: 0.1),
     _Panel(u: 22, z: 30, w: 6, h: 5, color: const Color(0xFF2A3742), bias: 0.1),
     _Panel(u: 30, z: 30, w: 4, h: 5, color: const Color(0xFF2A3742), bias: 0.1),
     // Cash slot.
-    _Panel(u: 10, z: 18, w: 28, h: 5, color: const Color(0xFF11181F), bias: 0.08),
-    _Panel(u: 12, z: 19.5, w: 24, h: 1.6, color: const Color(0xFF2BB673), bias: 0.1),
+    _Panel(
+      u: 10,
+      z: 18,
+      w: 28,
+      h: 5,
+      color: const Color(0xFF11181F),
+      bias: 0.08,
+    ),
+    _Panel(
+      u: 12,
+      z: 19.5,
+      w: 24,
+      h: 1.6,
+      color: const Color(0xFF2BB673),
+      bias: 0.1,
+    ),
   ];
   _addWall3(
     items,
@@ -883,6 +880,7 @@ void _addGateFinial(
   _Frame f,
   EntranceGate gate,
   double x,
+  double y,
   double z,
 ) {
   final theme = gate.theme;
@@ -891,7 +889,7 @@ void _addGateFinial(
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(center: Offset(x, gate.gateY), width: 13, height: 13),
+        Rect.fromCenter(center: Offset(x, y), width: 13, height: 13),
         z,
         z + 5,
         theme.accent,
@@ -902,7 +900,7 @@ void _addGateFinial(
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(center: Offset(x, gate.gateY), width: 9, height: 9),
+        Rect.fromCenter(center: Offset(x, y), width: 9, height: 9),
         z + 5,
         z + 16,
         lit ? const Color(0xFFFFE7A4) : const Color(0xFFF1E7D0),
@@ -912,7 +910,7 @@ void _addGateFinial(
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(center: Offset(x, gate.gateY), width: 13, height: 13),
+        Rect.fromCenter(center: Offset(x, y), width: 13, height: 13),
         z + 16,
         z + 20,
         theme.cap,
@@ -923,7 +921,7 @@ void _addGateFinial(
         items,
         f,
         x,
-        gate.gateY,
+        y,
         z + 23,
         5,
         theme.accent,
@@ -935,7 +933,7 @@ void _addGateFinial(
           items,
           f,
           x,
-          gate.gateY,
+          y,
           z + 11,
           46,
           theme.light.withValues(alpha: 0.42),
@@ -945,7 +943,7 @@ void _addGateFinial(
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(center: Offset(x, gate.gateY), width: 12, height: 12),
+        Rect.fromCenter(center: Offset(x, y), width: 12, height: 12),
         z,
         z + 4,
         theme.accent,
@@ -956,7 +954,7 @@ void _addGateFinial(
         items,
         f,
         x,
-        gate.gateY,
+        y,
         z + 12,
         8.5,
         theme.accent,
@@ -967,7 +965,7 @@ void _addGateFinial(
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(center: Offset(x, gate.gateY), width: 10, height: 10),
+        Rect.fromCenter(center: Offset(x, y), width: 10, height: 10),
         z,
         z + 5,
         theme.accent,
@@ -977,10 +975,7 @@ void _addGateFinial(
       _addPolyline3D(
         items,
         f,
-        [
-          (x, gate.gateY, z + 5),
-          (x, gate.gateY, z + 28),
-        ],
+        [(x, y, z + 5), (x, y, z + 28)],
         color: theme.accent,
         widthWorld: 3.4,
         minPx: 1.2,
@@ -991,11 +986,11 @@ void _addGateFinial(
         items,
         f,
         [
-          (x - 7, gate.gateY, z + 5),
-          (x - 7, gate.gateY, z + 15),
-          (x, gate.gateY, z + 26),
-          (x + 7, gate.gateY, z + 15),
-          (x + 7, gate.gateY, z + 5),
+          (x - 7, y, z + 5),
+          (x - 7, y, z + 15),
+          (x, y, z + 26),
+          (x + 7, y, z + 15),
+          (x + 7, y, z + 5),
         ],
         color: theme.accent,
         widthWorld: 2.4,
@@ -1016,9 +1011,11 @@ void _addGateArch(
   final theme = gate.theme;
   final y = gate.gateY;
   final x = gate.doorX;
-  final ny = gate.doorOnTop ? -1.0 : 1.0;
-  final local = _Local(x, y, 0, ny);
-  // local t axis = right of (0, ny): rx = -ny, so t runs along -x; symmetric.
+  // Outward normal of the doorway; the gate line runs across it.
+  final ox = gate.doorOnLeft ? -1.0 : 0.0;
+  final oy = gate.doorOnLeft ? 0.0 : (gate.doorOnTop ? -1.0 : 1.0);
+  final local = _Local(x, y, ox, oy);
+  // local t axis = right of the outward normal; the arch is symmetric.
   _P3 pt(double t, double z, [double out = 0]) => local.p(out, t, z);
 
   switch (theme.arch) {
@@ -1101,32 +1098,38 @@ void _addGateArch(
           final a1 = side * span * (1 - t1);
           final z0 = zAt(t0, 0);
           final z1 = zAt(t1, 0);
-          backPolys.add(([
-            pt(a0, z0, -3),
-            pt(a1, z1, -3),
-            pt(a1, z1 + 14, -3),
-            pt(a0, z0 + 14, -3),
-          ], backCol));
-          frontPolys.add(([
-            pt(a0, z0 + 14, 4),
-            pt(a1, z1 + 14, 4),
-            pt(a1, z1, 4),
-            pt(a0, z0, 4),
-          ], frontCol));
-          topPolys.add(([
-            pt(a0, z0 + 14, 4),
-            pt(a1, z1 + 14, 4),
-            pt(a1, z1 + 14, -3),
-            pt(a0, z0 + 14, -3),
-          ], topCol));
+          backPolys.add((
+            [
+              pt(a0, z0, -3),
+              pt(a1, z1, -3),
+              pt(a1, z1 + 14, -3),
+              pt(a0, z0 + 14, -3),
+            ],
+            backCol,
+          ));
+          frontPolys.add((
+            [
+              pt(a0, z0 + 14, 4),
+              pt(a1, z1 + 14, 4),
+              pt(a1, z1, 4),
+              pt(a0, z0, 4),
+            ],
+            frontCol,
+          ));
+          topPolys.add((
+            [
+              pt(a0, z0 + 14, 4),
+              pt(a1, z1 + 14, 4),
+              pt(a1, z1 + 14, -3),
+              pt(a0, z0 + 14, -3),
+            ],
+            topCol,
+          ));
         }
       }
-      _addPolyBatch(items, f, backPolys,
-          sortDepth: archDepth, bias: 0.06);
-      _addPolyBatch(items, f, frontPolys,
-          sortDepth: archDepth, bias: 0.06);
-      _addPolyBatch(items, f, topPolys,
-          sortDepth: archDepth, bias: 0.04);
+      _addPolyBatch(items, f, backPolys, sortDepth: archDepth, bias: 0.06);
+      _addPolyBatch(items, f, frontPolys, sortDepth: archDepth, bias: 0.06);
+      _addPolyBatch(items, f, topPolys, sortDepth: archDepth, bias: 0.04);
       if (gothic) {
         // Small stone gable block at the apex.
         _addRectBlock(
@@ -1134,8 +1137,8 @@ void _addGateArch(
           f,
           Rect.fromCenter(
             center: Offset(x, y),
-            width: 14,
-            height: 10,
+            width: gate.doorOnLeft ? 10 : 14,
+            height: gate.doorOnLeft ? 14 : 10,
           ),
           baseZ + rise + 2,
           baseZ + rise + 14,
@@ -1160,8 +1163,8 @@ void _addGateArch(
       items,
       f,
       center: center,
-      ux: -ny,
-      uy: 0,
+      ux: local.rx,
+      uy: local.ry,
       radius: 11,
       color: theme.accent,
       segments: 18,
@@ -1174,8 +1177,8 @@ void _addGateArch(
       items,
       f,
       center: pt(0, medZ, 0.5),
-      ux: -ny,
-      uy: 0,
+      ux: local.rx,
+      uy: local.ry,
       radius: 7,
       color: _tone(theme.accent, 0.2),
       segments: 14,
@@ -1216,7 +1219,8 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   final prevDepth = f.objectDepth;
   f.objectDepth = cam.depthOf(x, y);
   final offset = EntranceGate.openHalf + EntranceGate.pillarW / 2 + 1;
-  final l = _Local(x, y, 1, 0);
+  // Local frame along the gate line: s runs from pillar to pillar.
+  final l = gate.doorOnLeft ? _Local(x, y, 0, 1) : _Local(x, y, 1, 0);
   // Pillars either side of the opening.
   for (final side in const [-1.0, 1.0]) {
     final sx = side * offset;
@@ -1256,11 +1260,13 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       plinthH: 2,
       drawTop: true,
     );
+    final pillar = l.xy(side * offset, 0);
     _addGateFinial(
       items,
       f,
       gate,
-      x + side * offset,
+      pillar.$1,
+      pillar.$2,
       EntranceGate.pillarH + 6,
     );
     // Side railing running from the pillar outward.
@@ -1294,11 +1300,18 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       topColor: _tone(theme.metal, 0.2),
     );
     for (final k in const [0.3, 0.65]) {
-      final rx = x + (sx + side * EntranceGate.pillarW / 2 + side * 26 * k);
+      final post = l.xy(
+        sx + side * EntranceGate.pillarW / 2 + side * 26 * k,
+        0,
+      );
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(center: Offset(rx, y), width: 3.6, height: 3.6),
+        Rect.fromCenter(
+          center: Offset(post.$1, post.$2),
+          width: 3.6,
+          height: 3.6,
+        ),
         10,
         46,
         theme.metal,
@@ -1325,34 +1338,16 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
     return;
   }
   const barH = 56.0;
-  final ny = gate.doorOnTop ? -1.0 : 1.0;
-  final face = _Face(
-    x - gap / 2,
-    y,
-    x + gap / 2,
-    y,
-    0,
-    ny,
-  );
+  final ox = gate.doorOnLeft ? -1.0 : 0.0;
+  final oy = gate.doorOnLeft ? 0.0 : (gate.doorOnTop ? -1.0 : 1.0);
+  final face = gate.doorOnLeft
+      ? _Face(x, y - gap / 2, x, y + gap / 2, ox, oy)
+      : _Face(x - gap / 2, y, x + gap / 2, y, ox, oy);
   for (final left in const [true, false]) {
     final u0 = left ? 0.0 : gap - leafW;
     final panels = <_Panel>[
-      _Panel(
-        u: u0,
-        z: barH - 6,
-        w: leafW,
-        h: 5,
-        color: theme.metal,
-        bias: 0.1,
-      ),
-      _Panel(
-        u: u0,
-        z: 5,
-        w: leafW,
-        h: 5,
-        color: theme.metal,
-        bias: 0.1,
-      ),
+      _Panel(u: u0, z: barH - 6, w: leafW, h: 5, color: theme.metal, bias: 0.1),
+      _Panel(u: u0, z: 5, w: leafW, h: 5, color: theme.metal, bias: 0.1),
       _Panel(
         u: u0 + 2,
         z: barH - 14,
@@ -1361,14 +1356,7 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
         color: _tone(theme.metal, 0.24),
         bias: 0.1,
       ),
-      _Panel(
-        u: u0,
-        z: 17,
-        w: 2,
-        h: barH - 23,
-        color: theme.accent,
-        bias: 0.1,
-      ),
+      _Panel(u: u0, z: 17, w: 2, h: barH - 23, color: theme.accent, bias: 0.1),
       _Panel(
         u: u0 + leafW - 2,
         z: 17,
@@ -1382,7 +1370,14 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
     for (var i = 0; i < bars; i++) {
       final bu = u0 + (leafW - 3.2) * (i / (bars - 1));
       panels.add(
-        _Panel(u: bu, z: 5, w: 3.2, h: barH - 6, color: theme.metal, bias: 0.12),
+        _Panel(
+          u: bu,
+          z: 5,
+          w: 3.2,
+          h: barH - 6,
+          color: theme.metal,
+          bias: 0.12,
+        ),
       );
       panels.add(
         _Panel(
@@ -1409,11 +1404,16 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
     );
     final tips = <(_P3, _P3)>[];
     for (var i = 0; i < bars; i++) {
-      final bu = face.ax + (u0 + leafW * (i / (bars - 1))) * (1 / 1);
-      final tipX = x - gap / 2 + u0 + leafW * (i / (bars - 1)) + 1.6;
-      tips.add(((tipX - 2.6, y, barH), (tipX, y, barH + 9)));
-      tips.add(((tipX, y, barH + 9), (tipX + 2.6, y, barH)));
-      assert(bu.isFinite);
+      final along = u0 + leafW * (i / (bars - 1)) + 1.6;
+      if (gate.doorOnLeft) {
+        final tipY = y - gap / 2 + along;
+        tips.add(((x, tipY - 2.6, barH), (x, tipY, barH + 9)));
+        tips.add(((x, tipY, barH + 9), (x, tipY + 2.6, barH)));
+      } else {
+        final tipX = x - gap / 2 + along;
+        tips.add(((tipX - 2.6, y, barH), (tipX, y, barH + 9)));
+        tips.add(((tipX, y, barH + 9), (tipX + 2.6, y, barH)));
+      }
     }
     if (tips.isNotEmpty) {
       _addLineBatch3D(
@@ -1451,7 +1451,12 @@ double _gateArrowZ(GateTheme theme) {
 /// GTA San Andreas: it bobs above the arch, glows and twinkles while small
 /// chevrons drift down toward the doorway and a beacon ring pulses on the
 /// ground in the gateway, so the way in is clear from the street.
-void _addGateEntryArrow(List<_Item> items, _Frame f, EntranceGate gate) {
+void _addGateEntryArrow(
+  List<_Item> items,
+  List<_Item> ground,
+  _Frame f,
+  EntranceGate gate,
+) {
   final x = gate.doorX;
   final y = gate.gateY;
   if (!_inView(f, x, y, 170, maxDistance: 1700)) return;
@@ -1486,8 +1491,11 @@ void _addGateEntryArrow(List<_Item> items, _Frame f, EntranceGate gate) {
     y,
     z,
     34 + 10 * pulse,
-    Color.lerp(const Color(0xFFFFD24A), accent, 0.25)!
-        .withValues(alpha: 0.30 + 0.16 * pulse),
+    Color.lerp(
+      const Color(0xFFFFD24A),
+      accent,
+      0.25,
+    )!.withValues(alpha: 0.30 + 0.16 * pulse),
     bias: 0.55,
     sortDepth: depth,
   );
@@ -1501,16 +1509,22 @@ void _addGateEntryArrow(List<_Item> items, _Frame f, EntranceGate gate) {
     final a0 = i * 2 * math.pi / segs;
     final a1 = (i + 1) * 2 * math.pi / segs;
     final ri = math.max(ringR - ringW, 0.0);
-    ringPolys.add(([
-      (x + math.cos(a0) * ri, y + math.sin(a0) * ri, 0.42),
-      (x + math.cos(a0) * ringR, y + math.sin(a0) * ringR, 0.42),
-      (x + math.cos(a1) * ringR, y + math.sin(a1) * ringR, 0.42),
-      (x + math.cos(a1) * ri, y + math.sin(a1) * ri, 0.42),
-    ], const Color(0xFFFFD24A).withValues(alpha: 0.50 + 0.25 * pulse)));
+    ringPolys.add((
+      [
+        (x + math.cos(a0) * ri, y + math.sin(a0) * ri, 0.42),
+        (x + math.cos(a0) * ringR, y + math.sin(a0) * ringR, 0.42),
+        (x + math.cos(a1) * ringR, y + math.sin(a1) * ringR, 0.42),
+        (x + math.cos(a1) * ri, y + math.sin(a1) * ri, 0.42),
+      ],
+      const Color(0xFFFFD24A).withValues(alpha: 0.50 + 0.25 * pulse),
+    ));
   }
-  _addPolyBatch(items, f, ringPolys, sortDepth: depth, bias: -0.2);
+  // The gateway floor ring and pad are ground decals: they go in the
+  // low ground pass so they always sit below the gate, buildings and the
+  // player's view.
+  _addPolyBatch(ground, f, ringPolys, sortDepth: depth, bias: -0.2);
   _addGroundDisc(
-    items,
+    ground,
     f,
     cx: x,
     cy: y,
@@ -1615,8 +1629,7 @@ void _addGateEntryArrow(List<_Item> items, _Frame f, EntranceGate gate) {
           star.close();
           canvas.drawPath(
             star,
-            Paint()
-              ..color = Colors.white.withValues(alpha: 0.55 + 0.40 * tw),
+            Paint()..color = Colors.white.withValues(alpha: 0.55 + 0.40 * tw),
           );
         }
         canvas.restore();
@@ -1636,8 +1649,10 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
   // gets back up on the sidewalk when the knock-down timer ends.
   final fall = ped.isHit
       ? Curves.easeOutCubic.transform(
-          (ped.hitProgress / 0.22).clamp(0.0, 1.0),
-        ) * 1.32 * ped.knockDirection
+              (ped.hitProgress / 0.22).clamp(0.0, 1.0),
+            ) *
+            1.32 *
+            ped.knockDirection
       : 0.0;
   _addFigure(
     items,
@@ -1912,16 +1927,8 @@ void _addSignal(List<_Item> items, _Frame f, TrafficLightProp s) {
     drawTop: true,
   );
   const lamps = [LightPhase.red, LightPhase.yellow, LightPhase.green];
-  const colors = [
-    Color(0xFFFF4A36),
-    Color(0xFFFFCC33),
-    Color(0xFF3FE06A),
-  ];
-  const darkColors = [
-    Color(0xFF5A2620),
-    Color(0xFF5C4D1E),
-    Color(0xFF1E4A2B),
-  ];
+  const colors = [Color(0xFFFF4A36), Color(0xFFFFCC33), Color(0xFF3FE06A)];
+  const darkColors = [Color(0xFF5A2620), Color(0xFF5C4D1E), Color(0xFF1E4A2B)];
   final frontS = 5.5;
   for (var i = 0; i < 3; i++) {
     final on = phase == lamps[i];

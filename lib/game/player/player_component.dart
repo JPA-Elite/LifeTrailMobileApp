@@ -75,13 +75,6 @@ class PlayerComponent extends PositionComponent {
 
   bool get isMoving => moveInput.length > stickDeadband;
 
-  /// Walk cycle angle, stride blend (0 standing .. 1 full stride) and idle
-  /// breath phase. The first-person view animates the visible hands and
-  /// feet with these, so the body agrees with the walk/run animation.
-  double get gaitPhase => _phase;
-  double get gaitStride => _stride;
-  double get idlePhase => _idle;
-
   /// Facing angle for the map arrow: 0 = north/up, +pi/2 = east/right.
   double get facingYaw => math.atan2(_dirX, -_dirY);
 
@@ -127,15 +120,21 @@ class PlayerComponent extends PositionComponent {
   /// the cover, over a hoodie colored by the chosen top.
   static const Color jacketColor = kPlayerJacketColor;
 
+  /// Cream hoodie tone derived from the chosen top.
+  Color get hoodieColor {
+    final tee = OutfitCatalog.shirtAt(_shirtIndex);
+    return tee.pattern == OutfitPattern.solid
+        ? Color.lerp(tee.accent, Colors.white, 0.55)!
+        : Color.lerp(tee.primary, Colors.white, 0.7)!;
+  }
+
   @override
   void render(Canvas canvas) {
     final tee = OutfitCatalog.shirtAt(_shirtIndex);
     final bottoms = OutfitCatalog.shortsAt(_shortsIndex);
     // Solid starter top (Coral Classic) shows its cream trim as a white
     // hoodie, matching the cover art; patterned tops tint the hoodie.
-    final hoodie = tee.pattern == OutfitPattern.solid
-        ? Color.lerp(tee.accent, Colors.white, 0.55)!
-        : Color.lerp(tee.primary, Colors.white, 0.7)!;
+    final hoodie = hoodieColor;
     drawStickFigure(
       canvas,
       width: size.x,

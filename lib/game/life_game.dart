@@ -405,7 +405,9 @@ class LifeGame extends FlameGame {
     var exitYaw = pi;
     for (final b in townWorld.buildings) {
       if (b.location.id == locationId) {
-        exitYaw = b.location.doorOnTop ? 0.0 : pi;
+        exitYaw = b.location.doorOnLeft
+            ? -pi / 2
+            : (b.location.doorOnTop ? 0.0 : pi);
         break;
       }
     }
