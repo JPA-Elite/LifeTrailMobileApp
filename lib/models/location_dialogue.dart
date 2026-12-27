@@ -12,6 +12,11 @@ class LocationModel {
   /// (face north). Buildings south of the highway have their door on top.
   final String doorSide;
 
+  /// Left/right shift of the door from the lot centre, in world pixels. Some
+  /// lot pictures show the doorway off-centre, so the gate and spawn follow
+  /// the doorway drawn in the art.
+  final double doorOffset;
+
   const LocationModel({
     required this.id,
     required this.name,
@@ -22,9 +27,13 @@ class LocationModel {
     required this.color,
     this.interiorHint,
     this.doorSide = 'bottom',
+    this.doorOffset = 0,
   });
 
   bool get doorOnTop => doorSide == 'top';
+
+  /// World X of the doorway: lot centre plus [doorOffset].
+  double get doorX => x + w / 2 + doorOffset;
 
   factory LocationModel.fromJson(Map<String, dynamic> json) => LocationModel(
     id: json['id'] as String,

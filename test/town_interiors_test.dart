@@ -45,7 +45,7 @@ void main() {
         );
         expect(
           door.x,
-          closeTo(building.position.x + building.size.x / 2, 0.001),
+          closeTo(building.location.doorX, 0.001),
         );
         // The door - not the building centre - is the interaction anchor.
         expect(building.interactPosition, door);
@@ -214,6 +214,8 @@ void main() {
       );
       for (final child in game.activeWorld!.children) {
         if (identical(child, game.player)) continue;
+        // Trees draw over people by design.
+        if (child is StreetProp && child.decoration.kind == 'tree') continue;
         expect(
           game.player!.priority,
           greaterThan(child.priority),

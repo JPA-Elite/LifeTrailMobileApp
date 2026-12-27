@@ -69,7 +69,7 @@ class MiniMapScene {
         ),
       for (final LocationModel l in buildTownLocations())
         MiniMapBlock.at(
-          l.x + l.w / 2,
+          l.doorX,
           l.doorOnTop ? l.y : l.y + l.h,
           70,
           const Color(0xFFFFF3D6),

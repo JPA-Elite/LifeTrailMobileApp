@@ -1943,6 +1943,119 @@ double _addInteriorTv(List<_Item> items, _Frame f, Rect rect, Color body) {
   final dark = _tone(body, -0.25);
   final wood = _mix(const Color(0xFF5E4330), body, 0.3);
   final lightWood = _tone(wood, 0.16);
+  final glass = f.windowsLit
+      ? const Color(0xFF3A5F8A)
+      : const Color(0xFF18263B);
+  final glassHi = f.windowsLit
+      ? const Color(0xFF8BC0EE)
+      : const Color(0xFF36577C);
+  List<_Panel> screenPanels(double screenLen) => <_Panel>[
+    _Panel(
+      u: 6,
+      z: 27,
+      w: screenLen - 12,
+      h: 27,
+      color: glass,
+      bias: 0.1,
+    ),
+    _Panel(
+      u: screenLen * 0.14,
+      z: 30,
+      w: screenLen * 0.08,
+      h: 21,
+      color: glassHi.withValues(alpha: 0.5),
+      bias: 0.12,
+    ),
+    _Panel(
+      u: screenLen * 0.24,
+      z: 30,
+      w: screenLen * 0.03,
+      h: 21,
+      color: glassHi.withValues(alpha: 0.35),
+      bias: 0.12,
+    ),
+    // Small status LED under the screen.
+    _Panel(
+      u: screenLen * 0.5 - 3,
+      z: 23.5,
+      w: 6,
+      h: 1.6,
+      color: const Color(0xFF7AFFB0),
+      bias: 0.12,
+    ),
+  ];
+
+  // A footprint that runs along the y axis is a media console against a side
+  // wall (the home TV): the cabinet hugs the wall on the left and the screen
+  // faces east into the room.
+  if (rect.height > rect.width * 1.3) {
+    final consoleD = math.min(rect.width * 0.66, 40.0);
+    final con = Rect.fromLTRB(
+      rect.left + 2,
+      rect.top + 4,
+      rect.left + 2 + consoleD,
+      rect.bottom - 4,
+    );
+    final consolePanels = _cabinetDoorPanels(
+      con.height,
+      body: wood,
+      z0: 4,
+      z1: 17,
+      bays: con.height > 120 ? 3 : 2,
+      handleColor: const Color(0xFFD9C7A6),
+    );
+    _addRectBlock(
+      items,
+      f,
+      con,
+      0,
+      22,
+      wood,
+      topColor: lightWood,
+      cornice: lightWood,
+      corniceH: 3,
+      plinth: _tone(wood, -0.3),
+      plinthH: 4,
+      panels: {_BoxSide.front: consolePanels},
+    );
+    final screenLen = math.min(con.height * 0.82, 168.0);
+    final centerY = con.center.dy;
+    // TV neck and bezel facing east into the room.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(
+        center: Offset(con.right - 6, centerY),
+        width: 10,
+        height: 20,
+      ),
+      22,
+      26,
+      dark,
+      topColor: _tone(body, 0.1),
+      depthBias: 0.03,
+    );
+    final bezel = Rect.fromCenter(
+      center: Offset(con.right - 2, centerY),
+      width: 11,
+      height: screenLen,
+    );
+    _addRectBlock(
+      items,
+      f,
+      bezel,
+      22,
+      58,
+      dark,
+      topColor: _tone(body, 0.12),
+      cornice: _tone(body, 0.06),
+      corniceH: 2.5,
+      panels: {_BoxSide.front: screenPanels(screenLen)},
+      depthBias: 0.04,
+    );
+    return 58;
+  }
+
   final consoleD = math.min(rect.height * 0.42, 54.0);
   final con = Rect.fromLTRB(
     rect.left + 4,
@@ -1998,47 +2111,7 @@ double _addInteriorTv(List<_Item> items, _Frame f, Rect rect, Color body) {
     width: screenW,
     height: 11,
   );
-  final glass = f.windowsLit
-      ? const Color(0xFF3A5F8A)
-      : const Color(0xFF18263B);
-  final glassHi = f.windowsLit
-      ? const Color(0xFF8BC0EE)
-      : const Color(0xFF36577C);
-  final screenPanels = <_Panel>[
-    _Panel(
-      u: 6,
-      z: 27,
-      w: screenW - 12,
-      h: 27,
-      color: glass,
-      bias: 0.1,
-    ),
-    _Panel(
-      u: screenW * 0.14,
-      z: 30,
-      w: screenW * 0.08,
-      h: 21,
-      color: glassHi.withValues(alpha: 0.5),
-      bias: 0.12,
-    ),
-    _Panel(
-      u: screenW * 0.24,
-      z: 30,
-      w: screenW * 0.03,
-      h: 21,
-      color: glassHi.withValues(alpha: 0.35),
-      bias: 0.12,
-    ),
-    // Small status LED under the screen.
-    _Panel(
-      u: screenW * 0.5 - 3,
-      z: 23.5,
-      w: 6,
-      h: 1.6,
-      color: const Color(0xFF7AFFB0),
-      bias: 0.12,
-    ),
-  ];
+  final panels = screenPanels(screenW);
   _addRectBlock(
     items,
     f,
@@ -2049,10 +2122,7 @@ double _addInteriorTv(List<_Item> items, _Frame f, Rect rect, Color body) {
     topColor: _tone(body, 0.12),
     cornice: _tone(body, 0.06),
     corniceH: 2.5,
-    panels: {
-      _BoxSide.right: screenPanels,
-      _BoxSide.left: screenPanels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
     depthBias: 0.04,
   );
   return 58;

@@ -441,18 +441,34 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
           ),
           InteriorWindow(x: 1040, width: 230, curtains: true),
         ],
-        // Realistic setup: bedroom row on top (bed by the left wall,
-        // closet beside it, kitchen anchored top-right), living row below
-        // (sofa west, TV scene center facing it, dining table east).
-        // Rects match each art's aspect so contain-fit renders full-bleed.
-        // The middle band stays open as a walkway; the door approach is
-        // clear so spawning in still targets the exit.
+        // Studio-style plan read from the top-down view:
+        //  - bedroom corner top-left: bed against the back wall, wardrobe
+        //    down the left wall;
+        //  - kitchen tucked into the top-right corner;
+        //  - living zone bottom-left: TV on a media console along the left
+        //    wall, sofa opposite facing it across the rug;
+        //  - dining table bottom-right, beside the kitchen;
+        //  - the centre lane from the door (x 680-920) to the big window
+        //    stays open.
+        // Every sprite rect matches its art aspect so the sprite fills the
+        // footprint, and collision matches what is drawn.
+        floorMarks: [
+          // Soft rug in front of the sofa, tying the living corner together.
+          InteriorFloorMark(
+            FloorMarkKind.rug,
+            x: 186,
+            y: 648,
+            w: 340,
+            h: 300,
+            color: 0xFFA9B7C9,
+          ),
+        ],
         props: [
           InteriorProp(
-            x: 70,
-            y: 160,
-            w: 240,
-            h: 360,
+            x: 40,
+            y: 158,
+            w: 250,
+            h: 183,
             color: 0xFF8E7CC3,
             label: 'BED',
             interactLabel: 'Sleep in bed',
@@ -460,10 +476,10 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             art: 'home_bed.png',
           ),
           InteriorProp(
-            x: 340,
-            y: 160,
-            w: 190,
-            h: 235,
+            x: 40,
+            y: 400,
+            w: 112,
+            h: 200,
             color: 0xFFA68A64,
             label: 'CLOSET',
             interactLabel: 'Open the closet',
@@ -472,10 +488,10 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             art: 'home_closet.png',
           ),
           InteriorProp(
-            x: 1116,
-            y: 170,
-            w: 460,
-            h: 400,
+            x: 1318,
+            y: 158,
+            w: 253,
+            h: 330,
             color: 0xFFB7B7B7,
             label: 'KITCHEN',
             interactLabel: 'Open Home menu',
@@ -488,46 +504,44 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
           ),
           InteriorProp(
             x: 40,
-            y: 690,
-            w: 116,
-            h: 265,
-            color: 0xFF6D9EEB,
-            label: 'SOFA',
-            interactLabel: 'Sit on the sofa',
-            message: 'A couch facing an old TV set.',
-            relaxScene: true,
-            art: 'home_sofa.png',
-            // Landscape art turned portrait like the table: faces the TV
-            // across the living zone, flush to the far left wall.
-            artTurns: 1,
-          ),
-          InteriorProp(
-            x: 570,
-            y: 460,
-            w: 410,
-            h: 350,
+            y: 674,
+            w: 60,
+            h: 238,
             color: 0xFF444444,
             label: 'TV',
             interactLabel: 'Turn on the TV',
             message: 'Static. The antenna needs fixing.',
             tvScene: true,
             art: 'home_tv.png',
+            // Slim media console along the left wall, screen facing right.
+            // The top view draws it level (see drawTopViewTv).
           ),
           InteriorProp(
-            x: 1400,
-            y: 640,
-            w: 160,
-            h: 265,
+            x: 520,
+            y: 662,
+            w: 122,
+            h: 261,
+            color: 0xFF6D9EEB,
+            label: 'SOFA',
+            interactLabel: 'Sit on the sofa',
+            message: 'A couch facing an old TV set.',
+            relaxScene: true,
+            art: 'home_sofa.png',
+            // Back to the walkway, seat facing the TV on the left wall, same
+            // centre line as the TV. The top view draws it level (see
+            // drawTopViewSofa).
+          ),
+          InteriorProp(
+            x: 1300,
+            y: 700,
+            w: 250,
+            h: 174,
             color: 0xFFC79A6B,
             label: 'TABLE',
             interactLabel: 'Look at the table',
             message: 'Dinner is served at seven.',
             diningScene: true,
             art: 'home_table.png',
-            // Landscape art turned portrait: rect matches the rotated
-            // footprint (dining nook under the kitchen, clear of the TV
-            // and the door approach).
-            artTurns: 1,
           ),
         ],
       );
@@ -789,10 +803,10 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
         floorMarks: [
           InteriorFloorMark(
             FloorMarkKind.rug,
-            x: 990,
-            y: 350,
+            x: 1005,
+            y: 288,
             w: 280,
-            h: 180,
+            h: 155,
             color: 0xFFB89A6A,
           ),
           InteriorFloorMark(FloorMarkKind.lamp, x: 350, y: 300, w: 220, h: 120),
@@ -4113,7 +4127,7 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             interactLabel: 'Read today’s menu board',
           ),
           InteriorProp(
-            x: 1160,
+            x: 1210,
             y: 710,
             w: 190,
             h: 110,
@@ -5525,10 +5539,10 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
         floorMarks: [
           InteriorFloorMark(
             FloorMarkKind.rug,
-            x: 860,
-            y: 620,
-            w: 280,
-            h: 180,
+            x: 40,
+            y: 610,
+            w: 230,
+            h: 165,
             color: 0xFFB8A8D8,
           ),
           InteriorFloorMark(FloorMarkKind.lamp, x: 800, y: 320, w: 300, h: 160),

@@ -362,7 +362,7 @@ class EntranceGate extends PositionComponent {
 
   EntranceGate._(LocationModel location)
     : locationId = location.id,
-      doorX = location.x + location.w / 2,
+      doorX = location.doorX,
       gateY = location.doorOnTop
           ? location.y - clearance
           : location.y + location.h + clearance,
@@ -371,7 +371,7 @@ class EntranceGate extends PositionComponent {
       theme = GateThemes.forId(location.id),
       super(
         position: Vector2(
-          location.x + location.w / 2,
+          location.doorX,
           location.doorOnTop
               ? location.y - clearance
               : location.y + location.h + clearance,

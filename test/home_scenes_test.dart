@@ -73,18 +73,18 @@ void main() {
       expect(nearest?.interactLabel, 'Look out the window');
       expect((nearest! as WindowView).opensWindowView, isTrue);
 
-      // South-east of the TV set, clear of the front door.
-      stand(950, 880);
+      // East of the TV set (screen side), clear of the front door and sofa.
+      stand(130, 790);
       expect(nearest?.interactLabel, 'Turn on the TV');
       expect((nearest! as Television).opensTvScene, isTrue);
 
       // South of the dining table.
-      stand(1480, 940);
+      stand(1425, 920);
       expect(nearest?.interactLabel, 'Look at the table');
       expect((nearest! as DiningTable).opensDiningScene, isTrue);
 
       // West of the kitchen counter.
-      stand(1040, 370);
+      stand(1250, 330);
       expect(nearest?.interactLabel, 'Open Home menu');
       expect((nearest! as CookingStation).opensCookingScene, isTrue);
     });

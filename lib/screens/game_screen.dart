@@ -504,7 +504,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     // data so the markers can never drift out of sync with the town layout.
     final locCenters = <String, Vector2>{
       for (final l in buildTownLocations())
-        l.id: Vector2(l.x + l.w / 2, l.doorOnTop ? l.y : l.y + l.h),
+        l.id: Vector2(l.doorX, l.doorOnTop ? l.y : l.y + l.h),
     };
     final positions = <String, Vector2>{};
     for (final e in gs.npcs.entries) {

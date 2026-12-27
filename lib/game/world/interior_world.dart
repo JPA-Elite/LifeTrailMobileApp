@@ -177,6 +177,10 @@ class InteriorWorld extends LifeWorld {
     final py = playerPosition?.y;
     if (py == null) return;
     for (final block in _propBlocks) {
+      if (block.isTree) {
+        block.priority = InteriorPropBlock.treePriority;
+        continue;
+      }
       final base = block.position.y + block.size.y;
       block.priority = py < base - 10 ? 101 : 50;
     }
@@ -3086,6 +3090,12 @@ class InteriorPropBlock extends RectangleComponent
   final InteriorProp prop;
   final String locationId;
 
+  /// Trees always draw over people, NPCs and vehicles.
+  static const int treePriority = 120;
+
+  /// True for tree art (the park trees), which stays above everyone.
+  bool get isTree => (prop.art ?? '').contains('tree');
+
   /// Custom art for [prop.art], assigned in the background by
   /// [InteriorWorld]. Falls back to the flat color rect until it arrives.
   Sprite? _sprite;
@@ -3099,7 +3109,9 @@ class InteriorPropBlock extends RectangleComponent
         position: Vector2(prop.x, prop.y),
         size: Vector2(prop.w, prop.h),
         paint: Paint()..color = Color(prop.color),
-      );
+      ) {
+    if (isTree) priority = treePriority;
+  }
 
   /// Labels that count as seats (case-insensitive substring match).
   static const _seatHints = [
@@ -3256,6 +3268,59 @@ class InteriorPropBlock extends RectangleComponent
     if (_isBench) {
       drawTopViewBench(canvas, rect);
       return;
+    }
+    // Seats, sofas, tables and the other flat furniture use level top-down
+    // drawings in every building: the perspective photos read as furniture
+    // tipped on its side when seen from above.
+    switch (prop.art) {
+      case 'home_sofa.png':
+        drawTopViewSofa(canvas, rect);
+        return;
+      case 'home_tv.png':
+        drawTopViewTv(canvas, rect);
+        return;
+      case 'town_sofa.png':
+        drawTopViewTownSofa(canvas, rect);
+        return;
+      case 'church_pew.png':
+        drawTopViewPew(canvas, rect);
+        return;
+      case 'cafe_table.png':
+        drawTopViewCafeTable(canvas, rect);
+        return;
+      case 'restaurant_table.png':
+        drawTopViewRestaurantTable(canvas, rect);
+        return;
+      case 'school_desk.png':
+        drawTopViewSchoolDesk(canvas, rect);
+        return;
+      case 'pizzahut_booth.png':
+        drawTopViewBooth(canvas, rect);
+        return;
+      case 'hotel_lounge.png':
+        drawTopViewLounge(canvas, rect);
+        return;
+      case 'repair_waiting_chairs.png':
+        drawTopViewWaitingChairs(
+          canvas,
+          rect,
+          seat: const Color(0xFF45BFD0),
+          seatLight: const Color(0xFF7BD8E4),
+          seatDark: const Color(0xFF1F7D8F),
+        );
+        return;
+      case 'hospital_waiting.png':
+        drawTopViewWaitingChairs(
+          canvas,
+          rect,
+          seat: const Color(0xFF7BD7BE),
+          seatLight: const Color(0xFFB5EFDD),
+          seatDark: const Color(0xFF2F8F79),
+        );
+        return;
+      case 'bookstore_reading_chair.png':
+        drawTopViewReadingChair(canvas, rect);
+        return;
     }
     // Sprite art replaces the flat rect + text label. In the top view the
     // asset draws alone: no colored plate, shadow, or rim behind it.

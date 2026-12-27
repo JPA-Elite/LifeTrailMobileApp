@@ -1261,7 +1261,7 @@ class TownBackdrop extends PositionComponent {
     final fill = Paint()..color = const Color(0xFF4A4A4A);
     final edge = Paint()..color = const Color(0xFF3A3A3A);
     for (final lot in _lots) {
-      final doorX = lot.x + lot.w / 2;
+      final doorX = lot.doorX;
       final rect = lot.doorOnTop
           ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
           : Rect.fromLTWH(
@@ -1512,7 +1512,7 @@ class StreetProp extends PositionComponent
     : super(
         // Trees rise above benches/lamps/hydrants so canopies never
         // get covered by nearby seating.
-        priority: decoration.kind == 'tree' ? 45 : 40,
+        priority: decoration.kind == 'tree' ? 110 : 40,
         anchor: Anchor.topLeft,
       ) {
     final s = decoration.size;
@@ -1821,7 +1821,7 @@ class BuildingBlock extends RectangleComponent implements Interactable {
   /// Doorway on the wall facing the street, so the player can see where to
   /// go in.
   Vector2 get doorPosition => Vector2(
-    position.x + size.x / 2,
+    location.doorX,
     location.doorOnTop ? position.y : position.y + size.y,
   );
 
@@ -1868,6 +1868,21 @@ class BuildingBlock extends RectangleComponent implements Interactable {
       final cover = max(size.x / src.x, size.y / src.y);
       final drawSize = Vector2(src.x * cover, src.y * cover);
       final offset = (size - drawSize) / 2;
+      if (location.id == 'amusement') {
+        // Drop the outer sidewalk/trees border along the left and right of
+        // the park picture so the park wall itself is the side edge.
+        double toX(double sx) => offset.x + sx * cover;
+        double toY(double sy) => offset.y + sy * cover;
+        double leftX(double sy) => 42 - 0.1303 * (sy - 70);
+        double rightX(double sy) => 718 + 0.1242 * sy;
+        final park = Path()
+          ..moveTo(toX(leftX(0)), toY(0))
+          ..lineTo(toX(leftX(src.y)), toY(src.y))
+          ..lineTo(toX(rightX(src.y)), toY(src.y))
+          ..lineTo(toX(rightX(0)), toY(0))
+          ..close();
+        canvas.clipPath(park);
+      }
       lotSprite.render(canvas, position: offset, size: drawSize);
       canvas.restore();
       // Some lot arts already carry their own signs, and some buildings

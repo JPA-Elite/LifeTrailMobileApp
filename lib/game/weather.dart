@@ -716,29 +716,7 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
       ).createShader(topRect),
   );
 
-  // Soft snow settling on the ground near the bottom of the view.
-  final groundRect = Rect.fromLTWH(0, h * 0.66, w, h * 0.34);
-  canvas.drawRect(
-    groundRect,
-    Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          const Color(0xFFF2F8FF).withValues(alpha: 0.0),
-          const Color(0xFFF2F8FF).withValues(alpha: 0.26 * f),
-        ],
-      ).createShader(groundRect),
-  );
-  for (var i = 0; i < 26; i++) {
-    final gx = _h(i, 51) * w;
-    final gy = h * (0.72 + 0.26 * _h(i, 52));
-    final gw = (w * 0.06 + w * 0.12 * _h(i, 53)) * scale;
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(gx, gy), width: gw, height: gw * 0.34),
-      Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: 0.20 * f),
-    );
-  }
+  // Snow drops only: no ground blobs or glow circles in the top view.
   final spanX = w + 90;
   final spanY = h + 50;
   final flake = Paint();
@@ -756,18 +734,11 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
     final depthScale = 0.62 + 0.55 * (y / h).clamp(0.0, 1.0);
     final r = s.radius * scale * depthScale;
     final a = s.alpha * f;
-    if (r > 1.7 * scale) {
-      canvas.drawCircle(
-        Offset(x, y),
-        r * 2.4,
-        Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: a * 0.16),
-      );
-    }
     flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
     canvas.drawCircle(Offset(x, y), r, flake);
   }
 
-  // A few big close flakes with a soft glow.
+  // A few big close flakes, still plain drops.
   for (final s in _bigFlakes) {
     final speed = h * s.speed;
     final y = _wrap(s.y * spanY + time * speed, spanY) - 25;
@@ -780,21 +751,9 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
         ) -
         45;
     final r = s.radius * scale;
-    final center = Offset(x, y);
     final a = s.alpha * f;
     canvas.drawCircle(
-      center,
-      r * 2.6,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            const Color(0xFFFFFFFF).withValues(alpha: a),
-            const Color(0xFFFFFFFF).withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: center, radius: r * 2.6)),
-    );
-    canvas.drawCircle(
-      center,
+      Offset(x, y),
       r,
       Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: a),
     );

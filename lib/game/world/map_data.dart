@@ -255,7 +255,7 @@ List<LocationModel> buildTownLocations() => [
     w: 440,
     h: 280,
     color: 0xFFE6B8AF,
-    doorSide: 'top',
+    doorOffset: 32,
   ),
   const LocationModel(
     id: 'plaza',
@@ -275,7 +275,7 @@ List<LocationModel> buildTownLocations() => [
     w: 600,
     h: 335,
     color: 0xFFFFD966,
-    doorSide: 'top',
+    doorOffset: 50,
   ),
   // --- Band 4: bank row (doors face south), police included ---
   const LocationModel(
@@ -378,7 +378,7 @@ class TownDecoration {
 /// anything too close to a doorway is skipped so entrances stay walkable.
 List<TownDecoration> buildTownDecorations() {
   final out = <TownDecoration>[];
-  final doors = buildTownLocations().map((l) => l.x + l.w / 2).toList();
+  final doors = buildTownLocations().map((l) => l.doorX).toList();
 
   bool clearOfDoors(double x, {double margin = 170}) =>
       doors.every((dx) => (dx - x).abs() > margin);

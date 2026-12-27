@@ -1474,7 +1474,7 @@ List<_GroundSpec> _buildTownGround() {
   const width = 132.0;
   const reach = 150.0;
   for (final lot in buildTownLocations()) {
-    final doorX = lot.x + lot.w / 2;
+    final doorX = lot.doorX;
     final rect = lot.doorOnTop
         ? Rect.fromLTWH(doorX - width / 2, lot.y - reach, width, reach + 6)
         : Rect.fromLTWH(doorX - width / 2, lot.y + lot.h - 6, width, reach + 6);
