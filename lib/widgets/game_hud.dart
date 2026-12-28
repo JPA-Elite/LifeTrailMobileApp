@@ -171,7 +171,7 @@ class GameHud extends ConsumerWidget {
     if (currentWeather == null) {
       return _cardShell(child: clockColumn);
     }
-    // The right half of the card is a small weather tile: its own sky
+    // The right quarter of the card is a small weather tile: its own sky
     // background, icon and full label, so the weather reads at a glance
     // without sharing a line with the wallet balance.
     return _cardShell(
@@ -179,16 +179,16 @@ class GameHud extends ConsumerWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: clockColumn),
+            Expanded(flex: 3, child: clockColumn),
             const SizedBox(width: 6),
-            Expanded(child: _weatherTile(currentWeather)),
+            Expanded(flex: 1, child: _weatherTile(currentWeather)),
           ],
         ),
       ),
     );
   }
 
-  /// Weather block for the right 50% of the clock card: a themed sky
+  /// Weather block for the right 25% of the clock card: a themed sky
   /// gradient (warm sun, blue rain, pink spring...) with a soft glow,
   /// the weather icon and the full weather label.
   Widget _weatherTile(TownWeather kind) {
