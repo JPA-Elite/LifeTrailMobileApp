@@ -1391,8 +1391,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
               Positioned(
                 left: 0,
                 right: 0,
-                bottom: 104,
-                child: Center(child: SafeArea(top: false, child: rainPrompt)),
+                bottom: 8,
+                child: Center(
+                  child: SafeArea(
+                    top: false,
+                    minimum: const EdgeInsets.symmetric(horizontal: 8),
+                    child: rainPrompt,
+                  ),
+                ),
               ),
             if (_message.isNotEmpty)
               Positioned(
@@ -1567,14 +1573,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }) {
     return Container(
       key: key,
-      constraints: const BoxConstraints(maxWidth: 460),
-      padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
+      constraints: const BoxConstraints(maxWidth: 320),
+      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
       decoration: BoxDecoration(
-        color: const Color(0xE6214737),
-        borderRadius: BorderRadius.circular(22),
+        color: const Color(0xD9214737),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0x55FFFFFF), width: 1),
         boxShadow: const [
-          BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 3)),
+          BoxShadow(color: Colors.black38, blurRadius: 5, offset: Offset(0, 2)),
         ],
       ),
       child: Row(
@@ -1583,39 +1589,38 @@ class _GameScreenState extends ConsumerState<GameScreen>
           const Icon(
             Icons.beach_access_rounded,
             color: Color(0xFF9CD3FF),
-            size: 20,
+            size: 15,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 5),
           Flexible(
             child: Text(
               text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 5),
           Material(
             color: const Color(0xFF3E8FE0),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(11),
             child: InkWell(
               key: const ValueKey('rain_umbrella_action'),
               onTap: onTap,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(11),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 child: Text(
                   action,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.4,
+                    letterSpacing: 0.3,
                   ),
                 ),
               ),
