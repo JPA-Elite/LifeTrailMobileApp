@@ -14,7 +14,7 @@ import '../game/state/phone_state.dart';
 import '../game/world/interactable.dart';
 import '../game/world/mini_map_scene.dart';
 import '../services/game_data_service.dart';
-import '../services/save_service.dart';
+import '../services/auto_save_service.dart';
 import '../services/audio_service.dart';
 import 'atm_screen.dart';
 import '../game/world/map_data.dart';
@@ -73,7 +73,8 @@ class GameScreen extends ConsumerStatefulWidget {
   ConsumerState<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends ConsumerState<GameScreen> {
+class _GameScreenState extends ConsumerState<GameScreen>
+    with WidgetsBindingObserver {
   LifeGame? _game;
   Interactable? _nearest;
   bool _running = false;
@@ -86,7 +87,10 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   String? _error;
   bool _hailReady = false;
   bool _rideDialogOpen = false;
-  final _save = PrefsSaveService();
+  late final AutoSaveService _autoSave;
+  Timer? _autoSaveTick;
+  bool _autoSaveStarted = false;
+  bool _exiting = false;
 
   /// Sleep transition: fades the whole screen to black, advances to next
   /// morning, then fades back. While [_sleeping] the overlay blocks input.
@@ -190,8 +194,37 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _messageTimer?.cancel();
+    _autoSaveTick?.cancel();
+    if (_autoSaveStarted) {
+      // Best-effort final save for routes that leave without pressing Exit.
+      if (!_exiting) unawaited(_autoSave.saveNow());
+      _autoSave.stop();
+    }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (_autoSaveStarted) unawaited(_autoSave.saveNow());
+    }
+  }
+
+  /// Starts background saving after the saved world state (if any) has been
+  /// restored, so a default spawn can never overwrite the real save.
+  void _startAutoSave() {
+    if (_autoSaveStarted) return;
+    _autoSaveStarted = true;
+    _autoSave.start();
+    _autoSaveTick?.cancel();
+    _autoSaveTick = Timer.periodic(const Duration(seconds: 3), (_) {
+      _autoSave.onPositionTick();
+    });
   }
 
   /// Frame-safe setState for game-engine callbacks (nearest-changed,
@@ -327,6 +360,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    WidgetsBinding.instance.addObserver(this);
+    _autoSave = AutoSaveService(
+      ref.read(gameStateProvider),
+      () => _game?.saveWorldState(),
+    );
     // Register schedule-sync listener once (not inside build).
     ref.listenManual<GameState>(gameStateProvider, (prev, next) {
       if (prev?.time.minutes != next.time.minutes ||
@@ -372,7 +410,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             ref.read(gameStateProvider).buildingBlockedMessage(id),
         onEnterLocation: _handleEnterLocation,
         onOpenLocationMenu: (id) => _syncState(() => _locationSheet = id),
-        onLeftLocation: (id) => _syncState(() => _locationSheet = null),
+        onLeftLocation: (id) {
+          ref.read(gameStateProvider).setCurrentLocation('town');
+          _syncState(() => _locationSheet = null);
+          unawaited(_autoSave.saveNow());
+        },
         onTalkTo: _talkTo,
         onMessage: (m) => _flashMessage(m),
         onSitDown: _performSitDown,
@@ -434,8 +476,15 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       final game = _game;
       if (!mounted) return;
       if (game != null && game.isReady) {
-        _refreshNpcMarkers();
         final gs = ref.read(gameStateProvider);
+        final resume = gs.resumeWorld;
+        if (resume != null) {
+          await game.restoreWorldState(resume);
+          if (!mounted) return;
+          gs.clearResumeWorld();
+        }
+        _startAutoSave();
+        _refreshNpcMarkers();
         game.setDayPeriod(gs.time.period);
         game.setGameDay(gs.time.day);
         game.setGameClock(gs.time.day, gs.time.minutes);
@@ -971,6 +1020,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final gs = ref.read(gameStateProvider);
     AudioService().sleep();
     gs.sleep();
+    unawaited(_autoSave.saveNow());
     _refreshNpcMarkers();
     // Hold black briefly while the clock/HUD already show morning behind it.
     await Future.delayed(const Duration(milliseconds: 500));
@@ -1131,51 +1181,27 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     await _game?.exitLocation();
   }
 
-  Future<void> _quickSave() async {
-    final gs = ref.read(gameStateProvider);
-    final snap = gs.snapshot();
-    await _save.saveGame(
-      'slot1',
-      buildSaveData(
-        player: snap.player,
-        time: snap.time,
-        npcs: snap.npcs,
-        quests: snap.quests,
-        flags: snap.flags,
-        inventory: snap.inventory,
-        weather: snap.weather,
-        chapter: snap.chapter,
-      ),
-    );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.check_circle, color: Color(0xFF9CCC65)),
-              SizedBox(width: 10),
-              Text(
-                'Game saved (Slot 1)',
-                style: TextStyle(color: Colors.white),
-              ),
-            ],
-          ),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          backgroundColor: const Color(0xFF2F3A2E),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+  /// Saves the latest progress and leaves the gameplay session for the
+  /// intro screen. The automatic save makes a confirmation dialog needless.
+  Future<void> _exitToMenu() async {
+    if (_exiting) return;
+    _exiting = true;
+    _autoSaveTick?.cancel();
+    if (_autoSaveStarted) {
+      await _autoSave.saveNow();
     }
+    _autoSave.stop();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
   }
 
   void _handleEnterLocation(String id) {
     // Stepping through a door costs a short 20 minutes of travel/settling.
     // Venue actions carry their own time cost, so entry no longer eats hours.
     final gs = ref.read(gameStateProvider);
+    gs.setCurrentLocation(id);
     gs.registerBuildingEntry();
+    unawaited(_autoSave.saveNow());
     _refreshNpcMarkers();
     _game?.setDayPeriod(gs.time.period);
     _game?.setGameDay(gs.time.day);
@@ -1200,7 +1226,12 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       game.setPlayerOutfit(gs.player.shirtIndex, gs.player.shortsIndex);
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) unawaited(_exitToMenu());
+      },
+      child: Scaffold(
       extendBody: true,
       extendBodyBehindAppBar: true,
       resizeToAvoidBottomInset: false,
@@ -1254,7 +1285,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
           // enough to read at a glance, and the HUD stays out of the way.
           // (The full map is still one tap away via Phone > Map.)
           GameHud(
-            onSave: _quickSave,
+            onExit: _exitToMenu,
             weather: _weather,
             belowLeft: _leftControls(game),
             belowRight: (game != null && !game.isInsideBuilding)
@@ -1402,6 +1433,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

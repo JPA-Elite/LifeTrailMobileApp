@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/state/game_state.dart';
 import 'package:lifetrail/models/game_time.dart';
 import 'package:lifetrail/models/player_model.dart';
+import 'package:lifetrail/screens/about_screen.dart';
+import 'package:lifetrail/screens/legal_screens.dart';
 import 'package:lifetrail/screens/settings_screen.dart';
 import 'package:lifetrail/services/audio_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,7 +22,18 @@ void main() {
 
   Future<void> pumpSettings(WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: SettingsScreen())),
+      ProviderScope(
+        child: MaterialApp(
+          initialRoute: '/settings',
+          routes: {
+            '/': (_) => const Scaffold(body: Center(child: Text('Main menu'))),
+            '/settings': (_) => const SettingsScreen(),
+            '/about': (_) => const AboutScreen(),
+            '/terms': (_) => const TermsOfServiceScreen(),
+            '/privacy': (_) => const PrivacyPolicyScreen(),
+          },
+        ),
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -37,11 +50,36 @@ void main() {
     expect(prefs.getBool(AudioService.prefsKey), isFalse);
   });
 
-  testWidgets('about tab shows the loaded life stats', (tester) async {
+  testWidgets('settings shows game content directly with no tabs', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'lifetrail_save_slot1': jsonEncode({
+        'player': {'money': 500},
+        'time': {'day': 2, 'minutes': 420},
+      }),
+    });
     await pumpSettings(tester);
 
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.byType(TabBarView), findsNothing);
+    expect(find.text('Game'), findsNothing);
+    expect(find.byKey(const ValueKey('settings_sound')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings_autosave')), findsOneWidget);
+    expect(find.text('Automatic saving'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings_slot_slot1')), findsNothing);
+    expect(find.text('Slot 1'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('about page shows the loaded life stats', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: AboutScreen())),
+    );
+    await tester.pumpAndSettle();
+
     final container = ProviderScope.containerOf(
-      tester.element(find.byType(SettingsScreen)),
+      tester.element(find.byType(AboutScreen)),
     );
     container
         .read(gameStateProvider)
@@ -55,88 +93,64 @@ void main() {
         );
     await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey('settings_tab_about')));
-    await tester.pumpAndSettle();
-
     expect(find.text('YOUR LIFE SO FAR'), findsOneWidget);
     expect(find.text('77/100'), findsOneWidget);
     expect(find.text('42/100'), findsOneWidget);
     expect(find.text('\$1,234'), findsOneWidget);
     expect(find.text('Day'), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings_about_no_game')), findsNothing);
+    expect(find.byKey(const ValueKey('about_no_game')), findsNothing);
   });
 
-  testWidgets('terms tab carries local-only privacy text', (tester) async {
+  testWidgets('About, Terms, and Privacy entries open their pages', (
+    tester,
+  ) async {
     await pumpSettings(tester);
 
-    await tester.tap(find.byKey(const ValueKey('settings_tab_terms')));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings_about')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_about')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AboutScreen), findsOneWidget);
+    expect(find.text('YOUR LIFE SO FAR'), findsOneWidget);
+
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('settings_terms_title')), findsOneWidget);
-    final termsList = find.descendant(
-      of: find.byType(ListView),
-      matching: find.byType(Scrollable),
-    );
     await tester.scrollUntilVisible(
-      find.text('4. Privacy'),
-      220,
-      scrollable: termsList.first,
+      find.byKey(const ValueKey('settings_terms')),
+      150,
+      scrollable: find.byType(Scrollable).first,
     );
+    await tester.tap(find.byKey(const ValueKey('settings_terms')));
     await tester.pumpAndSettle();
-    expect(find.text('4. Privacy'), findsOneWidget);
-    expect(
-      find.textContaining('does not collect personal information'),
-      findsOneWidget,
+    expect(find.byKey(const ValueKey('settings_terms_title')), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings_privacy')),
+      150,
+      scrollable: find.byType(Scrollable).first,
     );
+    await tester.tap(find.byKey(const ValueKey('settings_privacy')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('privacy_policy_title')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('deleting a save slot removes only that slot', (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'lifetrail_save_slot1': jsonEncode({
-        'player': {'money': 500},
-        'time': {'day': 2, 'minutes': 420},
-      }),
-      'lifetrail_save_slot2': jsonEncode({
-        'player': {'money': 900},
-        'time': {'day': 5, 'minutes': 600},
-      }),
-    });
-    await pumpSettings(tester);
-
-    expect(find.byKey(const ValueKey('settings_slot_slot1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings_slot_slot2')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('settings_delete_slot1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings_confirm_delete')));
-    await tester.pumpAndSettle();
-
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.containsKey('lifetrail_save_slot1'), isFalse);
-    expect(prefs.containsKey('lifetrail_save_slot2'), isTrue);
-  });
-
-  testWidgets('reset all clears every slot and returns to the menu', (
+  testWidgets('reset all clears the auto save and legacy slots', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
+      'lifetrail_autosave': jsonEncode({'player': {}, 'time': {}}),
       'lifetrail_save_slot1': jsonEncode({'player': {}, 'time': {}}),
       'lifetrail_save_slot2': jsonEncode({'player': {}, 'time': {}}),
-      'lifetrail_save_slot3': jsonEncode({'player': {}, 'time': {}}),
     });
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          initialRoute: '/settings',
-          routes: {
-            '/': (_) => const Scaffold(body: Center(child: Text('Main menu'))),
-            '/settings': (_) => const SettingsScreen(),
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpSettings(tester);
 
     await tester.tap(find.byKey(const ValueKey('settings_reset')));
     await tester.pumpAndSettle();
@@ -144,6 +158,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('lifetrail_autosave'), isFalse);
     for (final slot in ['slot1', 'slot2', 'slot3']) {
       expect(prefs.containsKey('lifetrail_save_$slot'), isFalse);
     }
@@ -160,7 +175,11 @@ void main() {
     await pumpSettings(tester);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byKey(const ValueKey('settings_tab_terms')));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings_privacy')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

@@ -24,6 +24,10 @@ class GameState extends ChangeNotifier {
   String weather = WeatherKind.sunny;
   int chapter = 1;
 
+  /// Saved world state handed to the next [LifeGame] boot so Continue can
+  /// resume at the saved position, heading and view mode. Null for a new game.
+  WorldSaveState? resumeWorld;
+
   bool _loaded = false;
   bool get isLoaded => _loaded;
 
@@ -36,6 +40,7 @@ class GameState extends ChangeNotifier {
     required List<InventoryStack> inventory,
     String weather = 'sunny',
     int chapter = 1,
+    WorldSaveState? resumeWorld,
   }) {
     this.player = player;
     this.time = time;
@@ -45,6 +50,7 @@ class GameState extends ChangeNotifier {
     this.inventory = inventory;
     this.weather = weather;
     this.chapter = chapter;
+    this.resumeWorld = resumeWorld;
     _loaded = true;
     // Custom plates encode their stats in the inventory item id. Re-register
     // those item definitions after loading so the table and inventory can
@@ -195,9 +201,8 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears the in-memory session after "Reset all progress" deletes every
-  /// save slot. The menu sees an unloaded state again, so Continue is disabled
-  /// until a new game starts.
+  /// Clears the in-memory session after "Reset all progress" deletes the
+  /// automatic save. The next Continue tap starts a new game.
   void reset() {
     player = const PlayerModel();
     time = GameTime.morning(1);
@@ -207,7 +212,23 @@ class GameState extends ChangeNotifier {
     inventory = [];
     weather = WeatherKind.sunny;
     chapter = 1;
+    resumeWorld = null;
     _loaded = false;
+    notifyListeners();
+  }
+
+  /// Drops the pending world restore once LifeGame has applied it.
+  void clearResumeWorld() {
+    if (resumeWorld == null) return;
+    resumeWorld = null;
+    notifyListeners();
+  }
+
+  /// Tracks where the player currently is (a building id or `town`), so the
+  /// saved player record matches the saved world state.
+  void setCurrentLocation(String locationId) {
+    if (player.locationId == locationId) return;
+    player = player.copyWith(locationId: locationId);
     notifyListeners();
   }
 

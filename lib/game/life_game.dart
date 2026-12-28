@@ -19,6 +19,7 @@ import 'systems/transport_system.dart';
 import 'view/first_person_view.dart';
 import 'view/joystick_skin.dart';
 import 'weather.dart';
+import 'state/game_snapshot.dart';
 import 'world/pedestrian.dart' show insideMessageFor;
 
 class LifeGame extends FlameGame {
@@ -628,6 +629,104 @@ class LifeGame extends FlameGame {
       cam.add(delta * ((distance - _followDeadzone) / distance));
     }
     camera.viewfinder.position = cam;
+  }
+
+  /// Captures the player's world state for the automatic save: active scene,
+  /// coordinates, heading, look tilt and view mode.
+  Map<String, dynamic>? saveWorldState() {
+    final hero = player;
+    if (hero == null) return null;
+    return WorldSaveState(
+      interiorId: _interiorId,
+      x: double.parse(hero.position.x.toStringAsFixed(2)),
+      y: double.parse(hero.position.y.toStringAsFixed(2)),
+      yaw: double.parse(
+        (firstPerson ? viewYaw : hero.facingYaw).toStringAsFixed(4),
+      ),
+      pitch: double.parse(viewPitch.toStringAsFixed(4)),
+      firstPerson: firstPerson,
+    ).toJson();
+  }
+
+  /// Restores a saved world state after [onLoad] (Continue). Unlike
+  /// [enterLocation], this bypasses opening-hours checks so a save made inside
+  /// a building always resumes inside that same room.
+  Future<void> restoreWorldState(WorldSaveState? saved) async {
+    final hero = player;
+    final townWorld = town;
+    if (saved == null || hero == null || townWorld == null || !isLoaded) {
+      return;
+    }
+    final interiorId = saved.interiorId;
+    final yaw = saved.yaw != null && saved.yaw!.isFinite ? saved.yaw! : 0.0;
+    final pitch = saved.pitch == null || !saved.pitch!.isFinite
+        ? 0.0
+        : saved.pitch!.clamp(-maxViewPitch, maxViewPitch).toDouble();
+    _autoEnterBuildingId = null;
+    _autoEnterTime = 0;
+    _entryIntentId = null;
+    _entryIntentTime = 0;
+    try {
+      if (interiorId != null) {
+        final layout = buildInterior(interiorId, day: gameDay);
+        final visitors = _buildInteriorVisitors(townWorld, layout);
+        final interior = InteriorWorld(
+          layout: layout,
+          onNearestChanged: _handleNearest,
+          visitors: visitors,
+        );
+        _interiorId = layout.id;
+        _activeWorld = interior;
+        miniMapScene.value = buildMiniMapScene(layout.id);
+        world = interior;
+        townWorld.playerPosition = null;
+        final spawn = saved.hasPosition
+            ? Vector2(saved.x!, saved.y!)
+            : interior.entrySpawn;
+        hero.position = spawn;
+        hero.previousPosition.setFrom(spawn);
+        hero.moveInput = Vector2.zero();
+        _snapViewYaw(yaw);
+        setViewPitch(pitch);
+        await interior.add(hero);
+        _applyCameraBounds(interior);
+        _followPlayer(instant: true);
+        _handleNearest(null);
+        if (firstPerson != saved.firstPerson) {
+          setFirstPerson(saved.firstPerson);
+        }
+        return;
+      }
+      final spawn = saved.hasPosition
+          ? Vector2(saved.x!, saved.y!)
+          : townWorld.doorSpawn('home');
+      hero.position = spawn;
+      hero.previousPosition.setFrom(spawn);
+      hero.moveInput = Vector2.zero();
+      _snapViewYaw(yaw);
+      setViewPitch(pitch);
+      _applyCameraBounds(townWorld);
+      _followPlayer(instant: true);
+      _handleNearest(null);
+      if (firstPerson != saved.firstPerson) {
+        setFirstPerson(saved.firstPerson);
+      }
+    } catch (_) {
+      // Unknown building id or malformed save: fall back to the town
+      // doorstep instead of leaving the session in a broken scene.
+      _interiorId = null;
+      _activeWorld = townWorld;
+      miniMapScene.value = buildMiniMapScene(null);
+      world = townWorld;
+      final spawn = townWorld.doorSpawn('home');
+      hero.position = spawn;
+      hero.previousPosition.setFrom(spawn);
+      hero.moveInput = Vector2.zero();
+      _snapViewYaw(0);
+      _applyCameraBounds(townWorld);
+      _followPlayer(instant: true);
+      _handleNearest(null);
+    }
   }
 
   void _handleNearest(Interactable? value) {

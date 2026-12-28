@@ -13,7 +13,8 @@ const Color _hudBorder = Color(0x33FFFFFF);
 const Color _hudGold = Color(0xFFFFD966);
 
 class GameHud extends ConsumerWidget {
-  final VoidCallback? onSave;
+  /// Saves and returns to the intro screen (wired to GameScreen._exitToMenu).
+  final VoidCallback? onExit;
 
   /// Optional widget tucked under the cards and aligned to the left,
   /// separated by the same 6px gap used between the three cards.
@@ -28,7 +29,7 @@ class GameHud extends ConsumerWidget {
 
   const GameHud({
     super.key,
-    this.onSave,
+    this.onExit,
     this.belowLeft,
     this.belowRight,
     this.weather,
@@ -229,11 +230,7 @@ class GameHud extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    _weatherIcon(kind),
-                    color: Colors.white,
-                    size: 17,
-                  ),
+                  Icon(_weatherIcon(kind), color: Colors.white, size: 17),
                   const SizedBox(height: 2),
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -300,9 +297,10 @@ class GameHud extends ConsumerWidget {
   Widget _skillsCard(GameState state) {
     return _cardShell(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
+            flex: onExit == null ? 1 : 3,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -342,32 +340,83 @@ class GameHud extends ConsumerWidget {
               ],
             ),
           ),
-          if (onSave != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: InkWell(
-                onTap: onSave,
+          if (onExit != null) ...[
+            const SizedBox(width: 6),
+            Expanded(flex: 1, child: _exitTile()),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Exit control sized like the weather tile in the first card: it fills
+  /// the right quarter of the skills card and the full inner card height.
+  Widget _exitTile() {
+    return Semantics(
+      button: true,
+      label: 'Exit game and save progress',
+      child: Tooltip(
+        message: 'Save and Exit',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('hud_exit'),
+            onTap: onExit,
+            borderRadius: BorderRadius.circular(10),
+            splashColor: const Color(0x44FFD966),
+            highlightColor: const Color(0x22FFD966),
+            child: Ink(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0x40FFD966), Color(0x1FFFFFFF)],
+                ),
                 borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0x33FFD966), Color(0x18FFFFFF)],
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x55FFD966)),
-                  ),
-                  child: const Icon(
-                    Icons.save_rounded,
-                    color: _hudGold,
-                    size: 15,
+                border: Border.all(color: const Color(0x66FFD966)),
+              ),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.logout_rounded,
+                        color: _hudGold,
+                        size: 17,
+                      ),
+                      const SizedBox(height: 2),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Exit',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(
+                            color: _hudGold,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            height: 1.0,
+                            shadows: [
+                              Shadow(
+                                color: Color(0x66000000),
+                                blurRadius: 2,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }

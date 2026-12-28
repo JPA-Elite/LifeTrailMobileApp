@@ -6,76 +6,116 @@ import '../models/npc_model.dart';
 import '../models/quest_model.dart';
 import '../models/item_model.dart';
 
+/// Version of the save file format written by [buildSaveData].
+///
+/// 1 = original slot format (player, time, npcs, quests, flags, inventory,
+///     weather, chapter, savedAt).
+/// 2 = single automatic save with [WorldSaveState] (position, heading,
+///     current interior, view mode) and the version field.
+const int kSaveDataVersion = 2;
+
 abstract class SaveService {
-  Future<void> saveGame(String slot, Map<String, dynamic> data);
-  Future<Map<String, dynamic>?> loadGame(String slot);
-  Future<bool> hasSave(String slot);
-  Future<void> deleteSave(String slot);
-  Future<List<Map<String, dynamic>>> slotSummaries();
+  Future<void> saveGame(Map<String, dynamic> data);
+  Future<Map<String, dynamic>?> loadGame();
+  Future<bool> hasSave();
+
+  /// True when any save record exists, even if it cannot be decoded.
+  Future<bool> hasStoredData();
+  Future<void> deleteSave();
 }
 
+/// Stores one automatic save in [SharedPreferences].
+///
+/// Writes go to [pendingKey] first, then to [autoKey], so a crash between the
+/// two writes still leaves a valid copy behind. Older builds saved into
+/// `lifetrail_save_slot1..3`; [loadGame] migrates the most recent readable
+/// legacy slot once and removes the old keys so only one record remains.
 class PrefsSaveService implements SaveService {
-  static const _prefix = 'lifetrail_save_';
-  static const slots = ['slot1', 'slot2', 'slot3'];
+  static const autoKey = 'lifetrail_autosave';
+  static const pendingKey = 'lifetrail_autosave_pending';
+  static const legacyPrefix = 'lifetrail_save_';
+  static const legacySlots = ['slot1', 'slot2', 'slot3'];
 
   @override
-  Future<void> saveGame(String slot, Map<String, dynamic> data) async {
+  Future<void> saveGame(Map<String, dynamic> data) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('$_prefix$slot', json.encode(data));
+    final payload = json.encode(data);
+    await prefs.setString(pendingKey, payload);
+    await prefs.setString(autoKey, payload);
+    await prefs.remove(pendingKey);
   }
 
   @override
-  Future<Map<String, dynamic>?> loadGame(String slot) async {
+  Future<Map<String, dynamic>?> loadGame() async {
+    final prefs = await SharedPreferences.getInstance();
+    final main = _decode(prefs.getString(autoKey));
+    if (main != null) return main;
+    final pending = _decode(prefs.getString(pendingKey));
+    if (pending != null) return pending;
+    return _migrateLegacy(prefs);
+  }
+
+  Future<Map<String, dynamic>?> _migrateLegacy(SharedPreferences prefs) async {
+    Map<String, dynamic>? best;
+    DateTime? bestAt;
+    for (final slot in legacySlots) {
+      final data = _decode(prefs.getString('$legacyPrefix$slot'));
+      if (data == null) continue;
+      final parsed = DateTime.tryParse(data['savedAt'] as String? ?? '');
+      final at = parsed ?? DateTime.fromMillisecondsSinceEpoch(0);
+      if (best == null || bestAt == null || at.isAfter(bestAt)) {
+        best = data;
+        bestAt = at;
+      }
+    }
+    if (best == null) return null;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_prefix$slot');
-      if (raw == null) return null;
-      return Map<String, dynamic>.from(json.decode(raw) as Map);
+      await prefs.setString(autoKey, json.encode(best));
+      for (final slot in legacySlots) {
+        await prefs.remove('$legacyPrefix$slot');
+      }
+    } catch (_) {
+      // Migration is best-effort; the returned data still lets the player
+      // continue, and the next automatic save writes the new key.
+    }
+    return best;
+  }
+
+  Map<String, dynamic>? _decode(String? raw) {
+    if (raw == null) return null;
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return null;
+      final data = Map<String, dynamic>.from(decoded);
+      final version = (data['version'] as num?)?.toInt() ?? 1;
+      if (version < 1 || version > kSaveDataVersion) return null;
+      if (data['player'] is! Map || data['time'] is! Map) return null;
+      return data;
     } catch (_) {
       return null;
     }
   }
 
   @override
-  Future<bool> hasSave(String slot) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.containsKey('$_prefix$slot');
-  }
+  Future<bool> hasSave() async => (await loadGame()) != null;
 
   @override
-  Future<void> deleteSave(String slot) async {
+  Future<bool> hasStoredData() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('$_prefix$slot');
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> slotSummaries() async {
-    final out = <Map<String, dynamic>>[];
-    for (final slot in slots) {
-      final data = await loadGame(slot);
-      if (data == null) {
-        out.add({'slot': slot, 'empty': true});
-      } else {
-        try {
-          final player = PlayerModel.fromJson(
-            Map<String, dynamic>.from(data['player'] as Map),
-          );
-          final time = GameTime.fromJson(
-            Map<String, dynamic>.from(data['time'] as Map),
-          );
-          out.add({
-            'slot': slot,
-            'empty': false,
-            'day': time.day,
-            'money': player.money,
-            'chapter': data['chapter'] ?? 1,
-          });
-        } catch (_) {
-          out.add({'slot': slot, 'empty': true, 'corrupt': true});
-        }
-      }
+    if (prefs.containsKey(autoKey) || prefs.containsKey(pendingKey)) {
+      return true;
     }
-    return out;
+    return legacySlots.any((s) => prefs.containsKey('$legacyPrefix$s'));
+  }
+
+  @override
+  Future<void> deleteSave() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(autoKey);
+    await prefs.remove(pendingKey);
+    for (final slot in legacySlots) {
+      await prefs.remove('$legacyPrefix$slot');
+    }
   }
 }
 
@@ -88,7 +128,10 @@ Map<String, dynamic> buildSaveData({
   required List<InventoryStack> inventory,
   required String weather,
   required int chapter,
+  Map<String, dynamic>? world,
+  int version = kSaveDataVersion,
 }) => {
+  'version': version,
   'player': player.toJson(),
   'time': time.toJson(),
   'npcs': npcs.map((k, v) => MapEntry(k, v.relationship)),
@@ -97,5 +140,6 @@ Map<String, dynamic> buildSaveData({
   'inventory': inventory.map((e) => e.toJson()).toList(),
   'weather': weather,
   'chapter': chapter,
+  'world': ?world,
   'savedAt': DateTime.now().toIso8601String(),
 };
