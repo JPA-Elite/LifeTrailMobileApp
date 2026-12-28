@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import '../player/stick_figure.dart';
+import 'umbrella.dart';
 
 /// What a townsperson is doing instead of walking right now.
 enum PedestrianAction {
@@ -39,6 +40,26 @@ class Pedestrian extends PositionComponent {
 
   /// Some townspeople jog instead of strolling.
   final bool runner;
+
+  /// This townsperson's own umbrella: colours, pattern and canopy size.
+  final UmbrellaDesign umbrella;
+
+  /// Rain and wind exposure (0..1), fed by TownWorld from the weather.
+  double _rain = 0;
+  double _wind = 0;
+
+  /// Umbrella state: 0 = stowed/closed, 1 = open overhead. Eases toward the
+  /// weather so people open up when rain starts and close when it stops.
+  double _umbrella = 0;
+
+  /// Canopy lean from walking direction and wind (-1..1).
+  double _umbrellaTilt = 0;
+  double _umbrellaClock = 0;
+  final double _umbrellaPhase;
+
+  /// How long someone lingers inside a building (set when they step in).
+  String? _insideLocationId;
+  String _insideActivity = '';
 
   /// Position at the start of the current frame, for stable collision.
   final Vector2 previousPosition = Vector2.zero();
@@ -96,7 +117,9 @@ class Pedestrian extends PositionComponent {
     this.walkSpeed = 70,
     this.variant = 0,
     this.runner = false,
-  }) : target = target.clone(),
+  }) : umbrella = UmbrellaDesign.fromSeed(random.nextInt(1 << 20)),
+       _umbrellaPhase = random.nextDouble() * pi * 2,
+       target = target.clone(),
        super(
          position: spawn,
          size: Vector2(kHeight * 44 / 96, kHeight),
@@ -106,10 +129,32 @@ class Pedestrian extends PositionComponent {
     previousPosition.setFrom(spawn);
   }
 
+  /// Umbrella opening amount (0 stowed .. 1 fully open overhead).
+  double get umbrellaOpen => _umbrella;
+
+  /// Canopy lean from walking direction and wind (-1..1).
+  double get umbrellaTilt => _umbrellaTilt;
+
+  /// Gentle wind bob for the canopy.
+  double get umbrellaSway =>
+      sin(_umbrellaClock * 2.3 + _umbrellaPhase) *
+      (0.35 + _wind * 0.9);
+
+  /// True while the umbrella is up (used to move the speech bubble clear).
+  bool get hasUmbrellaUp => _umbrella > 0.2;
+
+  /// Told by TownWorld each frame how hard it is raining and blowing.
+  void setWeatherExposure({required double rain, required double wind}) {
+    _rain = rain;
+    _wind = wind;
+  }
+
   bool get hasArrived => position.distanceTo(target) < 14;
 
-  /// Current ground speed in world units per second.
-  double get currentSpeed => walkSpeed * (runner ? 1.85 : 1.0);
+  /// Current ground speed in world units per second. People hurry a little
+  /// when rain starts, even with an umbrella up.
+  double get currentSpeed =>
+      walkSpeed * (runner ? 1.85 : 1.0) * (_umbrella > 0.5 ? 1.12 : 1.0);
 
   /// Pose of the walk cycle, used by the first-person view to draw this
   /// person as a billboard with the same animation as the top-down sprite.
@@ -148,6 +193,15 @@ class Pedestrian extends PositionComponent {
   bool get isSitting => _sitting;
   bool get isHeadingToSeat => _headingToSeat;
   bool get isHeadingToDoor => _headingToDoor;
+
+  /// Building this townsperson is currently inside, or null when outside.
+  String? get insideLocationId => _hidden ? _insideLocationId : null;
+
+  /// What they are doing inside the building (shopping, browsing, etc.).
+  String get insideActivity => _hidden ? _insideActivity : '';
+
+  /// Building this townsperson is walking toward, or null.
+  String? get targetBuildingId => _headingToDoor ? _insideLocationId : null;
 
   /// True once when a sit or building visit ends, so [TownWorld] can pick the
   /// next thing to do.
@@ -205,12 +259,18 @@ class Pedestrian extends PositionComponent {
     paused = false;
   }
 
-  /// Sends the walker to [doorPoint] to go inside a building.
-  void goEnterBuilding(Vector2 doorPoint) {
+  /// Sends the walker to [doorPoint] to go inside building [buildingId].
+  void goEnterBuilding(Vector2 doorPoint, {String? buildingId}) {
     target = doorPoint.clone();
     _headingToDoor = true;
     _headingToSeat = false;
     _sitting = false;
+    _insideLocationId = buildingId;
+    _insideActivity = buildingId == null
+        ? ''
+        : insideActivitiesFor(buildingId)[random.nextInt(
+            insideActivitiesFor(buildingId).length,
+          )];
     _action = PedestrianAction.none;
     _actionTime = 0;
     paused = false;
@@ -233,6 +293,8 @@ class Pedestrian extends PositionComponent {
     _headingToDoor = false;
     _headingToSeat = false;
     _sitting = false;
+    _insideLocationId = null;
+    _insideActivity = '';
     paused = false;
   }
 
@@ -357,9 +419,26 @@ class Pedestrian extends PositionComponent {
     target = position.clone();
   }
 
+  /// Eases the umbrella open in rain and stowed when it stops. The hand
+  /// raises with the same value, so opening and closing read as natural.
+  void _updateUmbrella(double dt) {
+    _umbrellaClock += dt;
+    final wantOpen = _rain > 0.35 && !_hidden && !_sitting && _hitTime <= 0;
+    final target = wantOpen ? 1.0 : 0.0;
+    final rate = wantOpen ? 1.6 : 2.2;
+    if (_umbrella < target) {
+      _umbrella = min(target, _umbrella + dt * rate);
+    } else if (_umbrella > target) {
+      _umbrella = max(target, _umbrella - dt * rate);
+    }
+    final tiltTarget = ((_dirX * 0.5) + _wind * 0.6).clamp(-1.0, 1.0);
+    _umbrellaTilt += (tiltTarget - _umbrellaTilt) * (dt * 3.5).clamp(0.0, 1.0);
+  }
+
   @override
   void update(double dt) {
     previousPosition.setFrom(position);
+    _updateUmbrella(dt);
     if (_cooldown > 0) _cooldown = max(0, _cooldown - dt);
     if (_speechTime > 0) _speechTime = max(0, _speechTime - dt);
 
@@ -373,13 +452,16 @@ class Pedestrian extends PositionComponent {
       return;
     }
 
-    // Visiting a building: stay hidden inside, then come back out.
+    // Visiting a building: stay inside with an activity for a while, then
+    // come back out of the same door.
     if (_hidden) {
       _insideTimer -= dt;
       _stride += (0 - _stride) * (dt * 10).clamp(0.0, 1.0);
       _idle += dt * 2.2;
       if (_insideTimer <= 0) {
         _hidden = false;
+        _insideLocationId = null;
+        _insideActivity = '';
         _needsNewTarget = true;
       }
       super.update(dt);
@@ -433,11 +515,11 @@ class Pedestrian extends PositionComponent {
       _phase += dt * (runner ? 13.5 : 8.4);
     }
 
-    // Reached the door point: step inside.
+    // Reached the door point: step inside and stay for a varied visit.
     if (_headingToDoor && position.distanceTo(target) <= 14) {
       _headingToDoor = false;
       _hidden = true;
-      _insideTimer = 4 + random.nextDouble() * 9;
+      _insideTimer = 7 + random.nextDouble() * 12;
       _stride += (0 - _stride) * (dt * 10).clamp(0.0, 1.0);
       _idle += dt * 2.2;
       super.update(dt);
@@ -469,7 +551,7 @@ class Pedestrian extends PositionComponent {
   void enterNow() {
     _headingToDoor = false;
     _hidden = true;
-    _insideTimer = 4 + random.nextDouble() * 9;
+    _insideTimer = 7 + random.nextDouble() * 12;
     _stride = 0;
   }
 
@@ -525,11 +607,23 @@ class Pedestrian extends PositionComponent {
       handshake: handshakeAmount,
       phone: phoneAmount,
       stretch: stretchAmount,
+      umbrella: _umbrella,
       shirt: shirt,
       skin: skin,
       hair: hair,
       variant: variant,
     );
+    if (_umbrella > 0.02) {
+      paintUmbrella(
+        canvas,
+        width: size.x,
+        height: size.y,
+        design: umbrella,
+        open: _umbrella,
+        tilt: _umbrellaTilt,
+        sway: umbrellaSway,
+      );
+    }
     if (speech.isNotEmpty) _drawSpeechBubble(canvas, speech);
   }
 
@@ -550,7 +644,8 @@ class Pedestrian extends PositionComponent {
     final w = tp.width + 10;
     final h = tp.height + 6;
     final cx = size.x / 2;
-    final top = -h - 8;
+    // Lift the bubble above the open umbrella so the two never overlap.
+    final top = -h - 8 - (_umbrella * 22);
     final rect = RRect.fromRectAndRadius(
       Rect.fromLTWH(cx - w / 2, top, w, h),
       const Radius.circular(6),
@@ -573,3 +668,38 @@ class Pedestrian extends PositionComponent {
     tp.paint(canvas, Offset(cx - tp.width / 2, top + 3));
   }
 }
+
+/// Contextual things a townsperson might do inside [buildingId]. Used when
+/// someone decides to visit a building, and shown in their interior line.
+const Map<String, List<String>> _insideActivities = {
+  'repair': ['waiting for a repair', 'browsing tools', 'chatting with the mechanic'],
+  'bookstore': ['browsing books', 'reading a few pages', 'buying a notebook'],
+  'supermarket': ['grocery shopping', 'comparing prices', 'paying at the counter'],
+  'pizzahut': ['ordering a pizza', 'eating a slice', 'chatting with friends'],
+  'hospital': ['waiting at the clinic', 'visiting a patient', 'buying medicine'],
+  'restaurant': ['eating a meal', 'ordering food', 'chatting at a table'],
+  'laundry': ['doing laundry', 'waiting for a wash', 'folding clothes'],
+  'school': ['attending class', 'studying in the library', 'chatting in the hall'],
+  'church': ['praying', 'sitting quietly', 'lighting a candle'],
+  'park': ['strolling in the park', 'sitting on a bench', 'watching the birds'],
+  'home': ['visiting', 'resting for a moment', 'chatting'],
+  'plaza': ['strolling around the plaza', 'sitting by the fountain', 'meeting friends'],
+  'workplace': ['ordering coffee', 'sitting at the café', 'working on a laptop'],
+  'bank': ['depositing money', 'waiting in line', 'talking to the teller'],
+  'mall': ['shopping', 'browsing shops', 'trying on clothes'],
+  'police': ['filing a report', 'asking for help', 'waiting at the desk'],
+  'computer': ['browsing the net', 'printing a document', 'chatting online'],
+  'amusement': ['riding rides', 'playing games', 'buying snacks'],
+  'beach': ['swimming', 'relaxing on the sand', 'walking by the water'],
+  'fishing': ['fishing', 'waiting for a bite', 'resting by the water'],
+  'hotel': ['checking in', 'resting in a room', 'asking at the desk'],
+};
+
+/// Activities for a building; falls back to a generic list.
+List<String> insideActivitiesFor(String buildingId) =>
+    _insideActivities[buildingId] ??
+    const ['looking around', 'waiting a while', 'chatting'];
+
+/// What a visitor says when the player talks to them inside a building.
+String insideMessageFor(String activity) =>
+    'I came in for $activity.';

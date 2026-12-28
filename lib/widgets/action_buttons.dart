@@ -8,6 +8,12 @@ class ActionButtons extends StatelessWidget {
   final bool running;
   final ValueChanged<bool> onRunChanged;
 
+  /// Hailing a passenger vehicle. Hidden when [onHail] is null (indoors or
+  /// during a ride). [hailReady] lights the button when a bus or van is close.
+  final VoidCallback? onHail;
+  final bool hailReady;
+  final bool hailActive;
+
   const ActionButtons({
     super.key,
     required this.interactLabel,
@@ -16,6 +22,9 @@ class ActionButtons extends StatelessWidget {
     required this.onPhone,
     required this.running,
     required this.onRunChanged,
+    this.onHail,
+    this.hailReady = false,
+    this.hailActive = false,
   });
 
   @override
@@ -62,6 +71,18 @@ class ActionButtons extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (onHail != null) ...[
+                  _roundBtn(
+                    icon: Icons.pan_tool_alt,
+                    label: 'HAIL',
+                    active: hailActive || hailReady,
+                    activeColor: hailActive || !hailReady
+                        ? Colors.green.shade700
+                        : Colors.amber.shade800,
+                    onTap: onHail!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 _roundBtn(
                   icon: running ? Icons.directions_run : Icons.directions_walk,
                   label: 'RUN',
@@ -86,6 +107,7 @@ class ActionButtons extends StatelessWidget {
     required IconData icon,
     required String label,
     bool active = false,
+    Color? activeColor,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -94,7 +116,9 @@ class ActionButtons extends StatelessWidget {
         width: 64,
         height: 64,
         decoration: BoxDecoration(
-          color: active ? Colors.green.shade700 : Colors.black.withAlpha(150),
+          color: active
+              ? (activeColor ?? Colors.green.shade700)
+              : Colors.black.withAlpha(150),
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white70),
         ),

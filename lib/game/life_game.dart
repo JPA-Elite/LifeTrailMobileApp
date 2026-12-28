@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flame/components.dart';
@@ -11,10 +12,13 @@ import 'world/interior_world.dart';
 import 'world/interior_data.dart';
 import 'world/interactable.dart';
 import 'world/life_world.dart';
+import 'world/map_data.dart';
 import 'world/mini_map_scene.dart';
 import 'world/vehicle.dart';
+import 'systems/transport_system.dart';
 import 'view/first_person_view.dart';
 import 'weather.dart';
+import 'world/pedestrian.dart' show insideMessageFor;
 
 class LifeGame extends FlameGame {
   final void Function(Interactable?) onNearestChanged;
@@ -41,6 +45,25 @@ class LifeGame extends FlameGame {
 
   /// Using the town ATM (wired in GameScreen, no-op in tests).
   final void Function() onUseAtm;
+
+  /// Wallet hooks for public transport. [walletBalance] reports the current
+  /// cash on hand; [chargeFare] deducts one fare once (both wired to GameState
+  /// in GameScreen). Defaults keep tests safe: no money is ever taken.
+  final int Function() walletBalance;
+  final bool Function(int fare)? chargeFare;
+
+  /// Called when a hailing vehicle has stopped and the booking sheet should
+  /// open. The sheet reads [rideOffer] and calls [confirmRide] or
+  /// [cancelRideOffer].
+  final void Function()? onRideOffer;
+
+  /// Reports when a passenger vehicle starts or stops approaching the player,
+  /// so the HAIL button can light up.
+  final void Function(bool available)? onHailAvailable;
+
+  /// Called when the game itself has to dismiss the booking sheet, for
+  /// example when the hailed vehicle cannot stop safely.
+  final void Function()? onRideOfferClosed;
 
   /// Reports energy points earned by movement: one point per
   /// [walkSecondsPerEnergy] seconds walking or [runSecondsPerEnergy] seconds
@@ -87,6 +110,10 @@ class LifeGame extends FlameGame {
   /// Where the player faces on the map: 0 = north/up, +pi/2 = east/right.
   /// First-person uses the view yaw; top-down uses the last walk direction.
   final ValueNotifier<double> playerMapHeading = ValueNotifier(0);
+
+  /// Road path to the destination while riding a vehicle, shown as a line
+  /// on the minimap and the full town map.
+  final ValueNotifier<RideMapGuide?> rideMapGuide = ValueNotifier(null);
 
   /// The map currently on screen: the town, or the room the player is in.
   /// Kept in step with the active scene so the minimap always matches.
@@ -137,6 +164,70 @@ class LifeGame extends FlameGame {
   double _elapsed = 0;
 
   final FirstPersonView _firstPersonView = FirstPersonView();
+
+  // --- Automatic building entry state --------------------------------------
+  String? _autoEnterBuildingId;
+  double _autoEnterTime = 0;
+  double _autoEnterCooldown = 0;
+  String? _entryIntentId;
+  double _entryIntentTime = 0;
+  double _entryBlockedCooldown = 0;
+
+  // --- Hailing and public transport state ----------------------------------
+  RidePhase _ridePhase = RidePhase.idle;
+  double _hailGestureTimer = 0;
+  double _hailVisual = 0;
+  double _hailCooldown = 0;
+  bool _hailAvailable = false;
+  VehicleComponent? _hailedVehicle;
+  RideOffer? _rideOffer;
+  RideDestination? _rideDestination;
+  double _rideStepTimer = 0;
+  double _rideWaitTimer = 0;
+  Vector2? _exitGoal;
+  bool _exitStarted = false;
+
+  /// Which step of a trip the player is in (idle when walking normally).
+  RidePhase get ridePhase => _ridePhase;
+
+  /// True while the player is inside or entering a passenger vehicle.
+  bool get isRiding =>
+      _ridePhase == RidePhase.boarding ||
+      _ridePhase == RidePhase.booking ||
+      _ridePhase == RidePhase.riding ||
+      _ridePhase == RidePhase.exiting;
+
+  /// True while the player is hailing a vehicle.
+  bool get isHailing => _hailGestureTimer > 0 || _hailVisual > 0.05;
+
+  /// True when a passenger vehicle is approaching and can be hailed now.
+  bool get hailAvailable => _hailAvailable;
+
+  /// True when the HAIL button can start a request.
+  bool get canHail =>
+      town != null &&
+      !isInsideBuilding &&
+      _ridePhase == RidePhase.idle &&
+      _hailCooldown <= 0 &&
+      _autoEnterBuildingId == null;
+
+  /// Whether the HAIL button belongs on screen (outside, not on a ride).
+  bool get showHailButton =>
+      town != null &&
+      !isInsideBuilding &&
+      !isRiding &&
+      _ridePhase != RidePhase.booking;
+
+  /// Active offer while the booking sheet is open (null otherwise).
+  RideOffer? get rideOffer =>
+      _ridePhase == RidePhase.booking ? _rideOffer : null;
+
+  /// Computes the fare quote for [dest] with the given wallet [balance].
+  RideQuote? quoteRideFor(RideDestination dest, int balance) {
+    final offer = _rideOffer;
+    if (offer == null) return null;
+    return quoteRide(offer, dest, balance);
+  }
 
   /// Points the view at [yaw] right away (scene changes, boot).
   void _snapViewYaw(double yaw) {
@@ -249,6 +340,11 @@ class LifeGame extends FlameGame {
     void Function(int points)? onExertion,
     void Function(VehicleKind kind)? onVehicleCrash,
     void Function(TownWeather kind)? onWeatherChanged,
+    int Function()? walletBalance,
+    this.chargeFare,
+    this.onRideOffer,
+    this.onHailAvailable,
+    this.onRideOfferClosed,
     Random? random,
     WeatherSystem? weather,
     this.canEnterLocation,
@@ -258,6 +354,7 @@ class LifeGame extends FlameGame {
        onUseAtm = onUseAtm ?? (() {}),
        onExertion = onExertion ?? ((_) {}),
        onVehicleCrash = onVehicleCrash ?? ((_) {}),
+       walletBalance = walletBalance ?? (() => 0),
        random = random ?? Random(),
        weather = weather ?? WeatherSystem(onChanged: onWeatherChanged);
 
@@ -357,10 +454,18 @@ class LifeGame extends FlameGame {
     }
     final hero = player;
     if (hero == null || !isLoaded || _interiorId == locationId) return;
+    _autoEnterBuildingId = null;
+    _autoEnterTime = 0;
+    _entryIntentId = null;
+    _entryIntentTime = 0;
     final layout = buildInterior(locationId, day: gameDay);
+    // Townspeople who are inside this building right now carry over as
+    // visitors, with their look, activity and identity intact.
+    final visitors = _buildInteriorVisitors(town, layout);
     final interior = InteriorWorld(
       layout: layout,
       onNearestChanged: _handleNearest,
+      visitors: visitors,
     );
     _interiorId = layout.id;
     _activeWorld = interior;
@@ -394,6 +499,9 @@ class LifeGame extends FlameGame {
     final message = from is InteriorWorld
         ? from.layout.exitMessage
         : 'You step back outside.';
+    _autoEnterBuildingId = null;
+    _entryIntentId = null;
+    _entryIntentTime = 0;
     _interiorId = null;
     _activeWorld = townWorld;
     miniMapScene.value = buildMiniMapScene(null);
@@ -570,9 +678,7 @@ class LifeGame extends FlameGame {
     if (overX >= overY) {
       _firstPersonView.borderContact(
         time: _elapsed,
-        side: attempted.x < minX
-            ? WorldBorderSide.west
-            : WorldBorderSide.east,
+        side: attempted.x < minX ? WorldBorderSide.west : WorldBorderSide.east,
         along: attempted.y.clamp(minY, maxY).toDouble(),
       );
     } else {
@@ -584,6 +690,600 @@ class LifeGame extends FlameGame {
         along: attempted.x.clamp(minX, maxX).toDouble(),
       );
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Automatic building entry
+  // -------------------------------------------------------------------------
+
+  /// Where the feet should walk by themselves right now, or null to use the
+  /// joystick. Used for open-gate entry, boarding a bus and stepping off it.
+  Vector2? _autoWalkGoal(PlayerComponent hero) {
+    final t = town;
+    if (t == null) return null;
+    if (_ridePhase == RidePhase.boarding) {
+      final v = _hailedVehicle;
+      if (v == null) return hero.position.clone();
+      // Walk to the planned kerb stop right away, even before the door
+      // opens. Leaving the lane or the crossing lets the bus and the
+      // traffic ahead of it reach the stop instead of waiting for us.
+      return t.boardingPointFor(v, atAlong: v.transportStopAt);
+    }
+    if (_ridePhase == RidePhase.exiting) {
+      return _exitStarted ? _exitGoal : hero.position.clone();
+    }
+    if (_ridePhase != RidePhase.idle) return null;
+    final id = _autoEnterBuildingId;
+    if (id != null) return t.buildingById(id)?.doorPosition;
+    return null;
+  }
+
+  /// Watches for the player deliberately walking into an open doorway. The
+  /// gate must be open, the feet must be in the door zone and the stick must
+  /// push toward the door for a short moment, so simply standing near a
+  /// building or walking past it never pulls the player inside.
+  void _updateEntryIntent(PlayerComponent hero, TownWorld town, double dt) {
+    if (_autoEnterBuildingId != null) return;
+    if (_ridePhase != RidePhase.idle || _autoEnterCooldown > 0) {
+      _entryIntentId = null;
+      _entryIntentTime = 0;
+      return;
+    }
+    String? candidate;
+    if (hero.isMoving) {
+      final dir = hero.moveInput.normalized();
+      final feet = hero.feetRect;
+      for (final b in town.buildings) {
+        final gate = b.entranceGate;
+        if (gate == null || !gate.allowsEntry || gate.openAmount < 0.55) {
+          continue;
+        }
+        if (!feet.overlaps(b.touchRect)) continue;
+        final toDoor = b.doorPosition - hero.position;
+        final dist = toDoor.length;
+        if (dist > 150) continue;
+        if (dist > 0.01) {
+          final dot = (dir.x * toDoor.x + dir.y * toDoor.y) / dist;
+          if (dot < 0.45) continue;
+        }
+        candidate = b.location.id;
+        break;
+      }
+    }
+    if (candidate == null) {
+      _entryIntentId = null;
+      _entryIntentTime = 0;
+      return;
+    }
+    if (_entryIntentId != candidate) {
+      _entryIntentId = candidate;
+      _entryIntentTime = 0;
+    }
+    _entryIntentTime += dt;
+    if (_entryIntentTime < 0.16) return;
+    final id = candidate;
+    _entryIntentId = null;
+    _entryIntentTime = 0;
+    final allowed = canEnterLocation?.call(id) ?? true;
+    if (!allowed) {
+      if (_entryBlockedCooldown <= 0) {
+        _entryBlockedCooldown = 2.5;
+        onMessage(
+          locationBlockedMessage?.call(id) ?? '$id is closed right now.',
+        );
+      }
+      _autoEnterCooldown = 0.8;
+      return;
+    }
+    _autoEnterBuildingId = id;
+    _autoEnterTime = 0;
+    hero.moveInput = Vector2.zero();
+  }
+
+  /// Walks the player through an open gate into the doorway, then swaps to
+  /// the interior scene. Returns true on the frame the scene changes.
+  bool _updateAutoBuilding(PlayerComponent hero, TownWorld town, double dt) {
+    final id = _autoEnterBuildingId;
+    if (id == null) return false;
+    final b = town.buildingById(id);
+    if (b == null) {
+      _autoEnterBuildingId = null;
+      return false;
+    }
+    _autoEnterTime += dt;
+    final gate = b.entranceGate;
+    final dist = hero.position.distanceTo(b.doorPosition);
+    if (dist < 36 || _autoEnterTime > 1.4) {
+      if (gate != null && !gate.allowsEntry) {
+        _autoEnterBuildingId = null;
+        _autoEnterCooldown = 0.8;
+        return false;
+      }
+      _autoEnterBuildingId = null;
+      _autoEnterCooldown = 0.8;
+      hero.moveInput = Vector2.zero();
+      unawaited(enterLocation(id));
+      return true;
+    }
+    // Pushed far from the door or the gate closed again: give control back.
+    if (dist > 170 || (gate != null && gate.blocks)) {
+      _autoEnterBuildingId = null;
+      _autoEnterCooldown = 0.8;
+    }
+    return false;
+  }
+
+  // -------------------------------------------------------------------------
+  // Public transportation: hail, booking, boarding, ride and exit
+  // -------------------------------------------------------------------------
+
+  /// Player tapped HAIL: raises a hand and checks for an approaching bus or
+  /// van right away. When one is in range it starts braking for the kerb;
+  /// the player climbs in and the destination sheet opens while seated.
+  /// Only passenger vehicles respond; private cars ignore the gesture.
+  void hailVehicle() {
+    final t = town;
+    final hero = player;
+    if (t == null || hero == null || !isLoaded) return;
+    if (isInsideBuilding || _ridePhase != RidePhase.idle) return;
+    if (_hailCooldown > 0 || _autoEnterBuildingId != null) return;
+    // A lowering arm is still part of the last gesture: let it finish so two
+    // hails can never overlap their animations.
+    if (_hailVisual > 0.02) return;
+    _ridePhase = RidePhase.hailing;
+    _hailGestureTimer = 1.2;
+    _rideStepTimer = 0;
+    _rideWaitTimer = 0;
+    if (!_respondToHail(t, hero.position)) {
+      onMessage('You raise your hand to hail a ride.');
+    }
+  }
+
+  /// An approaching passenger vehicle answers the signal: brake to a safe
+  /// kerb stop, then the player climbs in and the ride sheet opens while
+  /// seated. Returns false when no vehicle is close enough or it has no
+  /// destinations.
+  bool _respondToHail(TownWorld t, Vector2 from) {
+    if (_hailedVehicle != null) return true;
+    final v = t.beginHail(from);
+    if (v == null) return false;
+    final offer = t.buildRideOffer(v);
+    if (offer == null) {
+      t.releaseTransportVehicle(v);
+      return false;
+    }
+    _hailedVehicle = v;
+    _rideOffer = offer;
+    _rideDestination = null;
+    _rideStepTimer = 0;
+    _rideWaitTimer = 0;
+    _ridePhase = RidePhase.boarding;
+    _hailGestureTimer = 0.7;
+    // The door opens as soon as the vehicle is standing at the kerb stop.
+    v.doorRequested = true;
+    onMessage('${passengerVehicleName(v.kind)} is stopping for you.');
+    return true;
+  }
+
+  /// Pays the fare once while seated inside and starts the trip right away.
+  /// The fare is validated again here, so a wallet that changed since the
+  /// sheet opened can never ride for free or go negative. Money is only
+  /// taken after the player is inside, so a failed pickup never costs cash.
+  RidePaymentResult confirmRide(String destinationId) {
+    final offer = _rideOffer;
+    final v = _hailedVehicle;
+    final hero = player;
+    if (_ridePhase != RidePhase.booking ||
+        offer == null ||
+        v == null ||
+        hero == null ||
+        !hero.hidden) {
+      return const RidePaymentResult(
+        ok: false,
+        message: 'No ride is waiting right now.',
+      );
+    }
+    RideDestination? dest;
+    for (final d in offer.destinations) {
+      if (d.id == destinationId) {
+        dest = d;
+        break;
+      }
+    }
+    if (dest == null) {
+      return const RidePaymentResult(
+        ok: false,
+        message: 'Choose a destination first.',
+      );
+    }
+    if (!dest.reachable) {
+      return RidePaymentResult(
+        ok: false,
+        message:
+            '${dest.name} is not reachable right now. '
+            '${dest.unavailableReason ?? 'No road connection.'}',
+      );
+    }
+    final balance = walletBalance();
+    final quote = quoteRide(offer, dest, balance);
+    if (!quote.canAfford) {
+      return RidePaymentResult(
+        ok: false,
+        message:
+            'You need ₱${quote.shortfall} more for this trip. '
+            'Your wallet has ₱$balance and the fare is ₱${quote.fare}.',
+        fare: quote.fare,
+        remaining: balance,
+      );
+    }
+    final charge = chargeFare;
+    if (charge != null && !charge(quote.fare)) {
+      return RidePaymentResult(
+        ok: false,
+        message: 'Not enough money for the ₱${quote.fare} fare.',
+        fare: quote.fare,
+        remaining: walletBalance(),
+      );
+    }
+    _rideDestination = dest;
+    _ridePhase = RidePhase.riding;
+    _rideStepTimer = 0;
+    _rideWaitTimer = 0;
+    // Already seated: the trip starts on the same frame the fare is paid.
+    v.doorRequested = false;
+    v.transportHolding = false;
+    v.transportActive = true;
+    v.transportStopAt = dest.stopAlong;
+    if (dest.route != null) {
+      v.startTransportRoute(dest.route!);
+    }
+    _publishRideGuide(v, dest);
+    _snapViewYaw(v.travelYaw);
+    _followPlayer(instant: true);
+    playerMapPosition.value = Vector2(v.position.x, v.position.y);
+    playerMapHeading.value = v.travelYaw;
+    onMessage('Riding the ${offer.vehicleName} to ${dest.name}.');
+    return RidePaymentResult(
+      ok: true,
+      message: 'Fare paid: ₱${quote.fare}. Riding to ${dest.name}.',
+      fare: quote.fare,
+      remaining: walletBalance(),
+    );
+  }
+
+  /// Player closed the booking sheet before paying: step out at the kerb and
+  /// let the waiting vehicle resume its route. Cancelling before boarding
+  /// simply waves the vehicle on.
+  void cancelRideOffer() {
+    if (_ridePhase != RidePhase.booking && _ridePhase != RidePhase.boarding) {
+      return;
+    }
+    final v = _hailedVehicle;
+    final t = town;
+    final hero = player;
+    if (v != null) {
+      if (t != null && hero != null && hero.hidden) {
+        final kerb = t.boardingPointFor(v);
+        hero.position.setFrom(kerb);
+        hero.previousPosition.setFrom(kerb);
+        hero.hidden = false;
+        hero.moveInput = Vector2.zero();
+        final toKerb = kerb - v.position;
+        if (toKerb.length > 2) {
+          _snapViewYaw(atan2(toKerb.x, -toKerb.y));
+        }
+        _followPlayer(instant: true);
+        playerMapPosition.value = Vector2(kerb.x, kerb.y);
+        playerMapHeading.value = firstPerson ? viewYaw : hero.facingYaw;
+      }
+      t?.releaseTransportVehicle(v);
+    }
+    _resetRide();
+    _hailCooldown = 0.6;
+  }
+
+  /// Tells the UI when the HAIL button can light up (a bus or van is near).
+  void _updateHailAvailability(PlayerComponent hero, TownWorld town) {
+    final can =
+        _ridePhase == RidePhase.idle &&
+        _autoEnterBuildingId == null &&
+        town.hasHailableVehicle(hero.position);
+    if (can == _hailAvailable) return;
+    _hailAvailable = can;
+    onHailAvailable?.call(can);
+  }
+
+  /// Steps that happen on foot in town: hailing, waiting for the vehicle to
+  /// stop, walking to the open door, and walking off at the destination.
+  void _updateTransportOnFoot(PlayerComponent hero, TownWorld town, double dt) {
+    switch (_ridePhase) {
+      case RidePhase.hailing:
+        if (_hailedVehicle == null && _respondToHail(town, hero.position)) {
+          break;
+        }
+        if (_ridePhase == RidePhase.hailing && _hailGestureTimer <= 0) {
+          _ridePhase = RidePhase.idle;
+          _hailCooldown = 0.8;
+          onMessage(
+            'No passenger vehicle is approaching. '
+            'Try again when a passenger vehicle comes near.',
+          );
+        }
+        break;
+      case RidePhase.booking:
+        break;
+      case RidePhase.boarding:
+        final v = _hailedVehicle;
+        if (v == null) {
+          _resetRide();
+          break;
+        }
+        // Wait beside the road until the vehicle stops at the kerb and its
+        // passenger door has swung open.
+        if (!v.transportHolding) {
+          _rideWaitTimer += dt;
+          if (_rideWaitTimer > 24.0) {
+            town.releaseTransportVehicle(v);
+            _resetRide();
+            onMessage('The vehicle could not stop here.');
+          }
+          break;
+        }
+        if (v.doorOpen < 0.45) break;
+        _rideStepTimer += dt;
+        final goal = town.boardingPointFor(v, atAlong: v.transportStopAt);
+        final arrived = hero.position.distanceTo(goal) < 18;
+        if (arrived || _rideStepTimer > 3.2) {
+          _enterVehicleAndBook(hero, town, v);
+        }
+        break;
+      case RidePhase.exiting:
+        final v = _hailedVehicle;
+        if (!_exitStarted || v == null) break;
+        _rideStepTimer += dt;
+        final goal = _exitGoal;
+        final arrived = goal != null && hero.position.distanceTo(goal) < 16;
+        if (arrived || _rideStepTimer > 2.4) {
+          _finishExit(hero, town);
+        }
+        break;
+      case RidePhase.idle:
+      case RidePhase.riding:
+        break;
+    }
+  }
+
+  /// Climbs into the stopped vehicle at the kerb and opens the destination
+  /// sheet while seated inside. The vehicle waits at the stop, and no fare
+  /// is taken until the player confirms a destination.
+  void _enterVehicleAndBook(
+    PlayerComponent hero,
+    TownWorld town,
+    VehicleComponent v,
+  ) {
+    final offer = _rideOffer;
+    if (offer == null) {
+      town.releaseTransportVehicle(v);
+      _resetRide();
+      return;
+    }
+    _ridePhase = RidePhase.booking;
+    _rideStepTimer = 0;
+    _rideWaitTimer = 0;
+    hero.hidden = true;
+    hero.moveInput = Vector2.zero();
+    hero.position.setFrom(v.position);
+    hero.previousPosition.setFrom(v.position);
+    // Sit facing the way the vehicle travels, so the passenger seat looks
+    // over the road ahead in both views from the first frame.
+    _snapViewYaw(v.travelYaw);
+    v.doorRequested = false;
+    // The ride camera and the town map both follow the vehicle.
+    _followPlayer(instant: true);
+    playerMapPosition.value = Vector2(v.position.x, v.position.y);
+    playerMapHeading.value = v.travelYaw;
+    onMessage('You are inside the ${offer.vehicleName}. Choose a destination.');
+    onRideOffer?.call();
+  }
+
+  /// Seated inside the vehicle: the hero rides with it and the camera skips
+  /// foot collision. Also handles the door opening at the destination.
+  void _updateRideSeated(PlayerComponent hero, TownWorld town, double dt) {
+    final v = _hailedVehicle;
+    if (v == null) {
+      _resetRide();
+      hero.hidden = false;
+      return;
+    }
+    hero.moveInput = Vector2.zero();
+    hero.position.setFrom(v.position);
+    hero.previousPosition.setFrom(v.position);
+    if (_ridePhase == RidePhase.booking || _ridePhase == RidePhase.idle) {
+      return;
+    }
+    if (_ridePhase == RidePhase.riding) {
+      _rideStepTimer += dt;
+      if (_rideDestination != null &&
+          v.transportHolding &&
+          !v.transportActive) {
+        _ridePhase = RidePhase.exiting;
+        _rideStepTimer = 0;
+        _exitStarted = false;
+        _exitGoal = null;
+        v.doorRequested = true;
+        onMessage('You have arrived at ${_rideDestination!.name}.');
+      }
+      return;
+    }
+    if (_ridePhase == RidePhase.exiting && !_exitStarted) {
+      if (v.doorOpen >= 0.65) {
+        final kerb = town.boardingPointFor(v);
+        hero.position.setFrom(kerb);
+        hero.previousPosition.setFrom(kerb);
+        hero.hidden = false;
+        final dest = _rideDestination;
+        _exitGoal = (dest?.exitPoint ?? kerb).clone();
+        // Face the way the player steps off, not down the road.
+        final toExit = _exitGoal! - hero.position;
+        if (toExit.length > 4) {
+          _snapViewYaw(atan2(toExit.x, -toExit.y));
+        }
+        _exitStarted = true;
+        _rideStepTimer = 0;
+      }
+    }
+  }
+
+  /// Finished walking off at the destination: hand control back and let the
+  /// vehicle return to its normal route.
+  void _finishExit(PlayerComponent hero, TownWorld town) {
+    final v = _hailedVehicle;
+    if (v != null) town.releaseTransportVehicle(v);
+    _resetRide();
+    hero.hidden = false;
+    hero.moveInput = Vector2.zero();
+    _hailCooldown = 0.6;
+    // Tracking returns to the character's own feet as soon as the player
+    // steps off the vehicle.
+    playerMapPosition.value = Vector2(hero.position.x, hero.position.y);
+    playerMapHeading.value = firstPerson ? viewYaw : hero.facingYaw;
+  }
+
+  void _publishRideGuide(VehicleComponent v, RideDestination dest) {
+    final route = dest.route;
+    final List<Vector2> points;
+    if (route != null && route.path.length >= 2) {
+      points = route.path;
+    } else {
+      final stop = v.transportStopAt ?? v.transitPos;
+      final end = town?.vehicleLanePoint(v, stop) ?? v.position.clone();
+      points = [v.position.clone(), end];
+    }
+    rideMapGuide.value = RideMapGuide(
+      points: points,
+      destinationName: dest.name,
+    );
+  }
+
+  void _resetRide() {
+    rideMapGuide.value = null;
+    _hailedVehicle = null;
+    _rideOffer = null;
+    _rideDestination = null;
+    _rideStepTimer = 0;
+    _rideWaitTimer = 0;
+    _exitGoal = null;
+    _exitStarted = false;
+    _ridePhase = RidePhase.idle;
+  }
+
+  /// Snapshot for the first-person seated ride view (null while on foot).
+  /// Covers the destination sheet (seated, booking), the trip itself and the
+  /// moment before stepping out, so both views show the player inside during
+  /// the whole selection and ride.
+  RideViewData? _rideViewData() {
+    final v = _hailedVehicle;
+    final dest = _rideDestination;
+    final hero = player;
+    if (v == null) return null;
+    final booking = _ridePhase == RidePhase.booking;
+    final riding = _ridePhase == RidePhase.riding;
+    final stillInside =
+        _ridePhase == RidePhase.exiting && (hero?.hidden ?? false);
+    if (!booking && !riding && !stillInside) return null;
+    if (!booking && dest == null) return null;
+    final isCross = v is CrossStreetVehicle;
+    final lane = isCross
+        ? crossLaneCenterX(v.streetLeft, v.dir)
+        : laneCenterY(v.highwayTop, v.dir);
+    return RideViewData(
+      kind: v.kind,
+      color: v.color,
+      crossStreet: v.travelY.abs() > v.travelX.abs(),
+      along: isCross ? v.position.y : v.position.x,
+      laneCoord: lane,
+      dir: v.dir,
+      speed: v.speed,
+      doorOpen: v.doorOpen,
+      destinationName: dest?.name ?? '',
+      vehicleName: passengerVehicleName(v.kind),
+      cameraPoint: v.passengerSeatPoint,
+      headingYaw: v.travelYaw,
+      eyeHeight: v.passengerEyeHeight,
+      booking: booking,
+      vehicle: v,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Interior visitors (townspeople inside the building the player enters)
+  // -------------------------------------------------------------------------
+
+  /// Turns the town's current occupants of this building into interior NPCs
+  /// with their own look and activity, placed at free floor spots.
+  List<InteriorNpc> _buildInteriorVisitors(
+    TownWorld? townWorld,
+    InteriorLayout layout,
+  ) {
+    if (townWorld == null) return const [];
+    final occupants = townWorld.occupantsOf(layout.id).take(4).toList();
+    if (occupants.isEmpty) return const [];
+    final spots = _visitorSpots(layout, occupants.length);
+    const names = ['Mika', 'Ben', 'Tess', 'Jun', 'Aya', 'Lito', 'Nena', 'Kiko'];
+    final out = <InteriorNpc>[];
+    for (var i = 0; i < occupants.length && i < spots.length; i++) {
+      final ped = occupants[i];
+      final spot = spots[i];
+      final activity = ped.insideActivity.isEmpty
+          ? 'looking around'
+          : ped.insideActivity;
+      out.add(
+        InteriorNpc(
+          name: names[(ped.variant + i * 3) % names.length],
+          x: spot.dx,
+          y: spot.dy,
+          facing: i.isEven ? 1 : -1,
+          speed: 38,
+          shirt: ped.shirt.toARGB32(),
+          skin: ped.skin.toARGB32(),
+          hair: ped.hair.toARGB32(),
+          message: insideMessageFor(activity),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Free floor spots inside [layout] for visiting townspeople, clear of
+  /// furniture and the doorway.
+  List<Offset> _visitorSpots(InteriorLayout layout, int count) {
+    final spots = <Offset>[];
+    final w = layout.width;
+    final h = layout.height;
+    for (var gy = 0; gy < 6 && spots.length < count; gy++) {
+      for (var gx = 0; gx < 7 && spots.length < count; gx++) {
+        final x = 120.0 + gx * ((w - 240) / 6);
+        final y = 230.0 + gy * ((h - 380) / 5);
+        if (y < 210 || y > h - 110) continue;
+        var blocked = false;
+        for (final p in layout.props) {
+          if (x > p.x - 34 &&
+              x < p.x + p.w + 34 &&
+              y > p.y - 44 &&
+              y < p.y + p.h + 26) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        if ((x - w / 2).abs() < 80 && y > h - 170) continue;
+        spots.add(Offset(x, y));
+      }
+    }
+    while (spots.length < count) {
+      spots.add(Offset(w * (0.35 + 0.08 * spots.length), h * 0.45));
+    }
+    return spots;
   }
 
   void _detectVehicleCrash(PlayerComponent hero, TownWorld town) {
@@ -606,6 +1306,23 @@ class LifeGame extends FlameGame {
     if (dt > 0.05) dt = 0.05;
     _elapsed += dt;
     weather.update(dt);
+    // Pass the weather to the town: townspeople open umbrellas in rain.
+    town?.setWeather(weather.kind, weather.fade);
+
+    // Short state timers for auto-entry and public transport.
+    if (_autoEnterCooldown > 0) {
+      _autoEnterCooldown = max(0, _autoEnterCooldown - dt);
+    }
+    if (_entryBlockedCooldown > 0) {
+      _entryBlockedCooldown = max(0, _entryBlockedCooldown - dt);
+    }
+    if (_hailCooldown > 0) _hailCooldown = max(0, _hailCooldown - dt);
+    if (_hailGestureTimer > 0) {
+      _hailGestureTimer = max(0, _hailGestureTimer - dt);
+    }
+    final hailTarget = _hailGestureTimer > 0 ? 1.0 : 0.0;
+    _hailVisual += (hailTarget - _hailVisual) * (dt * 8).clamp(0.0, 1.0);
+    if ((_hailVisual - hailTarget).abs() < 0.01) _hailVisual = hailTarget;
 
     // Ease the first-person view toward the drag target.
     if (firstPerson) {
@@ -625,17 +1342,35 @@ class LifeGame extends FlameGame {
 
     // Feed this frame's joystick input to the player before it moves. In
     // first-person view the stick moves relative to where the player looks:
-    // push up to walk forward, left and right to sidestep.
+    // push up to walk forward, left and right to sidestep. While walking
+    // automatically (through an open gate, to the bus door, off at a stop)
+    // the feet steer themselves along the same walk controller.
     final hero = player;
     final stick = joystick;
-    if (hero != null && stick != null) {
-      final raw = stick.relativeDelta;
-      if (firstPerson) {
-        final c = cos(viewYaw);
-        final s = sin(viewYaw);
-        hero.moveInput = Vector2(raw.x * c - raw.y * s, raw.x * s + raw.y * c);
+    if (hero != null) {
+      hero.hail = _hailVisual;
+      if (hero.hidden) {
+        hero.moveInput = Vector2.zero();
       } else {
-        hero.moveInput = raw;
+        final autoGoal = _autoWalkGoal(hero);
+        if (autoGoal != null) {
+          final to = autoGoal - hero.position;
+          hero.moveInput = to.length > 4
+              ? to.normalized() * 0.6
+              : Vector2.zero();
+        } else if (stick != null) {
+          final raw = stick.relativeDelta;
+          if (firstPerson) {
+            final c = cos(viewYaw);
+            final s = sin(viewYaw);
+            hero.moveInput = Vector2(
+              raw.x * c - raw.y * s,
+              raw.x * s + raw.y * c,
+            );
+          } else {
+            hero.moveInput = raw;
+          }
+        }
       }
     }
 
@@ -672,6 +1407,35 @@ class LifeGame extends FlameGame {
     final world = _activeWorld;
     if (!isLoaded || hero == null || world == null) return;
 
+    // Seated on a ride: the hero follows the vehicle. Keep the town feed
+    // (gates, hail readiness) running but skip foot collision, crashes and
+    // energy drain while inside the bus.
+    if (world is TownWorld &&
+        _hailedVehicle != null &&
+        (hero.hidden || _ridePhase == RidePhase.riding)) {
+      _updateRideSeated(hero, world, dt);
+      world.playerPosition = hero.position;
+      world.updateEntranceGates(dt, hero.position);
+      _updateHailAvailability(hero, world);
+      // While seated inside, the vehicle is the player's effective position
+      // and heading on both the minimap and the full map. Only after the
+      // player steps out does tracking return to the character.
+      final v = _hailedVehicle;
+      final inside =
+          v != null && (hero.hidden || _ridePhase == RidePhase.riding);
+      final mapPos = inside ? v.position : hero.position;
+      playerMapPosition.value = Vector2(mapPos.x, mapPos.y);
+      final heading = inside
+          ? v.travelYaw
+          : (firstPerson ? viewYaw : hero.facingYaw);
+      if ((heading - playerMapHeading.value).abs() > 0.002) {
+        playerMapHeading.value = heading;
+      }
+      _updateCamera(dt);
+      _clampCamera();
+      return;
+    }
+
     // Walking / running drains energy. Exertion follows the joystick input,
     // so an idle stick never spends energy, and switching gait keeps whatever
     // fraction already accrued.
@@ -679,8 +1443,13 @@ class LifeGame extends FlameGame {
 
     // Traffic is solid, so the hero can no longer walk through a car or a
     // bicycle. A moving vehicle that reaches the feet also hurts: report it
-    // before the collision resolver pushes the player clear.
-    if (world is TownWorld) _detectVehicleCrash(hero, world);
+    // before the collision resolver pushes the player clear. While boarding
+    // or leaving a stopped bus, its body must not count as a crash.
+    if (world is TownWorld &&
+        _ridePhase != RidePhase.boarding &&
+        _ridePhase != RidePhase.exiting) {
+      _detectVehicleCrash(hero, world);
+    }
 
     // Report the position and facing for the minimap (no rebuild while
     // standing still).
@@ -692,11 +1461,18 @@ class LifeGame extends FlameGame {
 
     // Feed the town's traffic: cars halt when the player is on a zebra.
     // Feed interiors too: furniture depth-sorts against the player.
-    if (world == town) {
-      town?.playerPosition = hero.position;
+    if (world is TownWorld) {
+      final t = world;
+      t.playerPosition = hero.position;
       // Entrance gates open as the player walks up to them; run before the
       // collision pass so the leaves clear in the same frame.
-      town?.updateEntranceGates(dt, hero.position);
+      t.updateEntranceGates(dt, hero.position);
+      _updateHailAvailability(hero, t);
+      // Enter a building automatically once the player deliberately walks
+      // into its open doorway (no popup tap needed).
+      _updateEntryIntent(hero, t, dt);
+      if (_updateAutoBuilding(hero, t, dt)) return;
+      _updateTransportOnFoot(hero, t, dt);
     } else if (world is InteriorWorld) {
       world.playerPosition = hero.position;
     }
@@ -837,11 +1613,17 @@ class LifeGame extends FlameGame {
   /// look right.
   void panBy(Offset screenDelta) {
     if (!isLoaded) return;
+    // During a passenger ride both maps stay locked to the vehicle.
+    if (_rideViewData() != null) return;
     // First-person: the finger turns the view the same way it moves, like
     // the usual touch look. Drag left to look left (yaw falls), drag right
     // to look right (yaw rises); drag up to look up at the sky and drag
     // down to look down toward the ground.
     if (firstPerson) {
+      // Seated in a passenger vehicle the camera is fixed to the seat and
+      // the direction of travel; dragging the screen must not rotate it or
+      // leave a stored look angle that snaps the view after stepping off.
+      if (_rideViewData() != null) return;
       _yawTarget += screenDelta.dx * 0.006;
       _pitchTarget = (_pitchTarget + screenDelta.dy * 0.0045)
           .clamp(-maxViewPitch, maxViewPitch)
@@ -928,6 +1710,9 @@ class LifeGame extends FlameGame {
   void render(Canvas canvas) {
     final hero = player;
     final world = _activeWorld;
+    final ride = world is TownWorld && !isInsideBuilding
+        ? _rideViewData()
+        : null;
     Vector2? viewPos;
     if (firstPerson && hero != null && world != null && isLoaded) {
       // Draw the scene from the player's eyes in screen space, then keep the
@@ -938,11 +1723,15 @@ class LifeGame extends FlameGame {
           : 1.0;
       // The first-person eye keeps clear of walls, gate pillars, the church
       // tower and the room boundary. The body keeps its own feet collision.
-      final eye = _firstPersonView.eyePosition(
-        hero.position,
-        town: world is TownWorld ? town : null,
-        interior: world is InteriorWorld ? world : null,
-      );
+      // On a ride the eye sits at the passenger seat inside the vehicle, so
+      // the camera moves with the vehicle and never clips the cabin.
+      final eye = ride != null
+          ? ride.cameraPoint.clone()
+          : _firstPersonView.eyePosition(
+              hero.position,
+              town: world is TownWorld ? town : null,
+              interior: world is InteriorWorld ? world : null,
+            );
       viewPos = eye;
       _firstPersonView.render(
         canvas,
@@ -954,6 +1743,8 @@ class LifeGame extends FlameGame {
         period: dayPeriod,
         weather: weather.kind,
         zoom: zoom,
+        hail: ride == null && world is TownWorld ? _hailVisual : 0,
+        ride: ride,
         town: world is TownWorld ? town : null,
         interior: world is InteriorWorld ? world : null,
       );
@@ -984,15 +1775,16 @@ class LifeGame extends FlameGame {
             : 1.0;
         final focal =
             max(size.width, size.height) * 0.62 * zoom.clamp(0.7, 2.2);
+        final camPos = viewPos ?? hero.position;
         view = WeatherView(
           firstPerson: true,
-          yaw: viewYaw,
-          pitch: viewPitch,
+          yaw: ride?.headingYaw ?? viewYaw,
+          pitch: ride != null ? 0.0 : viewPitch,
           focal: focal,
           cx: size.width / 2,
           cy: size.height / 2,
-          camX: (viewPos ?? hero.position).x,
-          camY: (viewPos ?? hero.position).y,
+          camX: camPos.x,
+          camY: camPos.y,
         );
       }
       weather.paint(canvas, size, _elapsed, view: view);

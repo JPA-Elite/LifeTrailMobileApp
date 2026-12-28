@@ -9,6 +9,14 @@ import 'stick_figure.dart';
 class PlayerComponent extends PositionComponent {
   Vector2 moveInput = Vector2.zero();
   bool running = false;
+
+  /// Hail pose amount (0..1): the front arm lifts high to signal a passing
+  /// passenger vehicle. Driven by LifeGame while the player is hailing.
+  double hail = 0;
+
+  /// True while the player is inside a vehicle (or otherwise should not be
+  /// drawn in the current scene, e.g. seated on a ride).
+  bool hidden = false;
   final double walkSpeed = 220;
   final double runSpeed = 330;
 
@@ -75,6 +83,11 @@ class PlayerComponent extends PositionComponent {
 
   bool get isMoving => moveInput.length > stickDeadband;
 
+  /// Walk-cycle amount (0 standing .. 1 full stride) and cycle phase, used
+  /// by the first-person arm viewmodel so it bobs in step with the body.
+  double get strideAmount => _stride;
+  double get walkPhase => _phase;
+
   /// Facing angle for the map arrow: 0 = north/up, +pi/2 = east/right.
   double get facingYaw => math.atan2(_dirX, -_dirY);
 
@@ -130,6 +143,7 @@ class PlayerComponent extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
+    if (hidden) return;
     final tee = OutfitCatalog.shirtAt(_shirtIndex);
     final bottoms = OutfitCatalog.shortsAt(_shortsIndex);
     // Solid starter top (Coral Classic) shows its cream trim as a white
@@ -144,6 +158,7 @@ class PlayerComponent extends PositionComponent {
       facing: _facing,
       idle: _idle,
       running: running,
+      hail: hail,
       shirt: tee.primary,
       shirtAccent: tee.accent,
       shirtPattern: tee.pattern,

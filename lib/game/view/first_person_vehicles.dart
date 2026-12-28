@@ -8,6 +8,8 @@ Color _vehicleBody(VehicleComponent v) => switch (v.kind) {
   VehicleKind.car => v.color,
   VehicleKind.tractor => const Color(0xFF5CB82E),
   VehicleKind.bus => const Color(0xFFF5BF18),
+  VehicleKind.publicBus => const Color(0xFF3D7EDB),
+  VehicleKind.minibus => const Color(0xFFE06666),
   VehicleKind.truck => const Color(0xFFFF8A2B),
   VehicleKind.ambulance => const Color(0xFFF4F1EC),
   VehicleKind.fireTruck => const Color(0xFFD5281E),
@@ -28,7 +30,8 @@ void _addWheelDisc(
   double bias = 0.2,
   double spin = 0,
 }) {
-  final depth = sortDepth ?? f.objectDepth ?? f.cam.depthOf(center.$1, center.$2);
+  final depth =
+      sortDepth ?? f.objectDepth ?? f.cam.depthOf(center.$1, center.$2);
   final dist = f.objectDistance ?? 0;
   final lite = dist > 380;
   final veryFar = dist > 850;
@@ -195,9 +198,21 @@ void _addWheelTread(
   final segs = dist < 420 ? 14 : (dist < 900 ? 10 : 7);
   // Three tread shade tones keep the tyre's rounded look while letting all
   // quads merge into three paths instead of eighteen separate draw items.
-  final tone0 = Color.lerp(const Color(0xFF0E1012), const Color(0xFF3A3F46), 0.12)!;
-  final tone1 = Color.lerp(const Color(0xFF0E1012), const Color(0xFF3A3F46), 0.42)!;
-  final tone2 = Color.lerp(const Color(0xFF0E1012), const Color(0xFF3A3F46), 0.72)!;
+  final tone0 = Color.lerp(
+    const Color(0xFF0E1012),
+    const Color(0xFF3A3F46),
+    0.12,
+  )!;
+  final tone1 = Color.lerp(
+    const Color(0xFF0E1012),
+    const Color(0xFF3A3F46),
+    0.42,
+  )!;
+  final tone2 = Color.lerp(
+    const Color(0xFF0E1012),
+    const Color(0xFF3A3F46),
+    0.72,
+  )!;
   final polys = <(List<_P3>, Color)>[];
   for (var i = 0; i < segs; i++) {
     final a0 = i * 2 * math.pi / segs;
@@ -207,20 +222,17 @@ void _addWheelTread(
     final c1 = math.cos(a1), s1 = math.sin(a1);
     final light = 0.5 + 0.5 * math.sin(am);
     final col = light < 0.34 ? tone0 : (light < 0.67 ? tone1 : tone2);
-    polys.add(([
-      l.p(s + c0 * radius, tOuter, radius + s0 * radius),
-      l.p(s + c1 * radius, tOuter, radius + s1 * radius),
-      l.p(s + c1 * radius, tInner, radius + s1 * radius),
-      l.p(s + c0 * radius, tInner, radius + s0 * radius),
-    ], col));
+    polys.add((
+      [
+        l.p(s + c0 * radius, tOuter, radius + s0 * radius),
+        l.p(s + c1 * radius, tOuter, radius + s1 * radius),
+        l.p(s + c1 * radius, tInner, radius + s1 * radius),
+        l.p(s + c0 * radius, tInner, radius + s0 * radius),
+      ],
+      col,
+    ));
   }
-  _addPolyBatch(
-    items,
-    f,
-    polys,
-    sortDepth: sortDepth,
-    bias: bias,
-  );
+  _addPolyBatch(items, f, polys, sortDepth: sortDepth, bias: bias);
 }
 
 /// Body-coloured wheel arch that tucks the top of the tyre under the
@@ -290,8 +302,7 @@ void _addWheel3D(
   final center = l.p(s, tOuter, radius);
   final depth = f.objectDepth ?? f.cam.depthOf(center.$1, center.$2);
   final mid = l.xy(s, (tOuter + tInner) / 2);
-  final lateral =
-      (f.cam.x - mid.$1) * l.rx + (f.cam.y - mid.$2) * l.ry;
+  final lateral = (f.cam.x - mid.$1) * l.rx + (f.cam.y - mid.$2) * l.ry;
   final nearSide = lateral * side > 0;
   if (nearSide) {
     _addWheelTread(
@@ -860,14 +871,7 @@ void _addBusModel(
           _Panel(u: p.u, z: p.z, w: p.w, h: p.h, color: p.color, bias: p.bias),
       ],
       _BoxSide.back: [
-        _Panel(
-          u: halfW - 15,
-          z: 44,
-          w: 30,
-          h: 18,
-          color: glass,
-          bias: 0.08,
-        ),
+        _Panel(u: halfW - 15, z: 44, w: 30, h: 18, color: glass, bias: 0.08),
         _Panel(
           u: 5,
           z: 24,
@@ -891,7 +895,8 @@ void _addBusModel(
   // Black rub rails along the sides.
   for (final z in const [27.0, 33.0]) {
     for (final side in const [-1.0, 1.0]) {
-      final vis = (f.cam.x - l.cx) * l.rx * side + (f.cam.y - l.cy) * l.ry * side;
+      final vis =
+          (f.cam.x - l.cx) * l.rx * side + (f.cam.y - l.cy) * l.ry * side;
       if (vis <= 0) continue;
       final p0 = l.p(-len / 2 + 3, side * (halfW + 0.4), z);
       final p1 = l.p(bodyS1 - 3, side * (halfW + 0.4), z);
@@ -1133,14 +1138,7 @@ void _addTruckModel(
           color: const Color(0xFFF7F2E8),
           bias: 0.07,
         ),
-        _Panel(
-          u: 14,
-          z: baseZ + 13,
-          w: 52,
-          h: 12,
-          color: body,
-          bias: 0.09,
-        ),
+        _Panel(u: 14, z: baseZ + 13, w: 52, h: 12, color: body, bias: 0.09),
       ],
       _BoxSide.right: [
         _Panel(
@@ -1266,10 +1264,7 @@ void _addTruckModel(
   _addPolyline3D(
     items,
     f,
-    [
-      l.p(cargoS1 + 1, halfW - 4, 20),
-      l.p(cargoS1 + 1, halfW - 4, 92),
-    ],
+    [l.p(cargoS1 + 1, halfW - 4, 20), l.p(cargoS1 + 1, halfW - 4, 92)],
     color: const Color(0xFF8A9199),
     widthWorld: 4,
     minPx: 1.4,
@@ -1422,14 +1417,7 @@ void _addVanModel(
       wall: false,
       chunk: 999,
       panels: [
-        _Panel(
-          u: 7,
-          z: 46,
-          w: halfW * 2 - 14,
-          h: 16,
-          color: glass,
-          bias: 0.1,
-        ),
+        _Panel(u: 7, z: 46, w: halfW * 2 - 14, h: 16, color: glass, bias: 0.1),
         _Panel(
           u: 9,
           z: 51,
@@ -1515,14 +1503,7 @@ void _addVanModel(
       wall: false,
       chunk: 999,
       panels: [
-        _Panel(
-          u: 7,
-          z: 38,
-          w: halfW * 2 - 14,
-          h: 18,
-          color: glass,
-          bias: 0.09,
-        ),
+        _Panel(u: 7, z: 38, w: halfW * 2 - 14, h: 18, color: glass, bias: 0.09),
         _Panel(
           u: 6,
           z: 22,
@@ -1628,14 +1609,7 @@ void _addAmbulanceModel(
     drawTop: true,
     panels: {
       _BoxSide.left: [
-        _Panel(
-          u: 0,
-          z: 38,
-          w: boxS1 + len / 2,
-          h: 10,
-          color: red,
-          bias: 0.07,
-        ),
+        _Panel(u: 0, z: 38, w: boxS1 + len / 2, h: 10, color: red, bias: 0.07),
         _Panel(
           u: boxS1 * 0.5 + len * 0.18,
           z: 52,
@@ -1652,24 +1626,10 @@ void _addAmbulanceModel(
           color: red,
           bias: 0.08,
         ),
-        _Panel(
-          u: 8,
-          z: 52,
-          w: 20,
-          h: 14,
-          color: glass,
-          bias: 0.08,
-        ),
+        _Panel(u: 8, z: 52, w: 20, h: 14, color: glass, bias: 0.08),
       ],
       _BoxSide.right: [
-        _Panel(
-          u: 0,
-          z: 38,
-          w: boxS1 + len / 2,
-          h: 10,
-          color: red,
-          bias: 0.07,
-        ),
+        _Panel(u: 0, z: 38, w: boxS1 + len / 2, h: 10, color: red, bias: 0.07),
         _Panel(
           u: boxS1 * 0.5 + len * 0.18,
           z: 52,
@@ -1686,14 +1646,7 @@ void _addAmbulanceModel(
           color: red,
           bias: 0.08,
         ),
-        _Panel(
-          u: 8,
-          z: 52,
-          w: 20,
-          h: 14,
-          color: glass,
-          bias: 0.08,
-        ),
+        _Panel(u: 8, z: 52, w: 20, h: 14, color: glass, bias: 0.08),
       ],
       _BoxSide.back: const [
         _Panel(u: 8, z: 48, w: 30, h: 18, color: glass, bias: 0.08),
@@ -1822,7 +1775,13 @@ void _addAmbulanceModel(
       bias: 0.9,
     );
   }
-  _addLampGlow(items, f, l.p(boxS1 + 9, 0, 76), radius: 20, color: const Color(0xFF6FA8FF));
+  _addLampGlow(
+    items,
+    f,
+    l.p(boxS1 + 9, 0, 76),
+    radius: 20,
+    color: const Color(0xFF6FA8FF),
+  );
   assert(lightBar.$3 > 0);
   if (f.lampsOn) {
     for (final side in const [-1.0, 1.0]) {
@@ -1903,11 +1862,46 @@ void _addFireTruckModel(
     panels: {
       _BoxSide.front: [
         _Panel(u: 5, z: 44, w: halfW * 2 - 10, h: 24, color: glass, bias: 0.08),
-        _Panel(u: 8, z: 58, w: halfW * 2 - 16, h: 7, color: const Color(0xFF3D556E), bias: 0.1),
-        _Panel(u: 7, z: 26, w: halfW * 2 - 14, h: 9, color: const Color(0xFF24282D), bias: 0.08),
-        _Panel(u: 3, z: 29, w: 7, h: 5, color: const Color(0xFFFFF3C4), bias: 0.1),
-        _Panel(u: halfW * 2 - 10, z: 29, w: 7, h: 5, color: const Color(0xFFFFF3C4), bias: 0.1),
-        _Panel(u: 12, z: 15, w: halfW * 2 - 24, h: 3.4, color: const Color(0xFFE8E8E0), bias: 0.1),
+        _Panel(
+          u: 8,
+          z: 58,
+          w: halfW * 2 - 16,
+          h: 7,
+          color: const Color(0xFF3D556E),
+          bias: 0.1,
+        ),
+        _Panel(
+          u: 7,
+          z: 26,
+          w: halfW * 2 - 14,
+          h: 9,
+          color: const Color(0xFF24282D),
+          bias: 0.08,
+        ),
+        _Panel(
+          u: 3,
+          z: 29,
+          w: 7,
+          h: 5,
+          color: const Color(0xFFFFF3C4),
+          bias: 0.1,
+        ),
+        _Panel(
+          u: halfW * 2 - 10,
+          z: 29,
+          w: 7,
+          h: 5,
+          color: const Color(0xFFFFF3C4),
+          bias: 0.1,
+        ),
+        _Panel(
+          u: 12,
+          z: 15,
+          w: halfW * 2 - 24,
+          h: 3.4,
+          color: const Color(0xFFE8E8E0),
+          bias: 0.1,
+        ),
       ],
       _BoxSide.back: [
         _Panel(u: 0, z: 42, w: 10, h: 28, color: dark, bias: 0.08),
@@ -1919,7 +1913,14 @@ void _addFireTruckModel(
           color: const Color(0xFFF4F1EC),
           bias: 0.07,
         ),
-        _Panel(u: 3, z: 30, w: 7, h: 8, color: const Color(0xFF8F1710), bias: 0.1),
+        _Panel(
+          u: 3,
+          z: 30,
+          w: 7,
+          h: 8,
+          color: const Color(0xFF8F1710),
+          bias: 0.1,
+        ),
         _Panel(
           u: halfW * 2 - 10,
           z: 30,
@@ -1930,27 +1931,139 @@ void _addFireTruckModel(
         ),
       ],
       _BoxSide.left: const [
-        _Panel(u: 0, z: 40, w: 132, h: 11, color: Color(0xFFF4F1EC), bias: 0.07),
+        _Panel(
+          u: 0,
+          z: 40,
+          w: 132,
+          h: 11,
+          color: Color(0xFFF4F1EC),
+          bias: 0.07,
+        ),
         _Panel(u: 8, z: 24, w: 24, h: 26, color: Color(0xFF8F1710), bias: 0.07),
-        _Panel(u: 10, z: 26, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 10, z: 32, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 10, z: 38, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 38, z: 24, w: 24, h: 26, color: Color(0xFF8F1710), bias: 0.07),
-        _Panel(u: 40, z: 26, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 40, z: 32, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 40, z: 38, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
+        _Panel(
+          u: 10,
+          z: 26,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 10,
+          z: 32,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 10,
+          z: 38,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 38,
+          z: 24,
+          w: 24,
+          h: 26,
+          color: Color(0xFF8F1710),
+          bias: 0.07,
+        ),
+        _Panel(
+          u: 40,
+          z: 26,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 40,
+          z: 32,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 40,
+          z: 38,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
         _Panel(u: 76, z: 44, w: 28, h: 22, color: glass, bias: 0.08),
       ],
       _BoxSide.right: const [
-        _Panel(u: 0, z: 40, w: 132, h: 11, color: Color(0xFFF4F1EC), bias: 0.07),
+        _Panel(
+          u: 0,
+          z: 40,
+          w: 132,
+          h: 11,
+          color: Color(0xFFF4F1EC),
+          bias: 0.07,
+        ),
         _Panel(u: 8, z: 24, w: 24, h: 26, color: Color(0xFF8F1710), bias: 0.07),
-        _Panel(u: 10, z: 26, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 10, z: 32, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 10, z: 38, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 38, z: 24, w: 24, h: 26, color: Color(0xFF8F1710), bias: 0.07),
-        _Panel(u: 40, z: 26, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 40, z: 32, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
-        _Panel(u: 40, z: 38, w: 20, h: 1.6, color: Color(0xFFC6CDD2), bias: 0.09),
+        _Panel(
+          u: 10,
+          z: 26,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 10,
+          z: 32,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 10,
+          z: 38,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 38,
+          z: 24,
+          w: 24,
+          h: 26,
+          color: Color(0xFF8F1710),
+          bias: 0.07,
+        ),
+        _Panel(
+          u: 40,
+          z: 26,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 40,
+          z: 32,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
+        _Panel(
+          u: 40,
+          z: 38,
+          w: 20,
+          h: 1.6,
+          color: Color(0xFFC6CDD2),
+          bias: 0.09,
+        ),
         _Panel(u: 76, z: 44, w: 28, h: 22, color: glass, bias: 0.08),
       ],
     },
@@ -1958,8 +2071,7 @@ void _addFireTruckModel(
   // Side cab windows (both sides near the front). Skip the side that
   // faces away so it never paints over the body.
   for (final side in const [-1.0, 1.0]) {
-    final vis =
-        (f.cam.x - l.cx) * l.rx * side + (f.cam.y - l.cy) * l.ry * side;
+    final vis = (f.cam.x - l.cx) * l.rx * side + (f.cam.y - l.cy) * l.ry * side;
     if (vis <= 0) continue;
     final p = l.p(len * 0.36, side * (halfW + 0.5), 55);
     final d = f.objectDepth ?? f.cam.depthOf(p.$1, p.$2);
@@ -1986,10 +2098,7 @@ void _addFireTruckModel(
     _addPolyline3D(
       items,
       f,
-      [
-        l.p(-halfL, t, ladderZ),
-        l.p(halfL, t, ladderZ + 16),
-      ],
+      [l.p(-halfL, t, ladderZ), l.p(halfL, t, ladderZ + 16)],
       color: silver,
       widthWorld: 3.4,
       minPx: 1.4,
@@ -2004,10 +2113,7 @@ void _addFireTruckModel(
     _addPolyline3D(
       items,
       f,
-      [
-        l.p(s, -ladderW, z),
-        l.p(s, ladderW, z),
-      ],
+      [l.p(s, -ladderW, z), l.p(s, ladderW, z)],
       color: _tone(silver, 0.1),
       widthWorld: 2.2,
       minPx: 1,
@@ -2279,10 +2385,7 @@ void _addTractorModel(
   _addPolyline3D(
     items,
     f,
-    [
-      l.p(len * 0.04, 0, deckZ + 6),
-      l.p(len * 0.0, 0, deckZ + 34),
-    ],
+    [l.p(len * 0.04, 0, deckZ + 6), l.p(len * 0.0, 0, deckZ + 34)],
     color: const Color(0xFF2A2E33),
     widthWorld: 3.2,
     minPx: 1.2,
@@ -2309,10 +2412,7 @@ void _addTractorModel(
       _addPolyline3D(
         items,
         f,
-        [
-          l.p(s, t, deckZ + 6),
-          l.p(s, t, canopyZ),
-        ],
+        [l.p(s, t, deckZ + 6), l.p(s, t, canopyZ)],
         color: dark,
         widthWorld: 3.6,
         minPx: 1.2,
@@ -2435,12 +2535,15 @@ void _addBicycleModel(
       final c0 = math.cos(a0) * wheelR, s0 = math.sin(a0) * wheelR;
       final c1 = math.cos(a1) * wheelR, s1 = math.sin(a1) * wheelR;
       final col = s0 > 0 ? tireMid : tireDark;
-      tread.add(([
-        w(hubS + c0, -tireHalf, wheelR + s0),
-        w(hubS + c1, -tireHalf, wheelR + s1),
-        w(hubS + c1, tireHalf, wheelR + s1),
-        w(hubS + c0, tireHalf, wheelR + s0),
-      ], col));
+      tread.add((
+        [
+          w(hubS + c0, -tireHalf, wheelR + s0),
+          w(hubS + c1, -tireHalf, wheelR + s1),
+          w(hubS + c1, tireHalf, wheelR + s1),
+          w(hubS + c0, tireHalf, wheelR + s0),
+        ],
+        col,
+      ));
     }
     _addPolyBatch(items, f, tread, sortDepth: depth, bias: 0.14);
     // Both sidewalls so the tyre shows from either side of the bike.
@@ -2515,8 +2618,18 @@ void _addBicycleModel(
   }
 
   // Main frame triangle and seat tube.
-  tube(w(rearHub.$1, 0, wheelR), w(crank.$1, 0, crank.$3), color: _tone(frameColor, -0.1), width: 2.6);
-  tube(w(rearHub.$1, 0, wheelR), w(seat.$1, 0, seat.$3), color: _tone(frameColor, -0.1), width: 2.6);
+  tube(
+    w(rearHub.$1, 0, wheelR),
+    w(crank.$1, 0, crank.$3),
+    color: _tone(frameColor, -0.1),
+    width: 2.6,
+  );
+  tube(
+    w(rearHub.$1, 0, wheelR),
+    w(seat.$1, 0, seat.$3),
+    color: _tone(frameColor, -0.1),
+    width: 2.6,
+  );
   tube(w(crank.$1, 0, crank.$3), w(seat.$1, 0, seat.$3));
   tube(w(seat.$1, 0, seat.$3), w(head.$1, 0, head.$3));
   tube(w(crank.$1, 0, crank.$3), w(head.$1, 0, head.$3));
@@ -2525,21 +2638,76 @@ void _addBicycleModel(
   const stayT = 2.7;
   for (final t in const [-stayT, stayT]) {
     final stayCol = t < 0 ? _tone(frameColor, -0.18) : _tone(frameColor, 0.06);
-    tube(w(head.$1, t, head.$3), w(frontHub.$1, t, wheelR), color: stayCol, width: 2.3);
-    tube(w(rearHub.$1, t, wheelR), w(crank.$1, t, crank.$3), color: stayCol, width: 2.2);
-    tube(w(rearHub.$1, t, wheelR), w(seat.$1, t, seat.$3), color: stayCol, width: 2.2);
+    tube(
+      w(head.$1, t, head.$3),
+      w(frontHub.$1, t, wheelR),
+      color: stayCol,
+      width: 2.3,
+    );
+    tube(
+      w(rearHub.$1, t, wheelR),
+      w(crank.$1, t, crank.$3),
+      color: stayCol,
+      width: 2.2,
+    );
+    tube(
+      w(rearHub.$1, t, wheelR),
+      w(seat.$1, t, seat.$3),
+      color: stayCol,
+      width: 2.2,
+    );
   }
   // Fork crown and bottom-bracket axle.
-  tube(w(head.$1, -stayT, head.$3), w(head.$1, stayT, head.$3), color: _tone(frameColor, -0.05), width: 3.0);
-  tube(w(crank.$1, -stayT, crank.$3), w(crank.$1, stayT, crank.$3), color: _tone(frameColor, -0.15), width: 2.4);
+  tube(
+    w(head.$1, -stayT, head.$3),
+    w(head.$1, stayT, head.$3),
+    color: _tone(frameColor, -0.05),
+    width: 3.0,
+  );
+  tube(
+    w(crank.$1, -stayT, crank.$3),
+    w(crank.$1, stayT, crank.$3),
+    color: _tone(frameColor, -0.15),
+    width: 2.4,
+  );
   // Handlebars with grips on both ends.
-  tube(w(head.$1, -11, head.$3 + 9), w(head.$1, 11, head.$3 + 9), color: const Color(0xFF2B2F35), width: 3);
-  tube(w(head.$1, 0, head.$3), w(head.$1, 0, head.$3 + 9), color: const Color(0xFF2B2F35), width: 3);
-  tube(w(head.$1, -11, head.$3 + 9), w(head.$1, -7, head.$3 + 9), color: const Color(0xFF14171A), width: 4);
-  tube(w(head.$1, 11, head.$3 + 9), w(head.$1, 7, head.$3 + 9), color: const Color(0xFF14171A), width: 4);
+  tube(
+    w(head.$1, -11, head.$3 + 9),
+    w(head.$1, 11, head.$3 + 9),
+    color: const Color(0xFF2B2F35),
+    width: 3,
+  );
+  tube(
+    w(head.$1, 0, head.$3),
+    w(head.$1, 0, head.$3 + 9),
+    color: const Color(0xFF2B2F35),
+    width: 3,
+  );
+  tube(
+    w(head.$1, -11, head.$3 + 9),
+    w(head.$1, -7, head.$3 + 9),
+    color: const Color(0xFF14171A),
+    width: 4,
+  );
+  tube(
+    w(head.$1, 11, head.$3 + 9),
+    w(head.$1, 7, head.$3 + 9),
+    color: const Color(0xFF14171A),
+    width: 4,
+  );
   // Saddle.
-  tube(w(-halfBase * 0.36, -7, wheelR + 23), w(-halfBase * 0.36, 7, wheelR + 23), color: const Color(0xFF24272B), width: 5.5);
-  tube(w(seat.$1, 0, seat.$3), w(-halfBase * 0.36, 0, wheelR + 23), color: const Color(0xFF3A3F45), width: 2.6);
+  tube(
+    w(-halfBase * 0.36, -7, wheelR + 23),
+    w(-halfBase * 0.36, 7, wheelR + 23),
+    color: const Color(0xFF24272B),
+    width: 5.5,
+  );
+  tube(
+    w(seat.$1, 0, seat.$3),
+    w(-halfBase * 0.36, 0, wheelR + 23),
+    color: const Color(0xFF3A3F45),
+    width: 2.6,
+  );
   // Chainring on the drive side.
   _addDisc3D(
     items,
@@ -2679,7 +2847,13 @@ void _addBicycleModel(
   // Hips, torso and shoulders, leaning forward over the tank.
   ball(w(hipS, 0, hipZ), 4.4, jeans, 0.38, highlight: 0.45);
   // Cream hoodie showing at the collar and hem of the blue jacket.
-  ball(w(shoulderS - 2.2, 0, shoulderZ + 0.5), 3.3, hoodie, 0.395, highlight: 0.3);
+  ball(
+    w(shoulderS - 2.2, 0, shoulderZ + 0.5),
+    3.3,
+    hoodie,
+    0.395,
+    highlight: 0.3,
+  );
   limb(
     [w(hipS, 0, hipZ), w(shoulderS, 0, shoulderZ)],
     8.8,
@@ -2709,10 +2883,8 @@ void _addBicycleModel(
   final headS = shoulderS + 2.2;
   final headZ = shoulderZ + 8.0;
   final headC = w(headS, 0, headZ);
-  final camFwd =
-      (f.cam.x - l.cx) * l.fx + (f.cam.y - l.cy) * l.fy;
-  final camLat =
-      (f.cam.x - l.cx) * l.rx + (f.cam.y - l.cy) * l.ry;
+  final camFwd = (f.cam.x - l.cx) * l.fx + (f.cam.y - l.cy) * l.fy;
+  final camLat = (f.cam.x - l.cx) * l.rx + (f.cam.y - l.cy) * l.ry;
   // Side views still show the face; only a clear rear view hides it.
   final fromFront = camFwd > -0.45 * camLat.abs();
   if (fromFront) {
@@ -2764,15 +2936,16 @@ void _addBicycleModel(
 
 void _addVehicle(List<_Item> items, _Frame f, VehicleComponent v) {
   final rect = v.toRect();
-  final vRadius = math.sqrt(rect.width * rect.width + rect.height * rect.height) * 0.5 + 30;
+  final vRadius =
+      math.sqrt(rect.width * rect.width + rect.height * rect.height) * 0.5 + 30;
   if (!_inView(f, rect.center.dx, rect.center.dy, vRadius, maxDistance: 2000)) {
     return;
   }
-  final isCross = v is CrossStreetVehicle;
-  final fx = isCross ? 0.0 : v.dir.toDouble();
-  final fy = isCross ? v.dir.toDouble() : 0.0;
-  final len = isCross ? rect.height : rect.width;
-  final wid = isCross ? rect.width : rect.height;
+  final vertical = v.travelY.abs() > v.travelX.abs();
+  final fx = v.travelX;
+  final fy = v.travelY;
+  final len = vertical ? rect.height : rect.width;
+  final wid = vertical ? rect.width : rect.height;
   final l = _Local(rect.center.dx, rect.center.dy, fx, fy);
   // One shared depth for the whole vehicle: wheels, panels and body always
   // sort together as one object, so they cannot swap or vanish while it
@@ -2787,6 +2960,8 @@ void _addVehicle(List<_Item> items, _Frame f, VehicleComponent v) {
     case VehicleKind.car:
       _addCarModel(items, f, l, len, wid, v);
     case VehicleKind.bus:
+    case VehicleKind.publicBus:
+    case VehicleKind.minibus:
       _addBusModel(items, f, l, len, wid, v.rollDistance);
     case VehicleKind.truck:
       _addTruckModel(items, f, l, len, wid, v.rollDistance);
@@ -2804,4 +2979,3 @@ void _addVehicle(List<_Item> items, _Frame f, VehicleComponent v) {
   f.objectDepth = prevDepth;
   f.objectDistance = prevDist;
 }
-

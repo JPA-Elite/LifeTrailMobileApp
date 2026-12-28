@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../game/life_game.dart';
+import '../game/systems/transport_system.dart';
 import '../game/weather.dart';
 import '../game/state/game_state.dart';
 import '../game/state/phone_state.dart';
@@ -47,6 +48,7 @@ import 'phone/quests_app.dart';
 import 'relax_scene_screen.dart';
 import 'repair_relax_screen.dart';
 import 'town_relax_screen.dart';
+import 'transport_booking_sheet.dart';
 import 'trash_bin_screen.dart';
 import 'tv_screen.dart';
 import 'venue_scene_screen.dart';
@@ -82,6 +84,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   String? _dialogueNpcId;
   String? _locationSheet;
   String? _error;
+  bool _hailReady = false;
+  bool _rideDialogOpen = false;
   final _save = PrefsSaveService();
 
   /// Sleep transition: fades the whole screen to black, advances to next
@@ -426,6 +430,14 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         onSitDown: _performSitDown,
         onSleepInBed: _sleepInBed,
         onUseAtm: _openAtm,
+        // Public transport wallet hooks: fares are paid once from the
+        // player's cash in GameState, and never go negative.
+        walletBalance: () => ref.read(gameStateProvider).player.money,
+        chargeFare: (fare) => ref.read(gameStateProvider).removeMoney(fare).ok,
+        onRideOffer: _handleRideOffer,
+        onRideOfferClosed: _handleRideOfferClosed,
+        onHailAvailable: (available) =>
+            _syncState(() => _hailReady = available),
         // Walking burns 1 energy per minute, running 1 per 30 seconds.
         // GameState clamps at zero, so this is safe even when exhausted.
         onExertion: (points) {
@@ -450,6 +462,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             VehicleKind.bicycle => 'bicycle',
             VehicleKind.tractor => 'tractor',
             VehicleKind.bus => 'bus',
+            VehicleKind.publicBus => 'public bus',
+            VehicleKind.minibus => 'minibus',
             VehicleKind.truck => 'truck',
             VehicleKind.ambulance => 'ambulance',
             VehicleKind.fireTruck => 'fire truck',
@@ -1042,6 +1056,51 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     );
   }
 
+  /// A hailing vehicle has stopped and the driver is ready for a booking.
+  /// Opens the destination/fare sheet, then releases the vehicle if the
+  /// player backs out without confirming a paid trip.
+  void _handleRideOffer() {
+    final game = _game;
+    if (game == null || _rideDialogOpen || !mounted) return;
+    final offer = game.rideOffer;
+    if (offer == null) return;
+    _rideDialogOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _rideDialogOpen = false;
+        return;
+      }
+      final gs = ref.read(gameStateProvider);
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => RideBookingDialog(
+          offer: offer,
+          walletBalance: gs.player.money,
+          onConfirm: (destId) => game.confirmRide(destId),
+          onCancel: game.cancelRideOffer,
+          onPaid: (result) => _flashMessage(result.message, seconds: 4),
+        ),
+      );
+      _rideDialogOpen = false;
+      if (mounted) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      }
+      if (game.ridePhase == RidePhase.booking) game.cancelRideOffer();
+    });
+  }
+
+  /// The game cancelled the waiting ride (for example, the vehicle could not
+  /// stop): close the booking sheet if it is still showing.
+  void _handleRideOfferClosed() {
+    if (!_rideDialogOpen || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_rideDialogOpen) return;
+      final nav = Navigator.of(context, rootNavigator: true);
+      if (nav.canPop()) nav.pop();
+    });
+  }
+
   void _openAtm() {
     showDialog(
       context: context,
@@ -1274,6 +1333,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       position: game.playerMapPosition,
                       scene: game.miniMapScene,
                       heading: game.playerMapHeading,
+                      rideGuide: game.rideMapGuide,
                     ),
                   )
                 : null,
@@ -1285,6 +1345,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             onPhone: () => _openPhone(),
             running: _running,
             onRunChanged: (v) => setState(() => _running = v),
+            onHail: (game != null && game.showHailButton)
+                ? () => game.hailVehicle()
+                : null,
+            hailReady: _hailReady,
+            hailActive: game?.isHailing ?? false,
           ),
           if (_message.isNotEmpty)
             Positioned(
@@ -1428,6 +1493,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         position: game.playerMapPosition,
         scene: game.miniMapScene,
         heading: game.playerMapHeading,
+        rideGuide: game.rideMapGuide,
       ),
     ).then((_) {
       if (mounted) {
@@ -1477,6 +1543,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                         position: game.playerMapPosition,
                         scene: game.miniMapScene,
                         heading: game.playerMapHeading,
+                        rideGuide: game.rideMapGuide,
                         width: (size.width - 24).clamp(280.0, 900.0),
                         mapHeightMax: size.height - 120,
                       ),
@@ -2161,11 +2228,13 @@ class _PhoneSheet extends ConsumerWidget {
   final ValueListenable<Vector2> position;
   final ValueListenable<MiniMapScene> scene;
   final ValueListenable<double> heading;
+  final ValueListenable<RideMapGuide?>? rideGuide;
 
   const _PhoneSheet({
     required this.position,
     required this.scene,
     required this.heading,
+    this.rideGuide,
   });
 
   @override
@@ -2271,7 +2340,11 @@ class _PhoneSheet extends ConsumerWidget {
                               Icons.map_rounded,
                               'Map',
                               const Color(0xFF6AA84F),
-                              () => _phoneFullMap(context, heading),
+                              () => _phoneFullMap(
+                                context,
+                                heading,
+                                rideGuide: rideGuide,
+                              ),
                             ),
                           ],
                         ),
@@ -2410,7 +2483,11 @@ class _PhoneSheet extends ConsumerWidget {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => app));
   }
 
-  void _phoneFullMap(BuildContext context, ValueListenable<double> heading) {
+  void _phoneFullMap(
+    BuildContext context,
+    ValueListenable<double> heading, {
+    ValueListenable<RideMapGuide?>? rideGuide,
+  }) {
     final size = MediaQuery.of(context).size;
     showDialog(
       context: context,
@@ -2449,6 +2526,7 @@ class _PhoneSheet extends ConsumerWidget {
                         position: position,
                         scene: scene,
                         heading: heading,
+                        rideGuide: rideGuide,
                         width: (size.width - 24).clamp(280.0, 900.0),
                         mapHeightMax: size.height - 120,
                       ),

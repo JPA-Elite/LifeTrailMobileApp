@@ -1681,6 +1681,10 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
     handshake: ped.isHit ? 0 : ped.handshakeAmount,
     phone: ped.isHit ? 0 : ped.phoneAmount,
     stretch: ped.isHit ? 0 : ped.stretchAmount,
+    umbrella: ped.isHit ? 0 : ped.umbrellaOpen,
+    umbrellaDesign: ped.umbrella,
+    umbrellaTilt: ped.umbrellaTilt,
+    umbrellaSway: ped.umbrellaSway,
     shirt: ped.shirt,
     skin: ped.skin,
     hair: ped.hair,
@@ -1761,6 +1765,10 @@ void _addFigure(
   double handshake = 0,
   double phone = 0,
   double stretch = 0,
+  double umbrella = 0,
+  UmbrellaDesign? umbrellaDesign,
+  double umbrellaTilt = 0,
+  double umbrellaSway = 0,
   required Color shirt,
   required Color skin,
   required Color hair,
@@ -1773,9 +1781,13 @@ void _addFigure(
   final p = cam.project(c);
   final scale = cam.focal / c.dep;
   final w = height * 44 / 96;
-  final halfPx = w * scale / 2 + 6;
+  // The open umbrella makes the silhouette taller and wider.
+  final halfPx = w * scale * (0.5 + umbrella * 0.45) + 6;
   if (p.dx + halfPx < 0 || p.dx - halfPx > f.screen.width) return;
-  if (p.dy - height * scale * 1.1 > f.screen.height || p.dy < -20) return;
+  if (p.dy - height * scale * (1.1 + umbrella * 0.35) > f.screen.height ||
+      p.dy < -20) {
+    return;
+  }
   // Turn the figure to the side it walks toward, but always keep the face
   // drawn: hiding it for walkers heading away made some NPCs look faceless
   // when the player stared at them in first person.
@@ -1819,12 +1831,25 @@ void _addFigure(
           handshake: handshake,
           phone: phone,
           stretch: stretch,
+          umbrella: umbrella,
           shirt: shirt,
           skin: skin,
           hair: hair,
           shorts: shorts,
           variant: variant,
         );
+        final design = umbrellaDesign;
+        if (design != null && umbrella > 0.02) {
+          paintUmbrella(
+            canvas,
+            width: w,
+            height: height,
+            design: design,
+            open: umbrella,
+            tilt: umbrellaTilt,
+            sway: umbrellaSway,
+          );
+        }
       },
     ),
   );

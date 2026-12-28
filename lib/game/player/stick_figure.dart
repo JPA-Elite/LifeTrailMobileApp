@@ -7,6 +7,13 @@ import '../../models/outfit.dart';
 /// Key-art jacket color worn by the player and the seated / mirror figures.
 const Color kPlayerJacketColor = Color(0xFF2E5EA8);
 
+/// The player's skin, hair and trouser tones. Both camera views read these
+/// constants so the first-person arms always match the top-view character.
+const Color kPlayerSkinColor = Color(0xFFF7CDAE);
+const Color kPlayerHairColor = Color(0xFF3A2A23);
+const Color kPlayerJeansColor = Color(0xFF3B5B80);
+const Color kPlayerInkColor = Color(0xFF33241F);
+
 /// Draws a chibi anime character into the local box
 /// `[0,0] - [width,height]`, with the feet on the bottom edge.
 ///
@@ -38,6 +45,14 @@ void drawStickFigure(
   double phone = 0,
   double stretch = 0,
 
+  /// Holding an umbrella (0..1): the front arm bends up to hold the handle
+  /// at chest height. The canopy itself is drawn by `paintUmbrella`.
+  double umbrella = 0,
+
+  /// Hailing a passing vehicle (0..1): the front arm lifts high overhead
+  /// with a small wave.
+  double hail = 0,
+
   /// Back view: draw hair only with no face or eyes, used when the NPC walks
   /// away from the camera so the face always points where they are going.
   bool backView = false,
@@ -52,9 +67,9 @@ void drawStickFigure(
   Color? shorts,
   Color? shortsAccent,
   OutfitPattern shortsPattern = OutfitPattern.solid,
-  Color skin = const Color(0xFFF7CDAE),
-  Color ink = const Color(0xFF33241F),
-  Color hair = const Color(0xFF3A2A23),
+  Color skin = kPlayerSkinColor,
+  Color ink = kPlayerInkColor,
+  Color hair = kPlayerHairColor,
   Color? jacket,
   Color? hoodie,
   Color? eyeColor,
@@ -466,6 +481,27 @@ void drawStickFigure(
         ),
         Paint()..color = const Color(0xFF1F2430),
       );
+    }
+    if (!sitting && side > 0 && hail > 0) {
+      // Raised arm signaling an approaching passenger vehicle, with a small
+      // hand wave so the gesture reads as a hail instead of a stretch.
+      final raise = hail.clamp(0.0, 1.0);
+      final swing = math.sin(idle * 6.0) * 1.6 * s;
+      final hailElbow = Offset(shoulder.dx + 4.4 * s, shoulder.dy - 8.0 * s);
+      final hailHand = Offset(
+        shoulder.dx + 7.2 * s + swing,
+        shoulder.dy - 17.4 * s,
+      );
+      elbow = Offset.lerp(elbow, hailElbow, raise)!;
+      hand = Offset.lerp(hand, hailHand, raise)!;
+    }
+    if (!sitting && side > 0 && umbrella > 0) {
+      // Front arm bent up to grip the umbrella handle beside the chest.
+      final hold = umbrella.clamp(0.0, 1.0);
+      final holdElbow = Offset(lcx + 6.6 * s, shoulderY + 6.4 * s);
+      final holdHand = Offset(lcx + 4.8 * s, shoulderY + 6.0 * s);
+      elbow = Offset.lerp(elbow, holdElbow, hold)!;
+      hand = Offset.lerp(hand, holdHand, hold)!;
     }
     var holdingStrap = 0.0;
     if (backpack && side > 0 && !sitting) {

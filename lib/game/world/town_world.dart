@@ -9,11 +9,14 @@ import 'entrance_gate.dart';
 import 'interactable.dart';
 import 'life_world.dart';
 import 'map_data.dart';
+import 'road_route.dart';
 import 'pedestrian.dart';
 import 'top_view_props.dart';
 import 'vehicle.dart';
 import 'interior_world.dart' show drawCenteredLabel;
 import '../../models/location_dialogue.dart';
+import '../systems/transport_system.dart';
+import '../weather.dart';
 
 class TownWorld extends LifeWorld implements TrafficHost {
   final void Function(Interactable?) onNearestChanged;
@@ -53,16 +56,48 @@ class TownWorld extends LifeWorld implements TrafficHost {
   /// Cars treat a player standing on a zebra crossing as a red light.
   Vector2? playerPosition;
 
+  /// Current rain and wind strength (0..1), fed by LifeGame from the weather
+  /// system. Townspeople open umbrellas in rain and lean with the wind.
+  double rainAmount = 0;
+  double windAmount = 0;
+
+  /// Weather exposure for this frame. Rain soaks everyone when it is at
+  /// least half strength; wind leans umbrellas and adds canopy sway.
+  void setWeather(TownWeather kind, double fade) {
+    final f = fade.clamp(0.0, 1.0).toDouble();
+    rainAmount = kind == TownWeather.rain ? f : 0.0;
+    windAmount = switch (kind) {
+      TownWeather.windy => f,
+      TownWeather.rain => f * 0.55,
+      TownWeather.snow => f * 0.35,
+      TownWeather.spring => f * 0.45,
+      _ => 0.0,
+    };
+  }
+
+  /// Hands this frame's rain and wind to every townsperson before they move,
+  /// so umbrellas react on the same frame as the weather.
+  @override
+  void update(double dt) {
+    super.update(dt);
+    for (final walker in pedestrians) {
+      walker.setWeatherExposure(rain: rainAmount, wind: windAmount);
+    }
+  }
+
+  /// Townspeople currently inside building [locationId]. They stay in the
+  /// town's list (identity, look and weather state are kept) and show up as
+  /// visitors when the player walks into the same building.
+  Iterable<Pedestrian> occupantsOf(String locationId) =>
+      pedestrians.where((p) => p.isHidden && p.insideLocationId == locationId);
+
+  /// Number of townspeople inside buildings right now.
+  int get indoorVisitorCount => pedestrians.where((p) => p.isHidden).length;
+
   TownWorld({required this.onNearestChanged, Random? random})
     : random = random ?? Random() {
     buildings = buildTownLocations()
-        .map(
-          (loc) => BuildingBlock(
-            location: loc,
-            interactId: 'enter_${loc.id}',
-            interactLabel: 'Enter ${loc.name}',
-          ),
-        )
+        .map((loc) => BuildingBlock(location: loc))
         .toList();
     gates = [
       for (final loc in buildTownLocations()) EntranceGate.forLocation(loc),
@@ -379,8 +414,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
         body: walkerBody,
       );
       if (walker.isHeadingToDoor) {
-        final nearDoor = walker.position.distanceTo(walker.target) < 170;
-        if (nearDoor && (blocked || walker.hasArrived)) {
+        final toDoor = walker.position.distanceTo(walker.target);
+        final nearDoor = toDoor < 170;
+        // Wait on the doorstep while the gate swings open, then go in at the
+        // door court instead of disappearing mid-pavement.
+        if (walker.hasArrived || (blocked && toDoor < 40)) {
           walker.enterNow();
         } else if (blocked && !nearDoor) {
           walker.cancelTask();
@@ -469,7 +507,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
     List<Rect> bands, {
     bool allowCross = true,
   }) {
-    if (random.nextDouble() < 0.07) {
+    // Nobody picks a bench in the rain: walkers with umbrellas head for a
+    // shop, a café or the next stretch of pavement instead.
+    if (rainAmount < 0.45 && random.nextDouble() < 0.07) {
       StreetProp? bestBench;
       var best = 520.0;
       for (final prop in streetProps) {
@@ -498,10 +538,14 @@ class TownWorld extends LifeWorld implements TrafficHost {
         return;
       }
     }
-    if (random.nextDouble() < 0.10) {
+    if (random.nextDouble() < 0.13) {
       BuildingBlock? bestBuilding;
-      var best = 460.0;
+      var best = 620.0;
       for (final b in buildings) {
+        // The player's own house is private; townspeople visit the public
+        // shops, cafés, offices and other accessible places.
+        if (b.location.id == 'home') continue;
+        if (occupantsOf(b.location.id).length >= 3) continue;
         final door =
             b.doorPosition +
             Vector2(b.location.doorOutX * 56, b.location.doorOutY * 56);
@@ -520,7 +564,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
               bestBuilding.location.doorOutX * 56,
               bestBuilding.location.doorOutY * 56,
             );
-        walker.goEnterBuilding(door);
+        walker.goEnterBuilding(door, buildingId: bestBuilding.location.id);
         return;
       }
     }
@@ -605,9 +649,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
         continue;
       }
       // Swept box of the vehicle over the same time window.
-      final future = v is CrossStreetVehicle
-          ? rect.shift(Offset(0, v.dir * v.speed * horizon))
-          : rect.shift(Offset(v.dir * v.speed * horizon, 0));
+      final future = rect.shift(
+        Offset(v.travelX * v.speed * horizon, v.travelY * v.speed * horizon),
+      );
       final swept = rect.expandToInclude(future).inflate(10);
       if (path.overlaps(swept)) return true;
     }
@@ -748,10 +792,30 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return Vector2(bestBand.center.dx, bestBand.center.dy);
   }
 
-  /// Opens/closes the entrance gates as the player walks up to them.
+  /// Opens/closes the entrance gates as the player walks up to them. A gate
+  /// also swings open for a townsperson walking up to that building's door,
+  /// so visitors pass through an open gate instead of a closed one.
   void updateEntranceGates(double dt, Vector2 playerPosition) {
-    for (final gate in gates) {
-      gate.updateState(dt, playerPosition.x, playerPosition.y);
+    const reach = EntranceGate.openRadius + 46;
+    for (var i = 0; i < gates.length; i++) {
+      final gate = gates[i];
+      final id = buildings[i].location.id;
+      var walkerNear = false;
+      for (final p in pedestrians) {
+        if (p.targetBuildingId != id) continue;
+        final dx = p.position.x - gate.doorX;
+        final dy = p.position.y - gate.gateY;
+        if (dx * dx + dy * dy <= reach * reach) {
+          walkerNear = true;
+          break;
+        }
+      }
+      gate.updateState(
+        dt,
+        playerPosition.x,
+        playerPosition.y,
+        walkerNear: walkerNear,
+      );
     }
   }
 
@@ -767,17 +831,474 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return Vector2(kWorldWidth / 2, kWorldHeight / 2);
   }
 
-  Interactable? nearestInteractable(Vector2 playerPos, {double radius = 130}) {
-    Interactable? best;
-    var bestDist = radius;
+  BuildingBlock? buildingById(String locationId) {
     for (final b in buildings) {
-      final d = b.interactPosition.distanceTo(playerPos);
+      if (b.location.id == locationId) return b;
+    }
+    return null;
+  }
+
+  // --- Public transportation ------------------------------------------------
+
+  /// Closest road coordinate (x on a highway) that is a safe place to stop:
+  /// outside every junction box, with room for the vehicle beside the kerb.
+  double safeHighwayStopX(double x) {
+    var sx = x.clamp(100.0, kWorldWidth - 60.0).toDouble();
+    for (var pass = 0; pass < 2; pass++) {
+      for (final left in kVerticalStreetLefts) {
+        final lo = left - 130;
+        final hi = left + kCrossStreetWidth + 130;
+        if (sx > lo && sx < hi) {
+          sx = sx < (lo + hi) / 2 ? lo : hi;
+        }
+      }
+    }
+    return sx.clamp(100.0, kWorldWidth - 60.0).toDouble();
+  }
+
+  /// Closest road coordinate (y on a north-south street) that is a safe place
+  /// to stop: clear of every highway junction.
+  double safeCrossStopY(double y) {
+    var sy = y.clamp(110.0, kWorldHeight - 40.0).toDouble();
+    for (var pass = 0; pass < 2; pass++) {
+      for (final top in kHighwayTops) {
+        final lo = top - 130;
+        final hi = top + kHighwayHeight + 130;
+        if (sy > lo && sy < hi) {
+          sy = sy < (lo + hi) / 2 ? lo : hi;
+        }
+      }
+    }
+    return sy.clamp(110.0, kWorldHeight - 40.0).toDouble();
+  }
+
+  /// World point on [v]'s lane at road coordinate [along].
+  Vector2 vehicleLanePoint(VehicleComponent v, double along) {
+    if (v is CrossStreetVehicle) {
+      return Vector2(crossLaneCenterX(v.streetLeft, v.dir), along);
+    }
+    return Vector2(along, laneCenterY(v.highwayTop, v.dir));
+  }
+
+  /// Kerb-side point next to [v] where the player walks to board or leaves.
+  ///
+  /// Uses the vehicle's actual direction of travel and body width, so it
+  /// works for every road type and for a routed vehicle on a new road. When
+  /// [atAlong] is given, the point is beside the planned stop coordinate
+  /// instead of the vehicle's current position, so a hailing passenger can
+  /// start walking to the kerb while the vehicle is still braking in.
+  Vector2 boardingPointFor(VehicleComponent v, {double? atAlong}) {
+    final tx = v.travelX;
+    final ty = v.travelY;
+    // Left of travel in screen coordinates (x east, y south).
+    final lx = ty;
+    final ly = -tx;
+    final vertical = ty.abs() > tx.abs();
+    final halfWidth = (vertical ? v.size.x : v.size.y) / 2;
+    final base = atAlong == null ? v.position : vehicleLanePoint(v, atAlong);
+    return Vector2(
+      base.x + lx * (halfWidth + 24),
+      base.y + ly * (halfWidth + 24),
+    );
+  }
+
+  /// Finds the nearest eligible passenger vehicle approaching [from] on the
+  /// road beside the player. Private cars, trucks, tractors and emergency
+  /// vehicles are never returned.
+  VehicleComponent? findHailableVehicle(Vector2 from) {
+    VehicleComponent? best;
+    var bestAhead = 560.0;
+    for (final v in [...vehicles, ...crossVehicles]) {
+      if (!v.isPassengerVehicle) continue;
+      if (v.isRouted ||
+          v.transportActive ||
+          v.transportHolding ||
+          v.transportStopAt != null) {
+        continue;
+      }
+      double ahead;
+      double lateral;
+      if (v is CrossStreetVehicle) {
+        lateral = (from.x - crossLaneCenterX(v.streetLeft, v.dir)).abs();
+        ahead = (from.y - v.position.y) * v.dir;
+      } else {
+        lateral = (from.y - laneCenterY(v.highwayTop, v.dir)).abs();
+        ahead = (from.x - v.position.x) * v.dir;
+      }
+      // Only the lane beside the player's kerb (two lanes are 100 apart).
+      if (lateral > 120) continue;
+      if (ahead < 26 || ahead > 560) continue;
+      if (ahead < bestAhead) {
+        bestAhead = ahead;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  /// True when a passenger vehicle is approaching the player's roadside.
+  bool hasHailableVehicle(Vector2 from) => findHailableVehicle(from) != null;
+
+  /// Moves a highway stop coordinate past any junction zone that contains it,
+  /// continuing in [dir]. Unlike [safeHighwayStopX] it does not clamp to the
+  /// world edges: the vehicle can wrap to a stop one loop ahead.
+  double _nextHighwayStop(double x, int dir) {
+    var sx = x;
+    for (var pass = 0; pass < 8; pass++) {
+      var moved = false;
+      for (final left in kVerticalStreetLefts) {
+        final lo = left - 130;
+        final hi = left + kCrossStreetWidth + 130;
+        if (sx > lo && sx < hi) {
+          sx = dir > 0 ? hi : lo;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    return sx;
+  }
+
+  /// Same as [_nextHighwayStop] for a north-south street stop coordinate.
+  double _nextCrossStop(double y, int dir) {
+    var sy = y;
+    for (var pass = 0; pass < 8; pass++) {
+      var moved = false;
+      for (final top in kHighwayTops) {
+        final lo = top - 130;
+        final hi = top + kHighwayHeight + 130;
+        if (sy > lo && sy < hi) {
+          sy = dir > 0 ? hi : lo;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    return sy;
+  }
+
+  /// Player hailed: the nearest approaching passenger vehicle recognizes the
+  /// gesture and starts braking for a safe roadside pickup near [from].
+  VehicleComponent? beginHail(Vector2 from) {
+    final v = findHailableVehicle(from);
+    if (v == null) return null;
+    final isCross = v is CrossStreetVehicle;
+    double stopAlong;
+    if (isCross) {
+      stopAlong = safeCrossStopY(from.y);
+    } else {
+      stopAlong = safeHighwayStopX(from.x);
+      // A player standing on the zebra crossing would hold every highway
+      // vehicle at the stop line, so pick the kerb before that junction.
+      if (from.x > kCrossStreetLeft - 12 &&
+          from.x < kCrossStreetRight + 12 &&
+          (from.y - laneCenterY(v.highwayTop, v.dir)).abs() < 150) {
+        stopAlong = v.dir > 0
+            ? kCrossStreetLeft - 130
+            : kCrossStreetRight + 130;
+      }
+    }
+    // The stop must stay clearly ahead of the approaching vehicle. If the
+    // nearest safe stop is behind it, take the next safe stop ahead. A stop
+    // past the world edge is allowed: the vehicle's wrap logic brings the
+    // stop around with it instead of losing the pickup behind it.
+    var guard = 0;
+    while ((stopAlong - v.transitPos) * v.dir < 4 && guard++ < 16) {
+      final next = stopAlong + v.dir * 90;
+      stopAlong = isCross
+          ? _nextCrossStop(next, v.dir)
+          : _nextHighwayStop(next, v.dir);
+    }
+    v
+      ..transportStopAt = stopAlong
+      ..transportActive = true
+      ..transportHolding = false
+      ..doorRequested = false;
+    return v;
+  }
+
+  /// Frees a vehicle from passenger service so it returns to its normal
+  /// route. The door closes and the next frames roll it onward.
+  void releaseTransportVehicle(VehicleComponent v) {
+    final route = v.transportRoute;
+    v
+      ..transportStopAt = null
+      ..transportActive = false
+      ..transportHolding = false
+      ..doorRequested = false;
+    if (route == null) return;
+    final endLane = route.endLane;
+    final compatible = v is CrossStreetVehicle
+        ? endLane.vertical
+        : !endLane.vertical;
+    if (compatible) {
+      // The ride ended on a lane this vehicle can cruise normally.
+      v.resumeOnLane(endLane);
+      return;
+    }
+    // The ride ended on another road type: steer back to the nearest lane
+    // this vehicle class uses, then resume normal traffic when it arrives.
+    final returnRoute = _returnRouteFor(v, endLane, v.position);
+    if (returnRoute != null) {
+      v.startResumeRoute(returnRoute);
+      return;
+    }
+    final fallback = _fallbackLaneFor(v);
+    if (fallback != null) {
+      v.resumeOnLane(fallback);
+    }
+  }
+
+  VehicleRoute? _returnRouteFor(
+    VehicleComponent v,
+    RoadLane fromLane,
+    Vector2 position,
+  ) {
+    final startAlong = fromLane.alongOf(position);
+    VehicleRoute? best;
+    if (v is CrossStreetVehicle) {
+      // A cross-street vehicle belongs on a north-south street.
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        for (final dir in const [1, -1]) {
+          final goal = RoadLane(true, s, dir);
+          final goalAlong = fromLane.laneCoord;
+          final r = planRoadRoute(
+            startLane: fromLane,
+            startAlong: startAlong,
+            goalLane: goal,
+            goalAlong: goalAlong,
+          );
+          if (r != null && (best == null || r.distance < best.distance)) {
+            best = r;
+          }
+        }
+      }
+    } else {
+      // A highway vehicle belongs on an east-west highway.
+      for (var h = 0; h < kHighwayTops.length; h++) {
+        for (final dir in const [1, -1]) {
+          final goal = RoadLane(false, h, dir);
+          final goalAlong = fromLane.laneCoord;
+          final r = planRoadRoute(
+            startLane: fromLane,
+            startAlong: startAlong,
+            goalLane: goal,
+            goalAlong: goalAlong,
+          );
+          if (r != null && (best == null || r.distance < best.distance)) {
+            best = r;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  RoadLane? _fallbackLaneFor(VehicleComponent v) {
+    if (v is CrossStreetVehicle) {
+      var bestStreet = 0;
+      var bestDist = double.infinity;
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        final d =
+            (v.position.x - (kVerticalStreetLefts[s] + kCrossStreetWidth / 2))
+                .abs();
+        if (d < bestDist) {
+          bestDist = d;
+          bestStreet = s;
+        }
+      }
+      final dir = v.dir >= 0 ? 1 : -1;
+      return RoadLane(true, bestStreet, dir);
+    }
+    var bestHighway = 0;
+    var bestDist = double.infinity;
+    for (var h = 0; h < kHighwayTops.length; h++) {
+      final d = (v.position.y - (kHighwayTops[h] + kHighwayHeight / 2)).abs();
+      if (d < bestDist) {
+        bestDist = d;
+        bestHighway = h;
+      }
+    }
+    final dir = v.dir >= 0 ? 1 : -1;
+    return RoadLane(false, bestHighway, dir);
+  }
+
+  String _pickupNameFor(Vector2 point) {
+    BuildingBlock? best;
+    var bestDist = 460.0;
+    for (final b in buildings) {
+      final d = b.doorPosition.distanceTo(point);
       if (d < bestDist) {
         bestDist = d;
         best = b;
       }
     }
-    return best;
+    return best == null
+        ? 'Roadside stop'
+        : 'Roadside near ${best.location.name}';
+  }
+
+  /// Road-side stops that serve [loc], based on the entrance facing and the
+  /// existing road network. Future buildings automatically get stops from
+  /// the same road geometry; nothing is a fixed list of destination ids.
+  List<_RoadStop> _roadStopsFor(LocationModel loc) {
+    final door = Vector2(loc.doorX, loc.doorY);
+    final cx = loc.x + loc.w / 2;
+    final cy = loc.y + loc.h / 2;
+    final out = <_RoadStop>[];
+    void consider(RoadLane lane, double stopCoord, Vector2 exit) {
+      final clampedExit = Vector2(
+        exit.x.clamp(50.0, kWorldWidth - 50).toDouble(),
+        exit.y.clamp(80.0, kWorldHeight - 50).toDouble(),
+      );
+      final d = clampedExit.distanceTo(door);
+      if (d <= 420) {
+        out.add(_RoadStop(lane, stopCoord, clampedExit, d));
+      }
+    }
+
+    if (loc.doorOnLeft) {
+      // Entrance faces west onto a north-south street to its west. Heading
+      // south (dir +1) puts the vehicle on the street's east kerb.
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        final left = kVerticalStreetLefts[s];
+        if (left + kCrossStreetWidth > loc.doorX) continue;
+        final stopY = safeCrossStopY(cy);
+        consider(
+          RoadLane(true, s, 1),
+          stopY,
+          Vector2(left + kCrossStreetWidth + 18, stopY),
+        );
+      }
+    } else {
+      for (var h = 0; h < kHighwayTops.length; h++) {
+        final top = kHighwayTops[h];
+        final stopX = safeHighwayStopX(cx);
+        if (loc.doorOnTop) {
+          // Entrance faces north onto the highway above it. Heading west
+          // (dir -1) puts the vehicle on the south kerb.
+          if (top + kHighwayHeight > loc.doorY) continue;
+          consider(
+            RoadLane(false, h, -1),
+            stopX,
+            Vector2(stopX, top + kHighwayHeight + 44),
+          );
+        } else {
+          // Entrance faces south onto the highway below it. Heading east
+          // (dir +1) puts the vehicle on the north kerb.
+          if (top < loc.doorY) continue;
+          consider(RoadLane(false, h, 1), stopX, Vector2(stopX, top - 44));
+        }
+      }
+    }
+
+    if (out.isEmpty) {
+      // Fallback for entrances that do not face a standard road: consider
+      // every road side, still restricted to stops near the building.
+      final stopX = safeHighwayStopX(cx);
+      for (var h = 0; h < kHighwayTops.length; h++) {
+        final top = kHighwayTops[h];
+        consider(RoadLane(false, h, 1), stopX, Vector2(stopX, top - 44));
+        consider(
+          RoadLane(false, h, -1),
+          stopX,
+          Vector2(stopX, top + kHighwayHeight + 44),
+        );
+      }
+      final stopY = safeCrossStopY(cy);
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        final left = kVerticalStreetLefts[s];
+        consider(
+          RoadLane(true, s, 1),
+          stopY,
+          Vector2(left + kCrossStreetWidth + 18, stopY),
+        );
+        consider(RoadLane(true, s, -1), stopY, Vector2(left - 18, stopY));
+      }
+    }
+    out.sort((a, b) => a.doorDistance.compareTo(b.doorDistance));
+    return out;
+  }
+
+  /// Builds every destination in the town that can be reached from [v]'s
+  /// pickup stop through the road network. Each place gets the shortest
+  /// valid route, its distance, exit point and fare inputs. Places with no
+  /// road access are still listed as unavailable so none are silently lost.
+  RideOffer? buildRideOffer(VehicleComponent v) {
+    final isCross = v is CrossStreetVehicle;
+    final RoadLane startLane;
+    if (isCross) {
+      final idx = kVerticalStreetLefts.indexOf(v.streetLeft);
+      if (idx < 0) return null;
+      startLane = RoadLane(true, idx, v.dir);
+    } else {
+      final idx = kHighwayTops.indexOf(v.highwayTop);
+      if (idx < 0) return null;
+      startLane = RoadLane(false, idx, v.dir);
+    }
+    // While the vehicle is still rolling to the kerb, the pickup is already
+    // the planned stop, so the sheet names the right spot from first frame.
+    final pickupAlong = normaliseLaneCoord(
+      startLane,
+      v.transportStopAt ?? v.transitPos,
+    );
+    final pickup = vehicleLanePoint(v, pickupAlong);
+    final dests = <RideDestination>[];
+    for (final b in buildings) {
+      final loc = b.location;
+      final stops = _roadStopsFor(loc);
+      RideDestination? best;
+      for (final stop in stops) {
+        final r = planRoadRoute(
+          startLane: startLane,
+          startAlong: pickupAlong,
+          goalLane: stop.lane,
+          goalAlong: stop.stopCoordinate,
+        );
+        if (r == null || r.distance <= 0.01) continue;
+        final distance = r.distance;
+        if (best == null || distance < best.distance) {
+          best = RideDestination(
+            id: loc.id,
+            name: loc.name,
+            stopAlong: stop.stopCoordinate,
+            exitPoint: stop.exitPoint,
+            distance: distance,
+            route: r,
+          );
+        }
+      }
+      if (best != null) {
+        dests.add(best);
+      } else {
+        final exit = Vector2(
+          loc.doorX.clamp(50.0, kWorldWidth - 50).toDouble(),
+          loc.doorY.clamp(80.0, kWorldHeight - 50).toDouble(),
+        );
+        dests.add(
+          RideDestination(
+            id: loc.id,
+            name: loc.name,
+            stopAlong: 0,
+            exitPoint: exit,
+            distance: 0,
+            reachable: false,
+            unavailableReason: 'No road connection',
+          ),
+        );
+      }
+    }
+    if (dests.isEmpty) return null;
+    dests.sort((a, b) {
+      if (a.reachable != b.reachable) return a.reachable ? -1 : 1;
+      return a.distance.compareTo(b.distance);
+    });
+    return RideOffer(
+      vehicleName: passengerVehicleName(v.kind),
+      pickupName: _pickupNameFor(pickup),
+      pickupPoint: pickup,
+      destinations: dests,
+    );
   }
 
   // --- TrafficHost ----------------------------------------------------------
@@ -817,6 +1338,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     var bestDist = double.infinity;
     for (final v in vehicles) {
       if (identical(v, self)) continue;
+      if (v.isRouted || self.isRouted) continue;
       if (v.highwayTop != self.highwayTop || v.dir != self.dir) continue;
       final d = (v.position.x - self.position.x) * self.dir;
       if (d > -10 && d < bestDist) {
@@ -842,8 +1364,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
       if (d > -6 && d < 300 && (best == null || d < best!)) best = d;
     }
 
+    // A passenger vehicle braking for its own pickup stop must not be held
+    // back by the waiting passenger; it halts at the stop beside them.
+    final pickingUp = self.transportActive && self.transportStopAt != null;
     final pp = playerPosition;
-    if (pp != null) consider(pp);
+    if (pp != null && !pickingUp) consider(pp);
     for (final walker in pedestrians) {
       if (walker.isHidden || walker.isHit) continue;
       consider(walker.position);
@@ -871,6 +1396,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
         for (var i = 1; i < lane.length; i++) {
           final front = lane[i - 1];
           final rear = lane[i];
+          // A vehicle stopped for a boarding passenger stays at its stop,
+          // and a routed vehicle steers itself across lanes.
+          if (rear.transportHolding || rear.isRouted || front.isRouted) {
+            continue;
+          }
           final gap =
               (front.position.x - rear.position.x) * dir -
               front.halfLen -
@@ -906,6 +1436,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
       VehicleKind.ambulance,
       VehicleKind.fireTruck,
       VehicleKind.van,
+      VehicleKind.publicBus,
+      VehicleKind.minibus,
     ];
     double cruiseFor(VehicleKind kind) {
       final r = random.nextDouble();
@@ -914,6 +1446,8 @@ class TownWorld extends LifeWorld implements TrafficHost {
         VehicleKind.tractor => 72 + r * 20,
         VehicleKind.truck => 118 + r * 22,
         VehicleKind.bus => 135 + r * 25,
+        VehicleKind.publicBus => 135 + r * 25,
+        VehicleKind.minibus => 145 + r * 28,
         VehicleKind.ambulance => 170 + r * 28,
         VehicleKind.fireTruck => 160 + r * 25,
         VehicleKind.van => 150 + r * 30,
@@ -1099,8 +1633,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
       }
     }
 
+    // Same rule as highway pickups: the hailing passenger never blocks the
+    // vehicle that is braking for them.
+    final pickingUp = self.transportActive && self.transportStopAt != null;
     final p = playerPosition;
-    if (p != null) consider(p);
+    if (p != null && !pickingUp) consider(p);
     for (final walker in pedestrians) {
       if (walker.isHidden || walker.isHit) continue;
       consider(walker.position);
@@ -1955,15 +2492,11 @@ class AtmProp extends PositionComponent implements Interactable {
   }
 }
 
-class BuildingBlock extends RectangleComponent implements Interactable {
+/// A town building lot. Buildings are not manual interaction targets any
+/// more: their door is entered automatically when the player walks toward it
+/// through an open gate (see LifeGame's automatic building entry).
+class BuildingBlock extends RectangleComponent {
   final LocationModel location;
-  @override
-  final String interactId;
-  @override
-  final String interactLabel;
-
-  @override
-  bool get isSeat => false;
 
   static const double doorWidth = 96;
   static const double doorHeight = 26;
@@ -1975,16 +2508,13 @@ class BuildingBlock extends RectangleComponent implements Interactable {
   /// The first-person view textures the building walls with the same art.
   String? lotAsset;
 
-  BuildingBlock({
-    required this.location,
-    required this.interactId,
-    required this.interactLabel,
-  }) : super(
-         position: Vector2(location.x, location.y),
-         size: Vector2(location.w, location.h),
-         priority: 10,
-         paint: Paint()..color = Color(location.color),
-       );
+  BuildingBlock({required this.location})
+    : super(
+        position: Vector2(location.x, location.y),
+        size: Vector2(location.w, location.h),
+        priority: 10,
+        paint: Paint()..color = Color(location.color),
+      );
 
   /// Called once [TownWorld] finishes loading the lot art in the
   /// background. Synchronous so mounting a building never races with
@@ -1998,18 +2528,14 @@ class BuildingBlock extends RectangleComponent implements Interactable {
   /// go in.
   Vector2 get doorPosition => Vector2(location.doorX, location.doorY);
 
-  @override
-  Vector2 get interactPosition => doorPosition;
-
   /// The building's entrance gate: while it is closed the doorway cannot
   /// be entered.
   EntranceGate? entranceGate;
 
   /// Body contact: the doorway zone on the street side of the door.
   /// Tall enough (140px) to include the doorSpawn point 56px in front of
-  /// the door, so standing in front of the door targets it. Stays shut until
-  /// the entrance gate has opened for the player.
-  @override
+  /// the door, so walking toward the open door is recognised. Stays empty
+  /// until the entrance gate has opened for the player.
   Rect get touchRect {
     final gate = entranceGate;
     if (gate != null && !gate.allowsEntry) {
@@ -2020,11 +2546,6 @@ class BuildingBlock extends RectangleComponent implements Interactable {
       width: 140,
       height: 140,
     );
-  }
-
-  @override
-  Future<void> onInteract(LifeInteractContext ctx) async {
-    await ctx.enterLocation(location.id);
   }
 
   @override
@@ -2366,4 +2887,18 @@ class TrashBinProp extends PositionComponent
       ..lineTo(tip.dx - 1.0, tip.dy + 5.0);
     canvas.drawPath(head, mark);
   }
+}
+
+class _RoadStop {
+  final RoadLane lane;
+  final double stopCoordinate;
+  final Vector2 exitPoint;
+  final double doorDistance;
+
+  const _RoadStop(
+    this.lane,
+    this.stopCoordinate,
+    this.exitPoint,
+    this.doorDistance,
+  );
 }

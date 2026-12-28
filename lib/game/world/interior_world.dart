@@ -20,11 +20,20 @@ class InteriorWorld extends LifeWorld {
   final List<InteriorNpcBlock> _npcBlocks = [];
   ExitDoor? _exitDoor;
 
+  /// Townspeople who walked in from the street and are visiting right now.
+  /// Their look and activity come from the live town crowd, so they keep
+  /// their identity between the street and the room.
+  final List<InteriorNpc> visitors;
+
   /// Player feet position fed in by LifeGame each frame (like the town's
   /// traffic feed). Drives furniture depth-sorting below.
   Vector2? playerPosition;
 
-  InteriorWorld({required this.layout, required this.onNearestChanged});
+  InteriorWorld({
+    required this.layout,
+    required this.onNearestChanged,
+    this.visitors = const [],
+  });
 
   static const double wallThickness = 24;
   static const double backWallHeight = 150;
@@ -136,9 +145,10 @@ class InteriorWorld extends LifeWorld {
       add(TriggerMarker(at: Vector2(prop.x + prop.w / 2, prop.y - 30)));
     }
 
-    // Ambient people inside the room: they do not block movement, but the
-    // player can walk up and talk to them.
-    for (final npc in layout.npcs) {
+    // Ambient people inside the room, plus any townspeople who walked in
+    // from the street. They do not block movement, but the player can walk
+    // up and talk to them.
+    for (final npc in [...layout.npcs, ...visitors]) {
       final block = InteriorNpcBlock(npc: npc);
       // Inside people know the room: they stop instead of walking through
       // furniture or through the player.

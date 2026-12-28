@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../player/stick_figure.dart';
 import 'map_data.dart';
+import 'road_route.dart';
 
 /// Signal phase at one highway × cross-street junction.
 enum LightPhase { green, yellow, red }
@@ -60,6 +61,8 @@ enum VehicleKind {
   bicycle,
   tractor,
   bus,
+  publicBus,
+  minibus,
   truck,
   ambulance,
   fireTruck,
@@ -74,6 +77,8 @@ const Map<VehicleKind, (double, double)> _baseSizes = {
   VehicleKind.bicycle: (76, 22),
   VehicleKind.tractor: (96, 60),
   VehicleKind.bus: (150, 56),
+  VehicleKind.publicBus: (150, 56),
+  VehicleKind.minibus: (128, 54),
   VehicleKind.truck: (190, 56),
   VehicleKind.ambulance: (126, 60),
   VehicleKind.fireTruck: (150, 62),
@@ -90,6 +95,107 @@ Vector2 _verticalSizeFor(VehicleKind kind) {
   return Vector2(s.y, s.x);
 }
 
+/// Where a paying passenger sits inside a bus or van, in world units from
+/// the vehicle centre. The front-right seat sits beside the driver and looks
+/// forward over the bonnet; [eyeHeight] is above the road, so the camera
+/// stays inside the cabin between the floor and the roof.
+class PassengerSeat {
+  final double ahead;
+  final double side;
+  final double eyeHeight;
+  const PassengerSeat({
+    required this.ahead,
+    required this.side,
+    required this.eyeHeight,
+  });
+}
+
+/// How a passenger vehicle's cabin is shaped for the seated view.
+enum PassengerCabinStyle { bus, van }
+
+/// Shared configuration for every vehicle kind that carries paying
+/// passengers. Adding a new public transport vehicle only needs an entry
+/// here plus its model/asset; hailing, boarding, seats and naming all read
+/// this registry instead of checking individual kinds.
+class PassengerVehicleSpec {
+  final String name;
+  final PassengerCabinStyle cabin;
+  final double aheadFactor;
+  final double sideFactor;
+  final double eyeHeight;
+
+  const PassengerVehicleSpec({
+    required this.name,
+    required this.cabin,
+    required this.aheadFactor,
+    required this.sideFactor,
+    required this.eyeHeight,
+  });
+}
+
+const Map<VehicleKind, PassengerVehicleSpec> passengerVehicleSpecs = {
+  VehicleKind.bus: PassengerVehicleSpec(
+    name: 'School Bus',
+    cabin: PassengerCabinStyle.bus,
+    aheadFactor: 0.42,
+    sideFactor: 0.46,
+    eyeHeight: 57,
+  ),
+  VehicleKind.publicBus: PassengerVehicleSpec(
+    name: 'Public Bus',
+    cabin: PassengerCabinStyle.bus,
+    aheadFactor: 0.42,
+    sideFactor: 0.46,
+    eyeHeight: 57,
+  ),
+  VehicleKind.van: PassengerVehicleSpec(
+    name: 'Shuttle Van',
+    cabin: PassengerCabinStyle.van,
+    aheadFactor: 0.38,
+    sideFactor: 0.47,
+    eyeHeight: 49,
+  ),
+  VehicleKind.minibus: PassengerVehicleSpec(
+    name: 'Minibus',
+    cabin: PassengerCabinStyle.bus,
+    aheadFactor: 0.40,
+    sideFactor: 0.46,
+    eyeHeight: 53,
+  ),
+};
+
+PassengerVehicleSpec? passengerSpecFor(VehicleKind kind) =>
+    passengerVehicleSpecs[kind];
+
+bool isPassengerVehicleKind(VehicleKind kind) =>
+    passengerVehicleSpecs.containsKey(kind);
+
+bool passengerCabinIsBus(VehicleKind kind) =>
+    passengerSpecFor(kind)?.cabin == PassengerCabinStyle.bus;
+
+/// Seat geometry for a passenger vehicle. The eye height sits inside the
+/// window band of each model in the first-person vehicle renderer (bus body
+/// 15..76 with windows 41..63; van body 13..66 with windows 34..54), and the
+/// seat offsets scale with the vehicle's own lane box.
+PassengerSeat passengerSeatFor(VehicleKind kind) {
+  final size = _laneSizeFor(kind);
+  final halfLen = size.x / 2;
+  final halfWid = size.y / 2;
+  final spec = passengerSpecFor(kind);
+  if (spec != null) {
+    return PassengerSeat(
+      ahead: halfLen * spec.aheadFactor,
+      side: halfWid * spec.sideFactor,
+      eyeHeight: spec.eyeHeight,
+    );
+  }
+  return PassengerSeat(
+    ahead: halfLen * 0.2,
+    side: halfWid * 0.4,
+    eyeHeight: halfWid * 1.3,
+  );
+}
+
 /// One puff of tractor exhaust smoke that drifts up and fades.
 class _SmokePuff {
   double x, y, age = 0;
@@ -104,9 +210,9 @@ class _SmokePuff {
 class VehicleComponent extends PositionComponent {
   final TrafficHost host;
   final VehicleKind kind;
-  final double highwayTop;
-  final int junction;
-  final int dir; // +1 eastbound, -1 westbound.
+  double highwayTop;
+  int junction;
+  int dir; // +1 eastbound, -1 westbound.
   final double cruiseSpeed;
   final Color color;
 
@@ -120,6 +226,63 @@ class VehicleComponent extends PositionComponent {
   /// True while the vehicle is slowing down or waiting at a stop, so its
   /// brake lights glow on the sprite.
   bool braking = false;
+
+  /// Passenger-service state. [transportActive] means the vehicle is braking
+  /// for [transportStopAt] (an x on a highway, a y on a cross street);
+  /// [transportHolding] means it stands still at that stop while a hailing
+  /// passenger books, boards or gets off.
+  double? transportStopAt;
+  bool transportActive = false;
+  bool transportHolding = false;
+
+  /// Passenger door: [doorRequested] opens it, [doorOpen] eases 0..1.
+  bool doorRequested = false;
+  double doorOpen = 0;
+
+  /// Active passenger route for a hailed ride or for returning to normal
+  /// traffic. Null while the vehicle cruises its home lane normally.
+  VehicleRoute? transportRoute;
+  double _routeProgress = 0;
+  bool _routeResume = false;
+  double? _headingX;
+  double? _headingY;
+
+  /// True while the vehicle follows a multi-road route.
+  bool get isRouted => transportRoute != null;
+
+  /// True for every configured public/passenger transport vehicle.
+  /// Private cars, trucks, tractors, bicycles and emergency vehicles ignore
+  /// a hail.
+  bool get isPassengerVehicle => isPassengerVehicleKind(kind);
+
+  /// Direction of travel on the map plane (unit vector). While routed this
+  /// follows the current road leg, otherwise the vehicle's lane direction.
+  double get travelX => _headingX ?? dir.toDouble();
+  double get travelY => _headingY ?? 0;
+
+  /// First-person yaw (0 = north, +pi/2 = east) of the direction of travel.
+  double get travelYaw => atan2(travelX, -travelY);
+
+  /// World point of the front passenger seat. Right of travel is (-fy, fx),
+  /// so the seat stays on the same side of the cabin whichever way the
+  /// vehicle drives.
+  Vector2 get passengerSeatPoint {
+    final seat = passengerSeatFor(kind);
+    final fx = travelX;
+    final fy = travelY;
+    return Vector2(
+      position.x + fx * seat.ahead - fy * seat.side,
+      position.y + fy * seat.ahead + fx * seat.side,
+    );
+  }
+
+  /// Eye height of a seated passenger above the road (world units).
+  double get passengerEyeHeight => passengerSeatFor(kind).eyeHeight;
+
+  /// Position along the vehicle's direction of travel (x on a highway,
+  /// overridden to y on a north-south street).
+  double get transitPos => position.x;
+  set transitPos(double value) => position.x = value;
 
   /// Painted sprite for this vehicle; null until the art decodes, in which
   /// case the procedural drawing is used as a fallback.
@@ -178,6 +341,8 @@ class VehicleComponent extends PositionComponent {
     VehicleKind.bicycle: 'vehicles/bicycle.png',
     VehicleKind.tractor: 'vehicles/tractor.png',
     VehicleKind.bus: 'vehicles/bus.png',
+    VehicleKind.publicBus: 'vehicles/bus.png',
+    VehicleKind.minibus: 'vehicles/bus.png',
     VehicleKind.truck: 'vehicles/truck.png',
     VehicleKind.ambulance: 'vehicles/ambulance.png',
     VehicleKind.fireTruck: 'vehicles/firetruck.png',
@@ -233,12 +398,155 @@ class VehicleComponent extends PositionComponent {
     _loadSprite();
   }
 
-  double get halfLen => size.x / 2;
+  double get halfLen {
+    final vertical = travelY.abs() > travelX.abs();
+    return (vertical ? size.y : size.x) / 2;
+  }
+
+  /// Starts a booked ride route. The vehicle follows the route's smooth
+  /// world path at cruise speed, slowing into turns and the final stop.
+  void startTransportRoute(VehicleRoute route) {
+    transportRoute = route;
+    _routeResume = false;
+    _routeProgress = 0;
+    transportActive = true;
+    transportHolding = false;
+    doorRequested = false;
+    speed = 0;
+    if (route.path.length < 2 || route.isEmpty) {
+      _finishRoute();
+      return;
+    }
+    _placeOnRoute(route, 0);
+  }
+
+  /// Starts a brief route that puts a routed vehicle back onto a lane its
+  /// class can cruise normally. When it finishes the vehicle resumes traffic.
+  void startResumeRoute(VehicleRoute route) {
+    transportRoute = route;
+    _routeResume = true;
+    _routeProgress = 0;
+    doorRequested = false;
+    speed = 0;
+    if (route.path.length < 2 || route.isEmpty) {
+      _finishRoute();
+      return;
+    }
+    _placeOnRoute(route, 0);
+  }
+
+  void _placeOnRoute(VehicleRoute route, double progress) {
+    position.setFrom(route.pointAtDistance(progress));
+    final heading = route.headingAtDistance(progress);
+    _headingX = heading.x;
+    _headingY = heading.y;
+    // Keep the collision box aligned with the current road direction.
+    size = heading.y.abs() > heading.x.abs()
+        ? _verticalSizeFor(kind)
+        : _laneSizeFor(kind);
+  }
+
+  void _clearRouteHeading() {
+    _headingX = null;
+    _headingY = null;
+  }
+
+  /// Drops the route and puts the vehicle on [lane] for normal traffic.
+  void resumeOnLane(RoadLane lane) {
+    transportRoute = null;
+    _routeResume = false;
+    _routeProgress = 0;
+    _clearRouteHeading();
+    applyLaneForResume(lane);
+    final coord = lane.alongOf(position);
+    position.setFrom(lane.pointAt(coord));
+    speed = 0;
+    braking = false;
+  }
+
+  /// Updates the home lane fields after a routed trip. Subclasses that
+  /// cruise a different road type override this.
+  void applyLaneForResume(RoadLane lane) {
+    highwayTop = kHighwayTops[lane.roadIndex];
+    dir = lane.dir;
+    junction = lane.roadIndex;
+    size = _laneSizeFor(kind);
+  }
+
+  /// Drives along the route's smooth path, easing off for sharp turns and
+  /// braking into the final stop. Runs instead of the normal lane movement.
+  void _updateTransportRoute(double dt) {
+    final route = transportRoute;
+    if (route == null) return;
+    if (route.path.length < 2 || _routeProgress >= route.distance - 1e-4) {
+      _finishRoute();
+      return;
+    }
+    final remaining = max(0.0, route.distance - _routeProgress);
+    var target = cruiseSpeed;
+    if (!_routeResume) {
+      final approach = sqrt(2 * _brake * 0.72 * remaining);
+      target = min(target, max(18.0, min(cruiseSpeed, approach)));
+    }
+    target = min(target, _turnSpeedFor(route, _routeProgress));
+    braking = target < speed - 1 || (target <= 0 && speed < 30);
+    if (target < speed) {
+      speed = max(0.0, speed - _brake * dt);
+    } else {
+      speed = min(target, speed + _accel * dt);
+    }
+    final step = speed * dt;
+    if (step <= 0) return;
+    final nextProgress = min(route.distance, _routeProgress + step);
+    rollDistance += nextProgress - _routeProgress;
+    _routeProgress = nextProgress;
+    _placeOnRoute(route, _routeProgress);
+    if (_routeProgress >= route.distance - 1e-4) {
+      _finishRoute();
+    }
+  }
+
+  /// Speed cap from the bend ahead, so the vehicle slows smoothly before a
+  /// corner or U-turn instead of snapping its heading around it.
+  double _turnSpeedFor(VehicleRoute route, double progress) {
+    final look = max(52.0, speed * 0.5);
+    final end = min(route.distance, progress + look);
+    if (end - progress < 4) return cruiseSpeed;
+    final h0 = route.headingAtDistance(progress);
+    final h1 = route.headingAtDistance(end);
+    final dot = (h0.x * h1.x + h0.y * h1.y).clamp(-1.0, 1.0);
+    final angle = acos(dot);
+    if (angle < 0.14) return cruiseSpeed;
+    final factor = (angle / (pi * 0.85)).clamp(0.0, 1.0).toDouble();
+    final cap = cruiseSpeed * (1.0 - 0.68 * factor);
+    return max(38.0, cap);
+  }
+
+  void _finishRoute() {
+    final route = transportRoute;
+    speed = 0;
+    braking = true;
+    if (route == null) return;
+    if (_routeResume) {
+      resumeOnLane(route.endLane);
+      position.setFrom(route.endPoint);
+      return;
+    }
+    transportActive = false;
+    transportHolding = true;
+    if (route.path.isNotEmpty) {
+      position.setFrom(route.endPoint);
+    }
+  }
 
   double get _accel => switch (kind) {
     VehicleKind.bicycle => 95,
     VehicleKind.tractor => 80,
-    VehicleKind.bus || VehicleKind.truck || VehicleKind.fireTruck => 120,
+    VehicleKind.bus ||
+    VehicleKind.publicBus ||
+    VehicleKind.minibus ||
+    VehicleKind.truck ||
+    VehicleKind.fireTruck => 120,
     _ => 170,
   };
   double get _brake => switch (kind) {
@@ -318,13 +626,60 @@ class VehicleComponent extends PositionComponent {
     }
   }
 
+  /// Eases the passenger door open or shut. A requested door still waits
+  /// until the vehicle has come to rest at the stop, so nobody can board a
+  /// moving bus.
+  void _updateDoor(double dt) {
+    final want = (doorRequested && transportHolding) ? 1.0 : 0.0;
+    if (doorOpen == want) return;
+    doorOpen += (want - doorOpen) * (dt * 8).clamp(0.0, 1.0);
+    if ((doorOpen - want).abs() < 0.01) doorOpen = want;
+  }
+
+  /// Reaches the passenger stop exactly and holds there.
+  void _arriveAtStop() {
+    final stop = transportStopAt;
+    if (stop != null) transitPos = stop;
+    speed = 0;
+    braking = true;
+    transportActive = false;
+    transportHolding = true;
+  }
+
   @override
   void update(double dt) {
     super.update(dt);
     _updateSmoke(dt);
+    _updateDoor(dt);
+
+    // Standing at a passenger stop: stay put until released.
+    if (transportHolding) {
+      speed = 0;
+      braking = true;
+      return;
+    }
+
+    // A booked ride (or return to the home lane) follows its road route.
+    if (transportRoute != null) {
+      _updateTransportRoute(dt);
+      return;
+    }
 
     var target = cruiseSpeed;
     double? holdAt; // max forward step: stop lines and people cap motion.
+    double? axisCap; // max forward step to a passenger stop.
+
+    // Passenger stop ahead: brake smoothly into it instead of passing it.
+    if (transportActive && transportStopAt != null) {
+      final dist = (transportStopAt! - transitPos) * dir;
+      if (dist <= 2.0) {
+        _arriveAtStop();
+        return;
+      }
+      final approach = sqrt(2 * _brake * 0.72 * dist);
+      target = min(target, max(18.0, min(cruiseSpeed, approach)));
+      axisCap = dist;
+    }
 
     // 0. Pedestrian / player in this lane ahead: halt before reaching
     // them, then roll again once the lane is clear.
@@ -334,13 +689,17 @@ class VehicleComponent extends PositionComponent {
       holdAt = pedDist - 24;
     }
 
-    // 1. Signal + crosswalk: must halt behind the stop line.
+    // 1. Signal + crosswalk: must halt behind the stop line. A passenger
+    // vehicle already braking for its own pickup stop ignores the player
+    // standing on the crossing; otherwise the waiting passenger holds the
+    // bus forever at the stop line and the pickup never completes.
+    final pickingUp = transportActive && transportStopAt != null;
     final stopX = stopLineX(dir);
     final frontX = position.x + dir * halfLen;
     final distToLine = (stopX - frontX) * dir;
     final blocked =
         host.phaseAtJunction(junction) != LightPhase.green ||
-        host.crossingBlocked(junction);
+        (!pickingUp && host.crossingBlocked(junction));
     if (blocked && distToLine > -12 && distToLine < 300) {
       target = 0;
     }
@@ -368,6 +727,7 @@ class VehicleComponent extends PositionComponent {
       cap = distToLine - 6;
     }
     if (holdAt != null && (cap == null || holdAt < cap)) cap = holdAt;
+    if (axisCap != null && (cap == null || axisCap < cap)) cap = axisCap;
     if (cap != null) {
       if (step * dir > cap) {
         step = dir * max(0.0, cap);
@@ -377,16 +737,35 @@ class VehicleComponent extends PositionComponent {
     position.x += step;
     rollDistance += step * dir;
 
-    // Wrap around the world edges.
+    // Wrap around the world edges. A passenger stop one loop ahead wraps
+    // with the vehicle, so the ride can reach stops behind the pickup too.
     if (dir > 0 && position.x - halfLen > kWorldWidth + 80) {
       position.x = -halfLen - 80;
+      if (transportActive && transportStopAt != null) {
+        transportStopAt = transportStopAt! - kWorldWidth;
+      }
     } else if (dir < 0 && position.x + halfLen < -80) {
       position.x = kWorldWidth + halfLen + 80;
+      if (transportActive && transportStopAt != null) {
+        transportStopAt = transportStopAt! + kWorldWidth;
+      }
+    }
+    if (transportActive &&
+        transportStopAt != null &&
+        (transportStopAt! - transitPos) * dir <= 2.0) {
+      _arriveAtStop();
     }
   }
 
   @override
   void render(Canvas canvas) {
+    // A routed vehicle can face any road direction, so draw it rotated to
+    // its current travel vector. Normal lane traffic keeps the original
+    // mirrored westbound art.
+    if (_headingX != null) {
+      _renderAlongHeading(canvas);
+      return;
+    }
     // Mirror westbound so the front always points at travel direction.
     canvas.save();
     if (dir < 0) {
@@ -394,7 +773,55 @@ class VehicleComponent extends PositionComponent {
       canvas.scale(-1, 1);
     }
     _paintBody(canvas, size.x, size.y);
+    _paintServiceDoor(canvas, size.x, size.y);
     canvas.restore();
+  }
+
+  /// Draws the lane-box body turned to match [travelX]/[travelY].
+  void _renderAlongHeading(Canvas canvas) {
+    final box = _laneSizeFor(kind);
+    final length = box.x;
+    final width = box.y;
+    canvas.save();
+    canvas.translate(size.x / 2, size.y / 2);
+    canvas.rotate(atan2(travelY, travelX));
+    canvas.translate(-length / 2, -width / 2);
+    _paintBody(canvas, length, width);
+    _paintServiceDoor(canvas, length, width);
+    canvas.restore();
+  }
+
+  /// Top-down open passenger door, so boarding reads in the map view too.
+  void _paintServiceDoor(Canvas canvas, double w, double h) {
+    if (!isPassengerVehicle || doorOpen <= 0.03) return;
+    final t = doorOpen.clamp(0.0, 1.0).toDouble();
+    final doorW = w * 0.13;
+    final out = h * 0.4 * t;
+    final x0 = w * 0.66 - doorW * 0.4;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(x0, -out, doorW, out + 4),
+      const Radius.circular(3),
+    );
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..color = Color.lerp(
+          _fallbackColor(kind),
+          const Color(0xFF000000),
+          0.16,
+        )!,
+    );
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = const Color(0xAA261F1B),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(x0 + 2, -out + 3, doorW - 4, max(2, out * 0.36)),
+      Paint()..color = const Color(0xCC243548),
+    );
   }
 
   /// Draws the loaded sprite when available; the procedural art below is
@@ -436,6 +863,8 @@ class VehicleComponent extends PositionComponent {
   static Color _fallbackColor(VehicleKind kind) => switch (kind) {
     VehicleKind.tractor => const Color(0xFF5CB82E),
     VehicleKind.bus => const Color(0xFFFFC61A),
+    VehicleKind.publicBus => const Color(0xFF3D7EDB),
+    VehicleKind.minibus => const Color(0xFFE06666),
     VehicleKind.truck => const Color(0xFFFF8A2B),
     VehicleKind.ambulance => const Color(0xFFF4F1EC),
     VehicleKind.fireTruck => const Color(0xFFD5281E),
@@ -910,25 +1339,26 @@ class VehicleComponent extends PositionComponent {
 /// junction is clear of highway traffic.
 class CrossStreetVehicle extends VehicleComponent {
   /// Left edge of the north-south street this vehicle drives on.
-  final double streetLeft;
+  double streetLeft;
 
   /// North-south art for kinds whose highway sprite is drawn in a 3/4 view
   /// (the visible side would tip sideways when the sprite is rotated).
   static const Map<VehicleKind, String> _verticalAssets = {
     VehicleKind.tractor: 'vehicles/tractor_top.png',
     VehicleKind.van: 'vehicles/van_top.png',
+    VehicleKind.minibus: 'vehicles/van_top.png',
   };
 
   @override
   String get spriteAsset => _verticalAssets[kind] ?? super.spriteAsset;
 
   /// Whether junction [junction] is currently unsafe to enter.
-  final bool Function(int junction)? junctionBlocked;
+  bool Function(int junction)? junctionBlocked;
 
   /// Distance to the player when they stand in this lane ahead, or null
   /// when the lane is clear. Vertical traffic halts for them just like the
   /// highway cars do.
-  final double? Function(CrossStreetVehicle self)? playerAhead;
+  double? Function(CrossStreetVehicle self)? playerAhead;
 
   CrossStreetVehicle({
     required super.host,
@@ -947,12 +1377,49 @@ class CrossStreetVehicle extends VehicleComponent {
   }
 
   @override
-  double get halfLen => size.y / 2;
+  double get travelX => _headingX ?? 0;
+  @override
+  double get travelY => _headingY ?? dir.toDouble();
+
+  @override
+  double get transitPos => position.y;
+  @override
+  set transitPos(double value) => position.y = value;
+
+  @override
+  void applyLaneForResume(RoadLane lane) {
+    streetLeft = kVerticalStreetLefts[lane.roadIndex];
+    dir = lane.dir;
+    size = _verticalSizeFor(kind);
+  }
 
   @override
   void update(double dt) {
+    _updateDoor(dt);
+    if (transportHolding) {
+      speed = 0;
+      braking = true;
+      return;
+    }
+    if (transportRoute != null) {
+      _updateTransportRoute(dt);
+      return;
+    }
     var target = cruiseSpeed;
     double? cap;
+    double? axisCap;
+
+    // Passenger stop ahead on the north-south street.
+    if (transportActive && transportStopAt != null) {
+      final dist = (transportStopAt! - position.y) * dir;
+      if (dist <= 2.0) {
+        _arriveAtStop();
+        return;
+      }
+      final approach = sqrt(2 * _brake * 0.72 * dist);
+      target = min(target, max(18.0, min(cruiseSpeed, approach)));
+      axisCap = dist;
+    }
 
     final frontY = position.y + dir * halfLen;
 
@@ -991,6 +1458,7 @@ class CrossStreetVehicle extends VehicleComponent {
       speed = min(target, speed + _accel * dt);
     }
     var step = dir * speed * dt;
+    if (axisCap != null && (cap == null || axisCap < cap)) cap = axisCap;
     if (cap != null && step * dir > cap) {
       step = dir * max(0.0, cap);
       if (cap <= 0) speed = 0;
@@ -998,16 +1466,32 @@ class CrossStreetVehicle extends VehicleComponent {
     position.y += step;
     rollDistance += step * dir;
 
-    // Wrap around the top and bottom edges.
+    // Wrap around the top and bottom edges; a passenger stop one loop ahead
+    // wraps along with the vehicle.
     if (dir > 0 && position.y - halfLen > kWorldHeight + 80) {
       position.y = -halfLen - 80;
+      if (transportActive && transportStopAt != null) {
+        transportStopAt = transportStopAt! - kWorldHeight;
+      }
     } else if (dir < 0 && position.y + halfLen < -80) {
       position.y = kWorldHeight + halfLen + 80;
+      if (transportActive && transportStopAt != null) {
+        transportStopAt = transportStopAt! + kWorldHeight;
+      }
+    }
+    if (transportActive &&
+        transportStopAt != null &&
+        (transportStopAt! - position.y) * dir <= 2.0) {
+      _arriveAtStop();
     }
   }
 
   @override
   void render(Canvas canvas) {
+    if (_headingX != null) {
+      _renderAlongHeading(canvas);
+      return;
+    }
     final box = _laneSizeFor(kind);
     final length = box.x;
     final width = box.y;
@@ -1017,6 +1501,7 @@ class CrossStreetVehicle extends VehicleComponent {
     canvas.rotate(dir > 0 ? pi / 2 : -pi / 2);
     canvas.translate(-length / 2, -width / 2);
     _paintBody(canvas, length, width);
+    _paintServiceDoor(canvas, length, width);
     canvas.restore();
   }
 }

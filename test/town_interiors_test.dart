@@ -55,8 +55,8 @@ void main() {
           );
           expect(door.x, closeTo(loc.doorX, 0.001));
         }
-        // The door - not the building centre - is the interaction anchor.
-        expect(building.interactPosition, door);
+        // The door - not the building centre - is the auto-entry anchor.
+        expect(building.doorPosition, door);
 
         // Leaving the building drops the player just outside that door,
         // within reach of it.
@@ -260,18 +260,21 @@ void main() {
         );
       }
 
-      // Standing in front of a door targets that door, not the building.
+      // Buildings no longer raise a manual "Enter ..." prompt. Standing in
+      // front of the home door shows no building action button; entry is
+      // automatic when walking toward the open gate (see auto-entry tests).
       final homeBuilding = game.town!.buildings.firstWhere(
         (b) => b.location.id == 'home',
       );
-      expect(homeBuilding.interactLabel, 'Enter Home');
+      expect(homeBuilding, isNot(isA<Interactable>()));
+      expect(homeBuilding.entranceGate, isNotNull);
       game.player!.position = game.town!.doorSpawn('home');
       game.update(1 / 60);
-      expect(nearest, isA<BuildingBlock>());
-      expect(nearest!.interactLabel, 'Enter Home');
+      expect(nearest, isNot(isA<BuildingBlock>()));
+      expect(nearest?.interactLabel ?? '', isNot(startsWith('Enter ')));
 
-      // Entering through the door interaction puts us inside the room.
-      await game.interactNearest();
+      // Entering the location puts us inside the room.
+      await game.enterLocation('home');
       await tester.pump(const Duration(milliseconds: 16));
       await tester.pump(const Duration(milliseconds: 16));
       expect(game.currentLocationId, 'home');
@@ -603,7 +606,6 @@ void main() {
         // Door sits below H3 and above H4.
         expect(b.doorPosition.y, greaterThan(1750));
         expect(b.doorPosition.y, lessThan(2190));
-        expect(b.interactPosition, b.doorPosition);
       }
     });
 
@@ -674,7 +676,6 @@ void main() {
             0.001,
           ),
         );
-        expect(b.interactPosition, b.doorPosition);
         // Every lot keeps clear of all highway asphalt.
         expect(
           overlapsHighway(b.location.y, b.location.y + b.location.h),

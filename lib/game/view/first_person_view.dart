@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' hide DayPeriod;
 import '../../models/game_time.dart';
 import '../../models/location_dialogue.dart';
 import '../player/stick_figure.dart';
+import '../systems/transport_system.dart';
 import '../weather.dart';
 import '../world/entrance_gate.dart';
 import '../world/interior_data.dart';
@@ -15,6 +16,7 @@ import '../world/interior_world.dart';
 import '../world/map_data.dart';
 import '../world/pedestrian.dart';
 import '../world/town_world.dart';
+import '../world/umbrella.dart';
 import '../world/vehicle.dart';
 
 part 'first_person_geometry.dart';
@@ -23,6 +25,8 @@ part 'first_person_lots.dart';
 part 'first_person_props.dart';
 part 'first_person_vehicles.dart';
 part 'first_person_interior.dart';
+part 'first_person_rides.dart';
+part 'first_person_arms.dart';
 
 /// Which side of the outer town border the player collided with.
 enum WorldBorderSide { north, south, west, east }
@@ -48,36 +52,95 @@ class FirstPersonView {
     required DayPeriod period,
     TownWeather weather = TownWeather.sunny,
     double zoom = 1.0,
+    double hail = 0,
+    RideViewData? ride,
     TownWorld? town,
     InteriorWorld? interior,
   }) {
     if (screen.width <= 0 || screen.height <= 0) return;
     final focal =
         math.max(screen.width, screen.height) * 0.62 * zoom.clamp(0.7, 2.2);
-    final cam = _Cam(
-      x: player.x,
-      y: player.y,
-      yaw: yaw,
-      pitch: pitch,
-      focal: focal,
-      cx: screen.width / 2,
-      horizon: screen.height / 2,
-      eyeZ: _eyeZ,
-    );
-    final f = _Frame(
-      cam: cam,
-      screen: screen,
-      time: time,
-      period: period,
-      weather: weather,
-      borderRipples: _borderRipples,
-    );
     if (interior != null) {
+      final cam = _walkCam(player, yaw, pitch, focal, screen);
+      final f = _frameFor(cam, screen, time, period, weather);
       _renderInterior(canvas, f, interior);
-    } else if (town != null) {
+      return;
+    }
+    if (town != null && ride != null) {
+      // Seated passenger: the camera rides at the passenger seat, looks
+      // along the vehicle's direction of travel, and renders the same live
+      // town as on foot (skipping the vehicle's own outside model). The
+      // cabin is drawn over it, with the window openings left clear.
+      final speedRatio = (ride.speed / 150.0).clamp(0.0, 1.3).toDouble();
+      final moving = speedRatio > 0.02;
+      final bob = moving
+          ? math.sin(time * (5.2 + speedRatio * 4.2)) *
+                (0.10 + speedRatio * 0.34)
+          : 0.0;
+      final sway = moving
+          ? math.sin(time * 1.6 + (ride.crossStreet ? 1.3 : 0.0)) *
+                speedRatio *
+                0.22
+          : 0.0;
+      final heading = ride.headingYaw;
+      final cam = _Cam(
+        x: ride.cameraPoint.x + math.cos(heading) * sway,
+        y: ride.cameraPoint.y + math.sin(heading) * sway,
+        yaw: heading,
+        pitch: 0,
+        focal: focal,
+        cx: screen.width / 2,
+        horizon: screen.height / 2,
+        eyeZ: ride.eyeHeight + bob,
+      );
+      final f = _frameFor(cam, screen, time, period, weather);
+      _renderTown(canvas, f, town, skipVehicle: ride.vehicle);
+      _paintRideCabin(canvas, f, ride);
+      return;
+    }
+    if (town != null) {
+      final cam = _walkCam(player, yaw, pitch, focal, screen);
+      final f = _frameFor(cam, screen, time, period, weather);
       _renderTown(canvas, f, town);
+      // Arms stay hidden during normal first-person play; only a hail
+      // raises the right arm into view.
+      if (hail > 0.001) {
+        _paintFirstPersonHailArm(canvas, screen, time: time, hail: hail);
+      }
     }
   }
+
+  _Cam _walkCam(
+    Vector2 eye,
+    double yaw,
+    double pitch,
+    double focal,
+    Size screen,
+  ) => _Cam(
+    x: eye.x,
+    y: eye.y,
+    yaw: yaw,
+    pitch: pitch,
+    focal: focal,
+    cx: screen.width / 2,
+    horizon: screen.height / 2,
+    eyeZ: _eyeZ,
+  );
+
+  _Frame _frameFor(
+    _Cam cam,
+    Size screen,
+    double time,
+    DayPeriod period,
+    TownWeather weather,
+  ) => _Frame(
+    cam: cam,
+    screen: screen,
+    time: time,
+    period: period,
+    weather: weather,
+    borderRipples: _borderRipples,
+  );
 
   /// Water ripples shown where the player pushed against the invisible
   /// outer border. Empty while the player is away from the border, so the
@@ -2034,9 +2097,13 @@ void _paintGrassGround(
   // so the perspective transform stays stable at every look angle.
   final cosP = math.cos(cam.pitch);
   final sinP = math.sin(cam.pitch);
-  final dep0 = math.max(15.0, 62.0 * sinP + 1.0);
+  // Use the actual camera eye height (standing or seated in a vehicle) so
+  // the grass plane lines up with every other ground layer at any eye
+  // height and any ride bob.
+  final eyeZ = cam.eyeZ;
+  final dep0 = math.max(15.0, eyeZ * sinP + 1.0);
   final dep1 = 2300.0;
-  double hdepOf(double dep) => (dep - 62.0 * sinP) / math.max(cosP, 0.2);
+  double hdepOf(double dep) => (dep - eyeZ * sinP) / math.max(cosP, 0.2);
   double lateralFor(double dep) => (w * 0.5 + 160) * dep / cam.focal;
   double wx(double d, double l) => cam.x + cam.fx * d + cam.rx * l;
   double wy(double d, double l) => cam.y + cam.fy * d + cam.ry * l;
@@ -2566,7 +2633,12 @@ Path? _closedRipplePath(List<Offset?> pts) {
 // Town
 // ---------------------------------------------------------------------------
 
-void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
+void _renderTown(
+  Canvas canvas,
+  _Frame f,
+  TownWorld town, {
+  VehicleComponent? skipVehicle,
+}) {
   _paintSky(canvas, f, stars: true);
 
   // Grass base under everything, tiled with the same grass_tile.png as the
@@ -2634,10 +2706,10 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
     _addNpcMarker(items, f, marker);
   }
   for (final v in town.vehicles) {
-    _addVehicle(items, f, v);
+    if (!identical(v, skipVehicle)) _addVehicle(items, f, v);
   }
   for (final v in town.crossVehicles) {
-    _addVehicle(items, f, v);
+    if (!identical(v, skipVehicle)) _addVehicle(items, f, v);
   }
   for (final s in town.signals) {
     _addSignal(items, f, s);

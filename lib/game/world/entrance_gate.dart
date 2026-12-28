@@ -455,14 +455,20 @@ class EntranceGate extends PositionComponent {
   Rect toRect() =>
       blocks ? gateRect : const Rect.fromLTWH(-100000, -100000, 0, 0);
 
-  /// Opens the gate as the player walks up, closes it again once they walk
-  /// away. `dt` drives the leaf swing; closing waits for the leaves so the
-  /// player is never snapped through a half-closed gate.
-  void updateState(double dt, double playerX, double playerY) {
+  /// Opens the gate as the player (or a visiting townsperson, [walkerNear])
+  /// walks up, closes it again once they walk away. `dt` drives the leaf
+  /// swing; closing waits for the leaves so nobody is snapped through a
+  /// half-closed gate.
+  void updateState(
+    double dt,
+    double playerX,
+    double playerY, {
+    bool walkerNear = false,
+  }) {
     final dx = playerX - doorX;
     final dy = playerY - gateY;
     final dist = math.sqrt(dx * dx + dy * dy);
-    if (dist <= openRadius) {
+    if (dist <= openRadius || walkerNear) {
       open = true;
     } else if (dist >= closeRadius) {
       open = false;
