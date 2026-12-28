@@ -11,6 +11,7 @@ import '../player/stick_figure.dart';
 import '../systems/transport_system.dart';
 import '../weather.dart';
 import '../world/entrance_gate.dart';
+import '../world/helper_npc.dart';
 import '../world/interior_data.dart';
 import '../world/interior_world.dart';
 import '../world/map_data.dart';
@@ -57,6 +58,7 @@ class FirstPersonView {
     RideViewData? ride,
     TownWorld? town,
     InteriorWorld? interior,
+    HelperNpc? helper,
     double collapse = 0,
   }) {
     if (screen.width <= 0 || screen.height <= 0) return;
@@ -74,7 +76,7 @@ class FirstPersonView {
       );
       final f = _frameFor(cam, screen, time, period, weather);
       _beginCollapseView(canvas, screen, c);
-      _renderInterior(canvas, f, interior);
+      _renderInterior(canvas, f, interior, helper: helper);
       _endCollapseView(canvas, c);
       if (umbrella > 0.001 && c < 0.05) {
         _paintFirstPersonUmbrellaTip(
@@ -132,7 +134,7 @@ class FirstPersonView {
       );
       final f = _frameFor(cam, screen, time, period, weather);
       _beginCollapseView(canvas, screen, c);
-      _renderTown(canvas, f, town);
+      _renderTown(canvas, f, town, helper: helper);
       _endCollapseView(canvas, c);
       if (umbrella > 0.001 && c < 0.05) {
         _paintFirstPersonUmbrellaTip(
@@ -2741,6 +2743,7 @@ void _renderTown(
   _Frame f,
   TownWorld town, {
   VehicleComponent? skipVehicle,
+  HelperNpc? helper,
 }) {
   _paintSky(canvas, f, stars: true);
 
@@ -2808,6 +2811,7 @@ void _renderTown(
   for (final marker in town.children.whereType<NpcMarker>()) {
     _addNpcMarker(items, f, marker);
   }
+  if (helper != null) _addHelper(items, f, helper);
   for (final v in town.vehicles) {
     if (!identical(v, skipVehicle)) _addVehicle(items, f, v);
   }

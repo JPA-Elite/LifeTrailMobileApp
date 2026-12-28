@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/life_game.dart';
 import 'package:lifetrail/game/state/game_state.dart';
+import 'package:lifetrail/game/world/helper_npc.dart';
 import 'package:lifetrail/screens/game_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -42,11 +43,9 @@ void main() {
     tester,
   ) async {
     final (game, gs) = await bootGame(tester);
-    expect(find.byKey(const ValueKey('energy_test_button')), findsOneWidget);
-    expect(find.byKey(const ValueKey('happiness_test_button')), findsOneWidget);
     final startLocation = game.currentLocationId;
 
-    await tester.tap(find.byKey(const ValueKey('energy_test_button')));
+    gs.changeEnergy(-gs.player.energy);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(gs.player.energy, 0);
@@ -55,16 +54,32 @@ void main() {
       find.text('You are exhausted... your legs give way.'),
       findsOneWidget,
     );
+    // A real NPC is added to the world and walks toward the player.
+    expect(game.hasHelper, isTrue);
+    final helper = game.activeWorld!.children.whereType<HelperNpc>().single;
+    expect(helper.energy, isTrue);
+    final startDist = helper.position.distanceTo(game.player!.position);
+    expect(startDist, greaterThan(80));
 
     var sawApproach = false;
     var sawWater = false;
     var sawFood = false;
     var sawStandUp = false;
-    for (var i = 0; i < 220; i++) {
+    var sawArrived = false;
+    var sawBottle = false;
+    var sawFoodProp = false;
+    for (var i = 0; i < 260; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       if (find.text('Someone hurries over to you...').evaluate().isNotEmpty) {
         sawApproach = true;
       }
+      if (game.isHelperArrived) {
+        sawArrived = true;
+        expect(helper.sitting, isTrue);
+        expect(helper.position.distanceTo(game.player!.position), lessThan(90));
+      }
+      if (helper.bottleAmount > 0.5) sawBottle = true;
+      if (helper.foodAmount > 0.5) sawFoodProp = true;
       if (find
           .text('"Here, drink some water. Slowly."')
           .evaluate()
@@ -88,6 +103,9 @@ void main() {
       }
     }
     expect(sawApproach, isTrue);
+    expect(sawArrived, isTrue);
+    expect(sawBottle, isTrue);
+    expect(sawFoodProp, isTrue);
     expect(sawWater, isTrue);
     expect(sawFood, isTrue);
     expect(sawStandUp, isTrue);
@@ -95,7 +113,12 @@ void main() {
     expect(gs.player.energy, 40);
     expect(game.isEmergencyLocked, isFalse);
     expect(find.byKey(const ValueKey('emergency_overlay')), findsNothing);
-    expect(find.byKey(const ValueKey('energy_test_button')), findsOneWidget);
+
+    // The helper walks away and leaves the world after the scene.
+    for (var i = 0; i < 160 && game.hasHelper; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(game.hasHelper, isFalse);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
@@ -107,7 +130,7 @@ void main() {
     final (game, gs) = await bootGame(tester);
     final startLocation = game.currentLocationId;
 
-    await tester.tap(find.byKey(const ValueKey('happiness_test_button')));
+    gs.addHappiness(-gs.player.happiness);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(gs.player.happiness, 0);
@@ -116,13 +139,21 @@ void main() {
       find.text('Your heart feels heavy... you sink to the floor.'),
       findsOneWidget,
     );
+    expect(game.hasHelper, isTrue);
+    final helper = game.activeWorld!.children.whereType<HelperNpc>().single;
+    expect(helper.energy, isFalse);
 
     var sawSit = false;
     var sawComfort = false;
     var sawEncourage = false;
     var sawStandUp = false;
-    for (var i = 0; i < 220; i++) {
+    var sawArrived = false;
+    for (var i = 0; i < 260; i++) {
       await tester.pump(const Duration(milliseconds: 100));
+      if (game.isHelperArrived && helper.sitting) {
+        sawArrived = true;
+        expect(helper.position.distanceTo(game.player!.position), lessThan(90));
+      }
       if (find
           .text('Someone sits down on the floor beside you.')
           .evaluate()
@@ -151,6 +182,7 @@ void main() {
         break;
       }
     }
+    expect(sawArrived, isTrue);
     expect(sawSit, isTrue);
     expect(sawComfort, isTrue);
     expect(sawEncourage, isTrue);
@@ -159,7 +191,6 @@ void main() {
     expect(gs.player.happiness, 40);
     expect(game.isEmergencyLocked, isFalse);
     expect(find.byKey(const ValueKey('emergency_overlay')), findsNothing);
-    expect(find.byKey(const ValueKey('happiness_test_button')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
@@ -173,17 +204,26 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(game.firstPerson, isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('energy_test_button')));
+    gs.changeEnergy(-gs.player.energy);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(gs.player.energy, 0);
 
-    // During the help scene the body lies on the ground in the top view.
+    // During the help scene the body lies on the ground in the top view and
+    // the helper walks over in the world.
+    final helper = game.activeWorld!.children.whereType<HelperNpc>().single;
+    var sawHelperWalk = false;
+    var sawArrived = false;
     var sawCollapsed = false;
     var sawStandingUp = false;
-    for (var i = 0; i < 220; i++) {
+    for (var i = 0; i < 260; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       final collapse = game.player?.collapse ?? 0;
+      if (!sawArrived &&
+          helper.position.distanceTo(game.player!.position) < 150) {
+        sawHelperWalk = true;
+      }
+      if (game.isHelperArrived && helper.sitting) sawArrived = true;
       if (find
               .text('"Now eat a little. You need your strength."')
               .evaluate()
@@ -203,6 +243,8 @@ void main() {
         break;
       }
     }
+    expect(sawHelperWalk, isTrue);
+    expect(sawArrived, isTrue);
     expect(sawCollapsed, isTrue);
     expect(sawStandingUp, isTrue);
     expect(gs.player.energy, 40);

@@ -59,7 +59,12 @@ Color _outsideGlow(DayPeriod period) => switch (period) {
   DayPeriod.night => const Color(0xFF2A3566),
 };
 
-void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
+void _renderInterior(
+  Canvas canvas,
+  _Frame f,
+  InteriorWorld world, {
+  HelperNpc? helper,
+}) {
   final layout = world.layout;
   final w = f.screen.width;
   final h = f.screen.height;
@@ -77,10 +82,7 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
     final wall = Color(layout.wallColor);
     final ceilingTop = Color.lerp(wall, const Color(0xFF14100E), 0.48)!;
     final ceilingLow = Color.lerp(wall, const Color(0xFF14100E), 0.26)!;
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w, h),
-      Paint()..color = ceilingTop,
-    );
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = ceilingTop);
     final ceilBottom = horizonY.clamp(0.0, h);
     if (ceilBottom > 0) {
       final skyRect = Rect.fromLTWH(0, 0, w, ceilBottom);
@@ -103,12 +105,7 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
     );
     // Subtle darkening toward the horizon for depth.
     if (horizonY > 0 && horizonY < h) {
-      final shadeRect = Rect.fromLTWH(
-        0,
-        groundTop,
-        w,
-        (h - groundTop) * 0.35,
-      );
+      final shadeRect = Rect.fromLTWH(0, groundTop, w, (h - groundTop) * 0.35);
       canvas.drawRect(
         shadeRect,
         Paint()
@@ -142,6 +139,7 @@ void _renderInterior(Canvas canvas, _Frame f, InteriorWorld world) {
   for (final npc in world.npcBlocks) {
     _addInteriorNpc(items, f, npc);
   }
+  if (helper != null) _addHelper(items, f, helper);
   _addDoorMarkers(items, f, layout);
 
   _paintItems(canvas, items);
@@ -187,9 +185,7 @@ List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
       ),
     );
     // Glass panes (slightly lighter lower half reads as reflected sky).
-    panels.add(
-      _Panel(u: x0, z: z, w: ww, h: h, color: glass, bias: 0.09),
-    );
+    panels.add(_Panel(u: x0, z: z, w: ww, h: h, color: glass, bias: 0.09));
     panels.add(
       _Panel(
         u: x0,
@@ -202,24 +198,10 @@ List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
     );
     // Mullions.
     panels.add(
-      _Panel(
-        u: x0 + ww / 2 - 2,
-        z: z,
-        w: 4,
-        h: h,
-        color: frame,
-        bias: 0.11,
-      ),
+      _Panel(u: x0 + ww / 2 - 2, z: z, w: 4, h: h, color: frame, bias: 0.11),
     );
     panels.add(
-      _Panel(
-        u: x0,
-        z: z + h / 2 - 2,
-        w: ww,
-        h: 4,
-        color: frame,
-        bias: 0.11,
-      ),
+      _Panel(u: x0, z: z + h / 2 - 2, w: ww, h: 4, color: frame, bias: 0.11),
     );
     // Slanted reflection streaks on the upper-left pane.
     for (final k in [0.10, 0.17]) {
@@ -254,14 +236,7 @@ List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
           _Panel(u: cx, z: 46, w: cw, h: 88, color: drape, bias: 0.07),
         );
         panels.add(
-          _Panel(
-            u: cx + 6,
-            z: 46,
-            w: 4,
-            h: 88,
-            color: drapeShade,
-            bias: 0.075,
-          ),
+          _Panel(u: cx + 6, z: 46, w: 4, h: 88, color: drapeShade, bias: 0.075),
         );
         panels.add(
           _Panel(
@@ -349,9 +324,7 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
-      panels: [
-        _Panel(u: 0, z: 50, w: h, h: 5, color: chairRail, bias: 0.03),
-      ],
+      panels: [_Panel(u: 0, z: 50, w: h, h: 5, color: chairRail, bias: 0.03)],
     );
   }
   // Right wall: inner face at x = w - thick, facing west.
@@ -368,9 +341,7 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
-      panels: [
-        _Panel(u: 0, z: 50, w: h, h: 5, color: chairRail, bias: 0.03),
-      ],
+      panels: [_Panel(u: 0, z: 50, w: h, h: 5, color: chairRail, bias: 0.03)],
     );
   }
   // Front (bottom) wall with the doorway gap.
@@ -646,11 +617,7 @@ void _addDoorMarkers(List<_Item> items, _Frame f, InteriorLayout layout) {
 
 /// Low hedge/curb around an open-air lot. The lot's outer boundary is solid
 /// in the world, so it needs a visible edge; the doorway stays open.
-void _addOpenLotPerimeter(
-  List<_Item> items,
-  _Frame f,
-  InteriorLayout layout,
-) {
+void _addOpenLotPerimeter(List<_Item> items, _Frame f, InteriorLayout layout) {
   const thick = InteriorWorld.wallThickness;
   final w = layout.width;
   final h = layout.height;
@@ -1260,19 +1227,9 @@ double _addSingleBed(
   } else {
     final Rect pr;
     if (alongY) {
-      pr = Rect.fromLTWH(
-        mat.left + 8,
-        mat.top + 5,
-        mat.width - 16,
-        pillowLen,
-      );
+      pr = Rect.fromLTWH(mat.left + 8, mat.top + 5, mat.width - 16, pillowLen);
     } else {
-      pr = Rect.fromLTWH(
-        mat.left + 5,
-        mat.top + 8,
-        pillowLen,
-        mat.height - 16,
-      );
+      pr = Rect.fromLTWH(mat.left + 5, mat.top + 8, pillowLen, mat.height - 16);
     }
     _addBedPillow(items, f, pr, pillow, 0.12);
   }
@@ -1491,7 +1448,12 @@ double _addInteriorPew(List<_Item> items, _Frame f, Rect rect, Color body) {
   _addRectBlock(
     items,
     f,
-    Rect.fromLTRB(rect.left + 2, rect.top + 14, rect.right - 2, rect.bottom - 6),
+    Rect.fromLTRB(
+      rect.left + 2,
+      rect.top + 14,
+      rect.right - 2,
+      rect.bottom - 6,
+    ),
     12,
     26,
     wood,
@@ -1711,14 +1673,7 @@ double _addInteriorChair(
       );
       top = math.max(
         top,
-        _addOneChair(
-          items,
-          f,
-          r,
-          body,
-          armchair: armchair,
-          tall: lifeguard,
-        ),
+        _addOneChair(items, f, r, body, armchair: armchair, tall: lifeguard),
       );
     }
     return top;
@@ -1950,14 +1905,7 @@ double _addInteriorTv(List<_Item> items, _Frame f, Rect rect, Color body) {
       ? const Color(0xFF8BC0EE)
       : const Color(0xFF36577C);
   List<_Panel> screenPanels(double screenLen) => <_Panel>[
-    _Panel(
-      u: 6,
-      z: 27,
-      w: screenLen - 12,
-      h: 27,
-      color: glass,
-      bias: 0.1,
-    ),
+    _Panel(u: 6, z: 27, w: screenLen - 12, h: 27, color: glass, bias: 0.1),
     _Panel(
       u: screenLen * 0.14,
       z: 30,
@@ -2084,10 +2032,7 @@ double _addInteriorTv(List<_Item> items, _Frame f, Rect rect, Color body) {
     corniceH: 3,
     plinth: _tone(wood, -0.3),
     plinthH: 4,
-    panels: {
-      _BoxSide.right: consolePanels,
-      _BoxSide.left: consolePanels,
-    },
+    panels: {_BoxSide.right: consolePanels, _BoxSide.left: consolePanels},
   );
   // TV neck and bezel facing south into the room.
   final screenW = math.min(rect.width * 0.86, 168.0);
@@ -2141,7 +2086,12 @@ double _addInteriorKitchen(List<_Item> items, _Frame f, Rect rect, Color body) {
   final handle = const Color(0xFF9AA2AA);
 
   // Back run along the north edge.
-  final runRect = Rect.fromLTRB(rect.left, rect.top, rect.right, rect.top + depth);
+  final runRect = Rect.fromLTRB(
+    rect.left,
+    rect.top,
+    rect.right,
+    rect.top + depth,
+  );
   final runPanels = _cabinetDoorPanels(
     runRect.width,
     body: cab,
@@ -2162,10 +2112,7 @@ double _addInteriorKitchen(List<_Item> items, _Frame f, Rect rect, Color body) {
     corniceH: 3,
     plinth: cabDark,
     plinthH: 6,
-    panels: {
-      _BoxSide.right: runPanels,
-      _BoxSide.left: runPanels,
-    },
+    panels: {_BoxSide.right: runPanels, _BoxSide.left: runPanels},
   );
   final runTop = Rect.fromLTRB(
     rect.left - 2,
@@ -2189,7 +2136,12 @@ double _addInteriorKitchen(List<_Item> items, _Frame f, Rect rect, Color body) {
   // Return run along the left edge.
   final retTopY = rect.top + depth;
   if (rect.bottom - retTopY > 26) {
-    final retRect = Rect.fromLTRB(rect.left, retTopY, rect.left + sideW, rect.bottom);
+    final retRect = Rect.fromLTRB(
+      rect.left,
+      retTopY,
+      rect.left + sideW,
+      rect.bottom,
+    );
     final retPanels = _cabinetDoorPanels(
       retRect.height,
       body: cab,
@@ -2210,10 +2162,7 @@ double _addInteriorKitchen(List<_Item> items, _Frame f, Rect rect, Color body) {
       corniceH: 3,
       plinth: cabDark,
       plinthH: 6,
-      panels: {
-        _BoxSide.front: retPanels,
-        _BoxSide.back: retPanels,
-      },
+      panels: {_BoxSide.front: retPanels, _BoxSide.back: retPanels},
     );
     final retTop = Rect.fromLTRB(
       rect.left - 2,
@@ -2378,10 +2327,7 @@ double _addInteriorKitchen(List<_Item> items, _Frame f, Rect rect, Color body) {
     corniceH: 3,
     plinth: cabDark,
     plinthH: 2,
-    panels: {
-      _BoxSide.right: upPanels,
-      _BoxSide.left: upPanels,
-    },
+    panels: {_BoxSide.right: upPanels, _BoxSide.left: upPanels},
     depthBias: 0.02,
   );
   _addUnderside(items, f, upRect, 66, cabDark, bias: 0.04);
@@ -2515,10 +2461,7 @@ double _addInteriorTableLike(
         corniceH: 2,
         plinth: dark,
         plinthH: 4,
-        panels: {
-          _BoxSide.right: drawerPanels,
-          _BoxSide.left: drawerPanels,
-        },
+        panels: {_BoxSide.right: drawerPanels, _BoxSide.left: drawerPanels},
         depthBias: 0.02,
       );
     }
@@ -2596,11 +2539,7 @@ double _addInteriorTableLike(
       _addRectBlock(
         items,
         f,
-        Rect.fromCenter(
-          center: book.center,
-          width: 2,
-          height: book.height - 6,
-        ),
+        Rect.fromCenter(center: book.center, width: 2, height: book.height - 6),
         38,
         38.5,
         const Color(0xFFB8AD97),
@@ -2813,14 +2752,7 @@ double _addInteriorWorkbench(
       color: const Color(0xFF8A949C),
       bias: 0.08,
     ),
-    _Panel(
-      u: faceLen * 0.78,
-      z: 48,
-      w: 7,
-      h: 22,
-      color: steel,
-      bias: 0.08,
-    ),
+    _Panel(u: faceLen * 0.78, z: 48, w: 7, h: 22, color: steel, bias: 0.08),
   ];
   _addRectBlock(
     items,
@@ -2834,10 +2766,7 @@ double _addInteriorWorkbench(
     corniceH: 3,
     plinth: dark,
     plinthH: 2,
-    panels: {
-      _BoxSide.right: toolPanels,
-      _BoxSide.left: toolPanels,
-    },
+    panels: {_BoxSide.right: toolPanels, _BoxSide.left: toolPanels},
     depthBias: 0.02,
   );
   return 80;
@@ -2877,14 +2806,7 @@ double _addInteriorComputers(
         ? const Color(0xFF4E7FA8)
         : const Color(0xFF5DB6DC);
     final panels = <_Panel>[
-      _Panel(
-        u: 4,
-        z: 31,
-        w: monW - 8,
-        h: 17,
-        color: screen,
-        bias: 0.1,
-      ),
+      _Panel(u: 4, z: 31, w: monW - 8, h: 17, color: screen, bias: 0.1),
       _Panel(
         u: 6,
         z: 34,
@@ -2904,10 +2826,7 @@ double _addInteriorComputers(
       topColor: _tone(body, 0.16),
       cornice: _tone(body, 0.1),
       corniceH: 2.5,
-      panels: {
-        _BoxSide.right: panels,
-        _BoxSide.left: panels,
-      },
+      panels: {_BoxSide.right: panels, _BoxSide.left: panels},
       depthBias: 0.04,
     );
     // Keyboard slab and mouse nub.
@@ -2945,12 +2864,7 @@ double _addInteriorComputers(
   return 53;
 }
 
-double _addInteriorPhone(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorPhone(List<_Item> items, _Frame f, Rect rect, Color body) {
   final metal = _tone(body, 0.08);
   final dark = _tone(body, -0.3);
   final light = _tone(body, 0.26);
@@ -3023,10 +2937,7 @@ double _addInteriorPhone(
     corniceH: 3,
     plinth: dark,
     plinthH: 4,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
     depthBias: 0.04,
   );
   return 64;
@@ -3047,7 +2958,12 @@ double _addInteriorArcade(
   const gap = 5.0;
   final mw = (rect.width - gap * (n - 1)) / n;
   for (var i = 0; i < n; i++) {
-    final r = Rect.fromLTWH(rect.left + i * (mw + gap), rect.top, mw, rect.height);
+    final r = Rect.fromLTWH(
+      rect.left + i * (mw + gap),
+      rect.top,
+      mw,
+      rect.height,
+    );
     final faceLen = mw;
     final accent = _shelfItemColor(rnd);
     final accent2 = _shelfItemColor(rnd);
@@ -3063,15 +2979,43 @@ double _addInteriorArcade(
         bias: 0.1,
       ),
       // Angled screen.
-      _Panel(u: 7, z: 48, w: faceLen - 14, h: 24, color: const Color(0xFF111A26), bias: 0.08),
+      _Panel(
+        u: 7,
+        z: 48,
+        w: faceLen - 14,
+        h: 24,
+        color: const Color(0xFF111A26),
+        bias: 0.08,
+      ),
       _Panel(u: 10, z: 51, w: faceLen - 20, h: 18, color: accent2, bias: 0.1),
       // Control deck.
       _Panel(u: 5, z: 40, w: faceLen - 10, h: 6, color: dark, bias: 0.09),
       _Panel(u: faceLen * 0.2, z: 42, w: 5, h: 3, color: accent, bias: 0.11),
-      _Panel(u: faceLen * 0.65, z: 42, w: 4, h: 3, color: _shelfItemColor(rnd), bias: 0.11),
+      _Panel(
+        u: faceLen * 0.65,
+        z: 42,
+        w: 4,
+        h: 3,
+        color: _shelfItemColor(rnd),
+        bias: 0.11,
+      ),
       // Lower cabinet art panel.
-      _Panel(u: 7, z: 9, w: faceLen - 14, h: 26, color: _tone(body, 0.08), bias: 0.07),
-      _Panel(u: 11, z: 13, w: faceLen - 22, h: 18, color: _mix(accent, body, 0.45), bias: 0.09),
+      _Panel(
+        u: 7,
+        z: 9,
+        w: faceLen - 14,
+        h: 26,
+        color: _tone(body, 0.08),
+        bias: 0.07,
+      ),
+      _Panel(
+        u: 11,
+        z: 13,
+        w: faceLen - 22,
+        h: 18,
+        color: _mix(accent, body, 0.45),
+        bias: 0.09,
+      ),
     ];
     _addRectBlock(
       items,
@@ -3085,10 +3029,7 @@ double _addInteriorArcade(
       corniceH: 4,
       plinth: dark,
       plinthH: 7,
-      panels: {
-        _BoxSide.right: panels,
-        _BoxSide.left: panels,
-      },
+      panels: {_BoxSide.right: panels, _BoxSide.left: panels},
       depthBias: 0.02 * i,
     );
   }
@@ -3167,8 +3108,22 @@ double _addInteriorGym(List<_Item> items, _Frame f, Rect rect, Color body) {
     rect.top + 10,
   );
   final panels = <_Panel>[
-    _Panel(u: 5, z: 48, w: 34, h: 12, color: const Color(0xFF6BC7E8), bias: 0.1),
-    _Panel(u: 8, z: 51, w: 10, h: 6, color: Colors.white.withValues(alpha: 0.3), bias: 0.12),
+    _Panel(
+      u: 5,
+      z: 48,
+      w: 34,
+      h: 12,
+      color: const Color(0xFF6BC7E8),
+      bias: 0.1,
+    ),
+    _Panel(
+      u: 8,
+      z: 51,
+      w: 10,
+      h: 6,
+      color: Colors.white.withValues(alpha: 0.3),
+      bias: 0.12,
+    ),
   ];
   _addRectBlock(
     items,
@@ -3180,10 +3135,7 @@ double _addInteriorGym(List<_Item> items, _Frame f, Rect rect, Color body) {
     topColor: light,
     cornice: light,
     corniceH: 2.5,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
     depthBias: 0.05,
   );
   return 64;
@@ -3222,10 +3174,7 @@ double _addInteriorLostFound(
     corniceH: 3,
     plinth: dark,
     plinthH: 5,
-    panels: {
-      _BoxSide.right: slats,
-      _BoxSide.left: slats,
-    },
+    panels: {_BoxSide.right: slats, _BoxSide.left: slats},
   );
   // A few misplaced items poking out of the crate.
   final rnd = math.Random(_propSeed(prop));
@@ -3523,11 +3472,7 @@ double _addInteriorTackle(
     depthBias: 0.04,
   );
   // Stacked tackle boxes on the counter.
-  const boxCols = [
-    Color(0xFF3F7CAC),
-    Color(0xFFC75146),
-    Color(0xFF4E8A5A),
-  ];
+  const boxCols = [Color(0xFF3F7CAC), Color(0xFFC75146), Color(0xFF4E8A5A)];
   final bw = math.min(rect.width / 4.6, 26.0);
   for (var i = 0; i < 3; i++) {
     final bx = rect.left + rect.width * (0.18 + i * 0.3);
@@ -3585,12 +3530,7 @@ double _addInteriorTackle(
   return 88;
 }
 
-double _addInteriorRadio(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorRadio(List<_Item> items, _Frame f, Rect rect, Color body) {
   final wood = _propWood(body);
   final dark = _tone(wood, -0.3);
   final light = _tone(wood, 0.18);
@@ -3738,12 +3678,7 @@ double _addInteriorRadio(
   return 74;
 }
 
-double _addInteriorTipJar(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorTipJar(List<_Item> items, _Frame f, Rect rect, Color body) {
   final cx = rect.center.dx;
   final cy = rect.center.dy;
   final wood = _propWood(body);
@@ -3870,12 +3805,7 @@ double _addInteriorLooseWrench(
   _addRectBlock(
     items,
     f,
-    Rect.fromLTRB(
-      headX + headR * 0.6,
-      cy - 2.2,
-      rect.right - 3,
-      cy + 2.2,
-    ),
+    Rect.fromLTRB(headX + headR * 0.6, cy - 2.2, rect.right - 3, cy + 2.2),
     0,
     3.2,
     steel,
@@ -3969,7 +3899,11 @@ double _addInteriorCardStand(
   _addRectBlock(
     items,
     f,
-    Rect.fromCenter(center: Offset(cx, rect.center.dy), width: cardW, height: 3.2),
+    Rect.fromCenter(
+      center: Offset(cx, rect.center.dy),
+      width: cardW,
+      height: 3.2,
+    ),
     27,
     29,
     wood,
@@ -4026,7 +3960,11 @@ double _addInteriorCardStand(
   _addRectBlock(
     items,
     f,
-    Rect.fromCenter(center: Offset(cx, rect.center.dy), width: cardW, height: 2.6),
+    Rect.fromCenter(
+      center: Offset(cx, rect.center.dy),
+      width: cardW,
+      height: 2.6,
+    ),
     29,
     cardTop,
     const Color(0xFFE8DFCB),
@@ -4111,12 +4049,7 @@ double _addInteriorLooseBook(
   _addRectBlock(
     items,
     f,
-    Rect.fromLTWH(
-      rect.right - 10,
-      rect.top + 2,
-      3.2,
-      rect.height * 0.42,
-    ),
+    Rect.fromLTWH(rect.right - 10, rect.top + 2, 3.2, rect.height * 0.42),
     1.6,
     6.9,
     const Color(0xFFC7443E),
@@ -4177,10 +4110,7 @@ double _addInteriorGeneric(
     corniceH: math.min(6.0, height * 0.14),
     plinth: dark,
     plinthH: math.min(7.0, height * 0.16),
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return height;
 }
@@ -4264,20 +4194,12 @@ double _addInteriorWardrobe(
     corniceH: 5,
     plinth: dark,
     plinthH: 7,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
 
-double _addInteriorFridge(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorFridge(List<_Item> items, _Frame f, Rect rect, Color body) {
   final metal = _mix(body, const Color(0xFFD5DCE0), 0.48);
   final dark = _tone(metal, -0.28);
   final light = _tone(metal, 0.2);
@@ -4286,14 +4208,56 @@ double _addInteriorFridge(
   final handleX = math.max(5.0, faceLen - 14);
   final panels = <_Panel>[
     // Freezer door.
-    _Panel(u: 4, z: 68, w: faceLen - 8, h: 24, color: _tone(metal, 0.06), bias: 0.06),
-    _Panel(u: 7, z: 71, w: faceLen - 14, h: 18, color: _tone(metal, 0.12), bias: 0.08),
+    _Panel(
+      u: 4,
+      z: 68,
+      w: faceLen - 8,
+      h: 24,
+      color: _tone(metal, 0.06),
+      bias: 0.06,
+    ),
+    _Panel(
+      u: 7,
+      z: 71,
+      w: faceLen - 14,
+      h: 18,
+      color: _tone(metal, 0.12),
+      bias: 0.08,
+    ),
     // Fridge door.
-    _Panel(u: 4, z: 8, w: faceLen - 8, h: 56, color: _tone(metal, 0.06), bias: 0.06),
-    _Panel(u: 7, z: 11, w: faceLen - 14, h: 50, color: _tone(metal, 0.12), bias: 0.08),
+    _Panel(
+      u: 4,
+      z: 8,
+      w: faceLen - 8,
+      h: 56,
+      color: _tone(metal, 0.06),
+      bias: 0.06,
+    ),
+    _Panel(
+      u: 7,
+      z: 11,
+      w: faceLen - 14,
+      h: 50,
+      color: _tone(metal, 0.12),
+      bias: 0.08,
+    ),
     // Door handles.
-    _Panel(u: handleX, z: 74, w: 3, h: 13, color: const Color(0xFFEDF1F3), bias: 0.1),
-    _Panel(u: handleX, z: 40, w: 3, h: 18, color: const Color(0xFFEDF1F3), bias: 0.1),
+    _Panel(
+      u: handleX,
+      z: 74,
+      w: 3,
+      h: 13,
+      color: const Color(0xFFEDF1F3),
+      bias: 0.1,
+    ),
+    _Panel(
+      u: handleX,
+      z: 40,
+      w: 3,
+      h: 18,
+      color: const Color(0xFFEDF1F3),
+      bias: 0.1,
+    ),
     // Vent grille near the bottom.
     _Panel(u: 8, z: 1.5, w: faceLen - 16, h: 3.5, color: dark, bias: 0.09),
   ];
@@ -4309,10 +4273,7 @@ double _addInteriorFridge(
     corniceH: 4,
     plinth: dark,
     plinthH: 6,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
@@ -4335,12 +4296,26 @@ double _addInteriorShelving(
   final isShelf = label.contains('SHELV');
   final panels = <_Panel>[
     // Dark backing recess.
-    _Panel(u: 2, z: 4, w: faceLen - 4, h: h - 10, color: _tone(wood, -0.4), bias: 0.04),
+    _Panel(
+      u: 2,
+      z: 4,
+      w: faceLen - 4,
+      h: h - 10,
+      color: _tone(wood, -0.4),
+      bias: 0.04,
+    ),
   ];
   for (var level = 0; level < 4; level++) {
     final zBase = 8.0 + level * 19.5;
     panels.add(
-      _Panel(u: 2, z: zBase + 15, w: faceLen - 4, h: 4, color: light, bias: 0.07),
+      _Panel(
+        u: 2,
+        z: zBase + 15,
+        w: faceLen - 4,
+        h: 4,
+        color: light,
+        bias: 0.07,
+      ),
     );
     const gap = 3.0;
     final bayW = (faceLen - 4 - gap * (bays + 1)) / bays;
@@ -4385,9 +4360,7 @@ double _addInteriorShelving(
   final bw2 = (faceLen - 4 - gap2 * (bays + 1)) / bays;
   for (var b = 0; b < bays; b++) {
     final u = 2 + gap2 + b * (bw2 + gap2) + bw2 + gap2 * 0.35;
-    panels.add(
-      _Panel(u: u, z: 6, w: 2.2, h: h - 18, color: light, bias: 0.08),
-    );
+    panels.add(_Panel(u: u, z: 6, w: 2.2, h: h - 18, color: light, bias: 0.08));
   }
   _addRectBlock(
     items,
@@ -4401,20 +4374,12 @@ double _addInteriorShelving(
     corniceH: 4,
     plinth: dark,
     plinthH: 6,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
 
-double _addInteriorLockers(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorLockers(List<_Item> items, _Frame f, Rect rect, Color body) {
   final metal = _mix(body, const Color(0xFF7FA8A0), 0.35);
   final dark = _tone(metal, -0.32);
   final light = _tone(metal, 0.2);
@@ -4427,10 +4392,24 @@ double _addInteriorLockers(
   for (var i = 0; i < bays; i++) {
     final u = gap + i * (bayW + gap);
     panels.add(
-      _Panel(u: u, z: 5, w: bayW, h: h - 14, color: _tone(metal, 0.04), bias: 0.06),
+      _Panel(
+        u: u,
+        z: 5,
+        w: bayW,
+        h: h - 14,
+        color: _tone(metal, 0.04),
+        bias: 0.06,
+      ),
     );
     panels.add(
-      _Panel(u: u + bayW * 0.14, z: 9, w: bayW * 0.72, h: h - 24, color: _tone(metal, 0.1), bias: 0.08),
+      _Panel(
+        u: u + bayW * 0.14,
+        z: 9,
+        w: bayW * 0.72,
+        h: h - 24,
+        color: _tone(metal, 0.1),
+        bias: 0.08,
+      ),
     );
     // Vent slits near the top.
     for (var v = 0; v < 3; v++) {
@@ -4462,20 +4441,12 @@ double _addInteriorLockers(
     corniceH: 4,
     plinth: dark,
     plinthH: 6,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
 
-double _addInteriorStove(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorStove(List<_Item> items, _Frame f, Rect rect, Color body) {
   final metal = _mix(body, const Color(0xFFC9CED2), 0.4);
   final dark = _tone(metal, -0.34);
   final light = _tone(metal, 0.2);
@@ -4483,11 +4454,39 @@ double _addInteriorStove(
   final faceLen = rect.width;
   final panels = <_Panel>[
     // Oven door glass.
-    _Panel(u: 5, z: 8, w: faceLen - 10, h: 34, color: _tone(metal, 0.05), bias: 0.06),
-    _Panel(u: 10, z: 13, w: faceLen - 20, h: 24, color: const Color(0xFF1C252E), bias: 0.08),
-    _Panel(u: 8, z: 16, w: faceLen - 16, h: 4, color: Colors.white.withValues(alpha: 0.14), bias: 0.1),
+    _Panel(
+      u: 5,
+      z: 8,
+      w: faceLen - 10,
+      h: 34,
+      color: _tone(metal, 0.05),
+      bias: 0.06,
+    ),
+    _Panel(
+      u: 10,
+      z: 13,
+      w: faceLen - 20,
+      h: 24,
+      color: const Color(0xFF1C252E),
+      bias: 0.08,
+    ),
+    _Panel(
+      u: 8,
+      z: 16,
+      w: faceLen - 16,
+      h: 4,
+      color: Colors.white.withValues(alpha: 0.14),
+      bias: 0.1,
+    ),
     // Handle.
-    _Panel(u: 8, z: 44, w: faceLen - 16, h: 3, color: const Color(0xFFDCE2E6), bias: 0.1),
+    _Panel(
+      u: 8,
+      z: 44,
+      w: faceLen - 16,
+      h: 3,
+      color: const Color(0xFFDCE2E6),
+      bias: 0.1,
+    ),
     // Knob row.
     _Panel(u: faceLen * 0.25, z: 51, w: 5, h: 4, color: dark, bias: 0.09),
     _Panel(u: faceLen * 0.5, z: 51, w: 5, h: 4, color: dark, bias: 0.09),
@@ -4505,13 +4504,15 @@ double _addInteriorStove(
     corniceH: 3,
     plinth: dark,
     plinthH: 5,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   // Cooktop with burners.
-  final cook = Rect.fromLTRB(rect.left - 1, rect.top - 1, rect.right + 1, rect.bottom + 1);
+  final cook = Rect.fromLTRB(
+    rect.left - 1,
+    rect.top - 1,
+    rect.right + 1,
+    rect.bottom + 1,
+  );
   _addRectBlock(
     items,
     f,
@@ -4656,7 +4657,14 @@ double _addInteriorVending(
   }
   // Dispenser slot at the bottom.
   panels.add(
-    _Panel(u: gu, z: 8, w: gw, h: 12, color: const Color(0xFF14181D), bias: 0.09),
+    _Panel(
+      u: gu,
+      z: 8,
+      w: gw,
+      h: 12,
+      color: const Color(0xFF14181D),
+      bias: 0.09,
+    ),
   );
   panels.add(
     _Panel(
@@ -4680,10 +4688,7 @@ double _addInteriorVending(
     corniceH: 4,
     plinth: dark,
     plinthH: 6,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
@@ -4775,10 +4780,7 @@ double _addInteriorElevator(
     corniceH: 3,
     plinth: dark,
     plinthH: 4,
-    panels: {
-      _BoxSide.right: seam,
-      _BoxSide.left: seam,
-    },
+    panels: {_BoxSide.right: seam, _BoxSide.left: seam},
     depthBias: 0.04,
   );
   // Call button panel beside the doors.
@@ -4813,12 +4815,7 @@ double _addInteriorElevator(
   return h;
 }
 
-double _addInteriorVault(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorVault(List<_Item> items, _Frame f, Rect rect, Color body) {
   final steel = _mix(body, const Color(0xFF6B7178), 0.45);
   final dark = _tone(steel, -0.32);
   final light = _tone(steel, 0.22);
@@ -4922,12 +4919,7 @@ double _addInteriorVault(
   return h;
 }
 
-double _addInteriorCells(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorCells(List<_Item> items, _Frame f, Rect rect, Color body) {
   final steel = _mix(body, const Color(0xFF737980), 0.45);
   final dark = _tone(steel, -0.38);
   final light = _tone(steel, 0.24);
@@ -4946,14 +4938,10 @@ double _addInteriorCells(
   final n = math.max(4, (faceLen / 22).round());
   for (var i = 0; i < n; i++) {
     final u = 4 + i * (faceLen - 8) / (n - 1) - 2;
-    panels.add(
-      _Panel(u: u, z: 2, w: 4, h: h - 6, color: light, bias: 0.08),
-    );
+    panels.add(_Panel(u: u, z: 2, w: 4, h: h - 6, color: light, bias: 0.08));
   }
   for (final z in [24.0, 64.0]) {
-    panels.add(
-      _Panel(u: 0, z: z, w: faceLen, h: 5, color: steel, bias: 0.09),
-    );
+    panels.add(_Panel(u: 0, z: z, w: faceLen, h: 5, color: steel, bias: 0.09));
   }
   _addRectBlock(
     items,
@@ -4967,20 +4955,12 @@ double _addInteriorCells(
     corniceH: 4,
     plinth: _tone(steel, -0.22),
     plinthH: 6,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
 
-double _addInteriorTires(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorTires(List<_Item> items, _Frame f, Rect rect, Color body) {
   final rubber = _tone(body, -0.12);
   final tread = const Color(0xFF383838);
   final cx = rect.center.dx;
@@ -5042,8 +5022,7 @@ double _addInteriorBoard(
   String label,
   InteriorProp prop,
 ) {
-  final isChalk =
-      label.contains('BLACKBOARD') || label.contains('CHALKBOARD');
+  final isChalk = label.contains('BLACKBOARD') || label.contains('CHALKBOARD');
   final isBell = label.contains('BELL');
   final frame = _mix(const Color(0xFF6B4A32), body, 0.18);
   final frameDark = _tone(frame, -0.28);
@@ -5178,10 +5157,7 @@ double _addInteriorBoard(
     corniceH: 3,
     plinth: frameDark,
     plinthH: 3,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
     depthBias: 0.04,
   );
   if (isChalk) {
@@ -5242,12 +5218,7 @@ double _addInteriorBoard(
   return h + 2;
 }
 
-double _addInteriorAltar(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorAltar(List<_Item> items, _Frame f, Rect rect, Color body) {
   final cloth = body;
   final clothShade = _tone(cloth, -0.16);
   final gold = const Color(0xFFD9B24A);
@@ -5275,22 +5246,8 @@ double _addInteriorAltar(
       color: gold,
       bias: 0.07,
     ),
-    _Panel(
-      u: faceLen * 0.5 - 8,
-      z: 21,
-      w: 16,
-      h: 4.4,
-      color: gold,
-      bias: 0.07,
-    ),
-    _Panel(
-      u: 4,
-      z: 10,
-      w: faceLen - 8,
-      h: 2.4,
-      color: gold,
-      bias: 0.07,
-    ),
+    _Panel(u: faceLen * 0.5 - 8, z: 21, w: 16, h: 4.4, color: gold, bias: 0.07),
+    _Panel(u: 4, z: 10, w: faceLen - 8, h: 2.4, color: gold, bias: 0.07),
   ];
   _addRectBlock(
     items,
@@ -5304,10 +5261,7 @@ double _addInteriorAltar(
     corniceH: 3,
     plinth: clothShade,
     plinthH: 5,
-    panels: {
-      _BoxSide.right: frontPanels,
-      _BoxSide.left: frontPanels,
-    },
+    panels: {_BoxSide.right: frontPanels, _BoxSide.left: frontPanels},
   );
   // Overhanging mensa top.
   final top = Rect.fromLTRB(
@@ -5357,27 +5311,23 @@ double _addInteriorAltar(
       topColor: Colors.white,
       segments: 10,
     );
-    _addSphere(items, f, cx, cy, 64, 2.4, const Color(0xFFFFD27A), highlight: 0.9, bias: 0.3);
-    _addGlow(
+    _addSphere(
       items,
       f,
       cx,
       cy,
       64,
-      9,
-      const Color(0x66FFB74D),
-      bias: 0.35,
+      2.4,
+      const Color(0xFFFFD27A),
+      highlight: 0.9,
+      bias: 0.3,
     );
+    _addGlow(items, f, cx, cy, 64, 9, const Color(0x66FFB74D), bias: 0.35);
   }
   return 66;
 }
 
-double _addInteriorCandles(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorCandles(List<_Item> items, _Frame f, Rect rect, Color body) {
   final stand = _propWood(body);
   final dark = _tone(stand, -0.32);
   final light = _tone(stand, 0.17);
@@ -5465,7 +5415,14 @@ double _addInteriorAtm(List<_Item> items, _Frame f, Rect rect, Color body) {
       bias: 0.11,
     ),
     // Screen surround + screen.
-    _Panel(u: faceLen * 0.13, z: 54, w: faceLen * 0.52, h: 26, color: dark, bias: 0.07),
+    _Panel(
+      u: faceLen * 0.13,
+      z: 54,
+      w: faceLen * 0.52,
+      h: 26,
+      color: dark,
+      bias: 0.07,
+    ),
     _Panel(
       u: faceLen * 0.16,
       z: 57,
@@ -5491,7 +5448,14 @@ double _addInteriorAtm(List<_Item> items, _Frame f, Rect rect, Color body) {
       bias: 0.11,
     ),
     // Keypad.
-    _Panel(u: faceLen * 0.72, z: 52, w: faceLen * 0.18, h: 24, color: dark, bias: 0.07),
+    _Panel(
+      u: faceLen * 0.72,
+      z: 52,
+      w: faceLen * 0.18,
+      h: 24,
+      color: dark,
+      bias: 0.07,
+    ),
   ];
   for (var r = 0; r < 4; r++) {
     for (var c = 0; c < 2; c++) {
@@ -5509,10 +5473,24 @@ double _addInteriorAtm(List<_Item> items, _Frame f, Rect rect, Color body) {
   }
   // Card slot and cash dispenser.
   panels.add(
-    _Panel(u: faceLen * 0.16, z: 43, w: faceLen * 0.42, h: 2.4, color: dark, bias: 0.09),
+    _Panel(
+      u: faceLen * 0.16,
+      z: 43,
+      w: faceLen * 0.42,
+      h: 2.4,
+      color: dark,
+      bias: 0.09,
+    ),
   );
   panels.add(
-    _Panel(u: faceLen * 0.14, z: 15, w: faceLen * 0.72, h: 14, color: dark, bias: 0.07),
+    _Panel(
+      u: faceLen * 0.14,
+      z: 15,
+      w: faceLen * 0.72,
+      h: 14,
+      color: dark,
+      bias: 0.07,
+    ),
   );
   panels.add(
     _Panel(
@@ -5536,10 +5514,7 @@ double _addInteriorAtm(List<_Item> items, _Frame f, Rect rect, Color body) {
     corniceH: 4,
     plinth: dark,
     plinthH: 6,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   return h;
 }
@@ -5557,12 +5532,47 @@ double _addInteriorWaterCooler(
   const baseH = 44.0;
   final faceLen = rect.width;
   final panels = <_Panel>[
-    _Panel(u: 5, z: 6, w: faceLen - 10, h: baseH - 15, color: _tone(body, 0.06), bias: 0.06),
-    _Panel(u: 8, z: 9, w: faceLen - 16, h: baseH - 21, color: _tone(body, 0.12), bias: 0.08),
+    _Panel(
+      u: 5,
+      z: 6,
+      w: faceLen - 10,
+      h: baseH - 15,
+      color: _tone(body, 0.06),
+      bias: 0.06,
+    ),
+    _Panel(
+      u: 8,
+      z: 9,
+      w: faceLen - 16,
+      h: baseH - 21,
+      color: _tone(body, 0.12),
+      bias: 0.08,
+    ),
     // Drip tray recess and spigots.
-    _Panel(u: faceLen * 0.26, z: 31, w: faceLen * 0.48, h: 5, color: const Color(0xFF1E252B), bias: 0.09),
-    _Panel(u: faceLen * 0.34, z: 36, w: faceLen * 0.12, h: 5, color: const Color(0xFF4E6A78), bias: 0.09),
-    _Panel(u: faceLen * 0.54, z: 36, w: faceLen * 0.12, h: 5, color: const Color(0xFFB54C3C), bias: 0.09),
+    _Panel(
+      u: faceLen * 0.26,
+      z: 31,
+      w: faceLen * 0.48,
+      h: 5,
+      color: const Color(0xFF1E252B),
+      bias: 0.09,
+    ),
+    _Panel(
+      u: faceLen * 0.34,
+      z: 36,
+      w: faceLen * 0.12,
+      h: 5,
+      color: const Color(0xFF4E6A78),
+      bias: 0.09,
+    ),
+    _Panel(
+      u: faceLen * 0.54,
+      z: 36,
+      w: faceLen * 0.12,
+      h: 5,
+      color: const Color(0xFFB54C3C),
+      bias: 0.09,
+    ),
   ];
   _addRectBlock(
     items,
@@ -5576,10 +5586,7 @@ double _addInteriorWaterCooler(
     corniceH: 3,
     plinth: dark,
     plinthH: 5,
-    panels: {
-      _BoxSide.right: panels,
-      _BoxSide.left: panels,
-    },
+    panels: {_BoxSide.right: panels, _BoxSide.left: panels},
   );
   // Bottle collar and translucent water jug.
   _addCylinder(
@@ -5791,7 +5798,17 @@ double _addInteriorWaterFeature(
       topColor: Colors.white,
       segments: 8,
     );
-    _addSphere(items, f, cx, cy, 66, 6.5, const Color(0xFFDDF2FF), highlight: 0.9, bias: 0.25);
+    _addSphere(
+      items,
+      f,
+      cx,
+      cy,
+      66,
+      6.5,
+      const Color(0xFFDDF2FF),
+      highlight: 0.9,
+      bias: 0.25,
+    );
     final rnd = math.Random(_propSeed(prop));
     for (var i = 0; i < 6; i++) {
       final a = i * math.pi / 3 + 0.3;
@@ -5937,16 +5954,20 @@ double _addInteriorUmbrella(
     segments: 16,
     drawTop: false,
   );
-  _addSphere(items, f, cx, cy, 80, 3.0, const Color(0xFFE8E2D8), highlight: 0.8);
+  _addSphere(
+    items,
+    f,
+    cx,
+    cy,
+    80,
+    3.0,
+    const Color(0xFFE8E2D8),
+    highlight: 0.8,
+  );
   return 82;
 }
 
-double _addInteriorQueue(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorQueue(List<_Item> items, _Frame f, Rect rect, Color body) {
   const n = 4;
   const postH = 34.0;
   const steel = Color(0xFF6E7A86);
@@ -5954,8 +5975,7 @@ double _addInteriorQueue(
   final belt = _mix(body, const Color(0xFF2E3A4A), 0.55);
   final cy = rect.center.dy;
   final xs = [
-    for (var i = 0; i < n; i++)
-      rect.left + 8 + i * (rect.width - 16) / (n - 1),
+    for (var i = 0; i < n; i++) rect.left + 8 + i * (rect.width - 16) / (n - 1),
   ];
   for (final x in xs) {
     _addCylinder(
@@ -6004,12 +6024,7 @@ double _addInteriorQueue(
   return postH + 6;
 }
 
-double _addInteriorPier(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorPier(List<_Item> items, _Frame f, Rect rect, Color body) {
   final wood = _mix(body, const Color(0xFF8C6239), 0.35);
   final dark = _tone(wood, -0.3);
   final light = _tone(wood, 0.18);
@@ -6065,12 +6080,7 @@ double _addInteriorPier(
   return 28;
 }
 
-double _addInteriorCat(
-  List<_Item> items,
-  _Frame f,
-  Rect rect,
-  Color body,
-) {
+double _addInteriorCat(List<_Item> items, _Frame f, Rect rect, Color body) {
   final cx = rect.center.dx;
   final cy = rect.center.dy;
   final fur = _mix(body, const Color(0xFF9A8B7E), 0.35);
@@ -6163,24 +6173,10 @@ double _addInteriorBike(List<_Item> items, _Frame f, Rect rect, Color body) {
     bias: 0.3,
     sortDepth: sortD,
   );
-  frame([
-    (xr, yF, wheelR + 1),
-    (bb.$1, yF - 0.3, bb.$3),
-    seatJ,
-  ]);
-  frame([
-    (bb.$1, yF - 0.3, bb.$3),
-    headJ,
-    (xf, yF, wheelR + 1),
-  ]);
-  frame([
-    seatJ,
-    headJ,
-  ]);
-  frame([
-    (xr, yF, wheelR + 1),
-    seatJ,
-  ]);
+  frame([(xr, yF, wheelR + 1), (bb.$1, yF - 0.3, bb.$3), seatJ]);
+  frame([(bb.$1, yF - 0.3, bb.$3), headJ, (xf, yF, wheelR + 1)]);
+  frame([seatJ, headJ]);
+  frame([(xr, yF, wheelR + 1), seatJ]);
   // Seat and handlebar.
   _addRectBlock(
     items,
@@ -6279,7 +6275,6 @@ double _addInteriorSurfboard(
   );
   return centerZ + boardH / 2;
 }
-
 
 double _addInteriorLaundry(
   List<_Item> items,
@@ -6888,24 +6883,8 @@ double _addInteriorStall(
       final col = _shelfItemColor(rnd);
       final py = backRect.top + backD + 1;
       _addSphere(items, f, plushX, py, 70, 8.5, col, highlight: 0.6);
-      _addSphere(
-        items,
-        f,
-        plushX - 5,
-        py + 0.4,
-        78,
-        4.6,
-        _tone(col, -0.1),
-      );
-      _addSphere(
-        items,
-        f,
-        plushX + 5,
-        py + 0.4,
-        78,
-        4.6,
-        _tone(col, -0.1),
-      );
+      _addSphere(items, f, plushX - 5, py + 0.4, 78, 4.6, _tone(col, -0.1));
+      _addSphere(items, f, plushX + 5, py + 0.4, 78, 4.6, _tone(col, -0.1));
     }
   } else if (isTickets) {
     // Ticket rolls and a rate board.

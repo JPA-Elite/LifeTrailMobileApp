@@ -1164,6 +1164,139 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return RoadLane(false, bestHighway, dir);
   }
 
+  /// Road lanes that traffic can use, both directions on every highway and
+  /// north-south street.
+  List<RoadLane> _allRoadLanes() {
+    final lanes = <RoadLane>[];
+    for (var h = 0; h < kHighwayTops.length; h++) {
+      lanes.add(RoadLane(false, h, 1));
+      lanes.add(RoadLane(false, h, -1));
+    }
+    for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+      lanes.add(RoadLane(true, s, 1));
+      lanes.add(RoadLane(true, s, -1));
+    }
+    return lanes;
+  }
+
+  /// Nearest safe roadside stop to [near] on any road lane.
+  ({RoadLane lane, double along})? nearestRoadStop(Vector2 near) {
+    ({RoadLane lane, double along})? best;
+    var bestDist = double.infinity;
+    final sx = safeHighwayStopX(near.x);
+    final sy = safeCrossStopY(near.y);
+    for (final lane in _allRoadLanes()) {
+      final along = lane.vertical ? sy : sx;
+      final d = lane.pointAt(along).distanceTo(near);
+      if (d < bestDist) {
+        bestDist = d;
+        best = (lane: lane, along: along);
+      }
+    }
+    return best;
+  }
+
+  /// Plans a drive from some distance away to [goalLane] at [goalAlong],
+  /// preferring a route about 650 units long so the ambulance is seen coming.
+  VehicleRoute? _planAmbulanceApproach(RoadLane goalLane, double goalAlong) {
+    VehicleRoute? best;
+    var bestScore = double.infinity;
+    const target = 650.0;
+    void consider(RoadLane startLane, double startAlong) {
+      if (startAlong < 20 || startAlong > startLane.length - 20) return;
+      final r = planRoadRoute(
+        startLane: startLane,
+        startAlong: startAlong,
+        goalLane: goalLane,
+        goalAlong: goalAlong,
+      );
+      if (r == null || r.distance < 120) return;
+      final score =
+          (r.distance - target).abs() + (r.distance > 1500 ? 1000 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = r;
+      }
+    }
+
+    // Prefer the same lane, coming up the road from behind the stop.
+    for (final back in const [650.0, 480.0, 820.0, 340.0, 950.0]) {
+      consider(goalLane, goalAlong - goalLane.dir * back);
+    }
+    if (best == null) {
+      // The stop is close to a world edge: come in from another road.
+      for (final lane in _allRoadLanes()) {
+        for (final f in const [0.2, 0.5, 0.8]) {
+          consider(lane, lane.length * f);
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Sends a real ambulance vehicle to the roadside stop nearest [near].
+  /// The vehicle drives there on the road network and stops with its door
+  /// open. Returns null when no route can be planned.
+  ({VehicleComponent vehicle, RoadLane lane, double along})?
+  dispatchEmergencyAmbulance(Vector2 near, {double cruiseSpeed = 200}) {
+    final pickup = nearestRoadStop(near);
+    if (pickup == null) return null;
+    final lane = pickup.lane;
+    final route = _planAmbulanceApproach(lane, pickup.along);
+    if (route == null) return null;
+    final vertical = lane.vertical;
+    final vehicle = VehicleComponent(
+      host: this,
+      kind: VehicleKind.ambulance,
+      highwayTop: vertical ? kHighwayTops.first : kHighwayTops[lane.roadIndex],
+      junction: vertical ? 0 : lane.roadIndex,
+      dir: lane.dir,
+      spawn: route.startPoint,
+      cruiseSpeed: cruiseSpeed,
+      color: const Color(0xFFF4F1EC),
+    );
+    vehicles.add(vehicle);
+    add(vehicle);
+    _playerSolids.add(vehicle);
+    vehicle.startTransportRoute(route);
+    vehicle.doorRequested = true;
+    return (vehicle: vehicle, lane: lane, along: pickup.along);
+  }
+
+  /// Plans the emergency drive from [fromLane] at [fromAlong] to the
+  /// Hospital roadside stop, using the same stop rules as normal rides.
+  RideDestination? planHospitalRide(RoadLane fromLane, double fromAlong) {
+    LocationModel? loc;
+    for (final b in buildings) {
+      if (b.location.id == 'hospital') {
+        loc = b.location;
+        break;
+      }
+    }
+    if (loc == null) return null;
+    RideDestination? best;
+    for (final stop in _roadStopsFor(loc)) {
+      final r = planRoadRoute(
+        startLane: fromLane,
+        startAlong: fromAlong,
+        goalLane: stop.lane,
+        goalAlong: stop.stopCoordinate,
+      );
+      if (r == null || r.distance <= 0.01) continue;
+      if (best == null || r.distance < best.distance) {
+        best = RideDestination(
+          id: loc.id,
+          name: loc.name,
+          stopAlong: stop.stopCoordinate,
+          exitPoint: stop.exitPoint,
+          distance: r.distance,
+          route: r,
+        );
+      }
+    }
+    return best;
+  }
+
   String _pickupNameFor(Vector2 point) {
     BuildingBlock? best;
     var bestDist = 460.0;

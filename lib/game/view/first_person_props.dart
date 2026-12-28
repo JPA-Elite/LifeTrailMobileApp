@@ -1719,6 +1719,45 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
   }
 }
 
+/// Emergency helper walking to or sitting beside the fallen player. Drawn
+/// with the same billboard figure as townspeople so both views match.
+void _addHelper(List<_Item> items, _Frame f, HelperNpc helper) {
+  final w = HelperNpc.kHeight * 44 / 96;
+  _addFigure(
+    items,
+    f,
+    x: helper.position.x,
+    y: helper.position.y,
+    height: HelperNpc.kHeight,
+    phase: helper.walkPhase,
+    stride: helper.sitting ? 0 : helper.walkStride,
+    facing: helper.lookFacing,
+    dirX: helper.lookDirX,
+    dirY: helper.lookDirY,
+    idle: helper.idlePhase,
+    sitting: helper.sitting,
+    reach: helper.sitting ? helper.reachAmount : 0,
+    wave: helper.sitting ? helper.waveAmount : 0,
+    shirt: helper.shirt,
+    skin: const Color(0xFFF2C9A4),
+    hair: const Color(0xFF3E2C22),
+    shorts: const Color(0xFF3B5B80),
+    variant: helper.variant,
+    extraPaint: (canvas) => paintHelperProps(
+      canvas,
+      width: w,
+      height: HelperNpc.kHeight,
+      facing: helper.lookFacing,
+      energy: helper.energy,
+      sitting: helper.sitting,
+      reach: helper.reachAmount,
+      bottle: helper.bottleAmount,
+      food: helper.foodAmount,
+      idle: helper.idlePhase,
+    ),
+  );
+}
+
 void _addNpcMarker(List<_Item> items, _Frame f, NpcMarker marker) {
   final hash = marker.npcId.codeUnits.fold<int>(
     0,
@@ -1781,11 +1820,13 @@ void _addFigure(
   UmbrellaDesign? umbrellaDesign,
   double umbrellaTilt = 0,
   double umbrellaSway = 0,
+  double reach = 0,
   required Color shirt,
   required Color skin,
   required Color hair,
   Color? shorts,
   int variant = 0,
+  void Function(Canvas canvas)? extraPaint,
 }) {
   final cam = f.cam;
   final c = cam.toCam(x, y, 0);
@@ -1838,6 +1879,7 @@ void _addFigure(
           idle: idle,
           running: running,
           sitting: sitting,
+          reach: reach,
           backView: backView,
           wave: wave,
           handshake: handshake,
@@ -1862,6 +1904,7 @@ void _addFigure(
             sway: umbrellaSway,
           );
         }
+        extraPaint?.call(canvas);
       },
     ),
   );

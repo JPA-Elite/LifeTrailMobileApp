@@ -62,6 +62,11 @@ void drawStickFigure(
   /// the bicycle rider.
   bool sitting = false,
 
+  /// Seated reach (0..1): the front arm extends forward toward the player,
+  /// for a helper offering water or food or patting a shoulder. Works only
+  /// while [sitting]; 0 leaves the hands on the lap.
+  double reach = 0,
+
   /// Fainting / collapsed pose (0..1): arms go limp and the eyes close as
   /// the character sinks toward the ground.
   double collapsed = 0,
@@ -451,6 +456,28 @@ void drawStickFigure(
       // Hands rest on the lap while seated.
       elbow = Offset(lcx + side * 11.2 * s, shoulderY + 8.4 * s);
       hand = Offset(lcx + side * 6.0 * s, hipY - 1.6 * s);
+    }
+    if (sitting && side > 0 && reach > 0) {
+      // Seated helper reaches the front arm out toward the fallen player.
+      final r = reach.clamp(0.0, 1.0);
+      final reachElbow = Offset(shoulder.dx + 8.0 * s, shoulder.dy + 8.5 * s);
+      final reachHand = Offset(
+        shoulder.dx + 22.0 * s,
+        shoulder.dy + 9.0 * s + math.sin(idle * 2.4) * 1.1 * s,
+      );
+      elbow = Offset.lerp(elbow, reachElbow, r)!;
+      hand = Offset.lerp(hand, reachHand, r)!;
+    } else if (sitting && side > 0 && wave > 0) {
+      // Seated helper lifts a hand in a gentle encouraging gesture.
+      final wv = wave.clamp(0.0, 1.0);
+      final swing = math.sin(idle * 4.2) * 2.2 * s;
+      final raiseElbow = Offset(shoulder.dx + 6.5 * s, shoulder.dy + 3.0 * s);
+      final raiseHand = Offset(
+        shoulder.dx + 12.5 * s,
+        shoulder.dy - 7.5 * s + swing,
+      );
+      elbow = Offset.lerp(elbow, raiseElbow, wv)!;
+      hand = Offset.lerp(hand, raiseHand, wv)!;
     }
     if (!sitting && stretch > 0) {
       final sway = math.sin(idle * 3.0) * 1.2 * s;
