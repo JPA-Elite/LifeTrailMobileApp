@@ -158,7 +158,9 @@ void paintUmbrella(
   }
 
   if (unfurl > 0.04) {
-    final rxFull = 21.0 * s * design.size;
+    // Medium canopy: about 1.4x the figure's shoulder width so it reads as
+    // a real umbrella from both the top view and the first-person view.
+    final rxFull = 27.0 * s * design.size;
     final rx = rxFull * (0.18 + 0.82 * unfurl);
     final ry = rx * 0.56;
     final rimY = topY + ry;

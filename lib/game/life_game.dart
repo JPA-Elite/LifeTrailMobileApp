@@ -17,6 +17,7 @@ import 'world/mini_map_scene.dart';
 import 'world/vehicle.dart';
 import 'systems/transport_system.dart';
 import 'view/first_person_view.dart';
+import 'view/joystick_skin.dart';
 import 'weather.dart';
 import 'world/pedestrian.dart' show insideMessageFor;
 
@@ -426,16 +427,18 @@ class LifeGame extends FlameGame {
     player = hero;
     await world.add(hero);
 
-    final knobPaint = Paint()..color = Colors.white.withAlpha(200);
-    final bgPaint = Paint()..color = Colors.black.withAlpha(90);
+    final base = JoystickBase(radius: 64);
+    final knob = JoystickKnob(radius: 28);
     final stick = JoystickComponent(
-      knob: CircleComponent(radius: 28, paint: knobPaint),
-      background: CircleComponent(radius: 64, paint: bgPaint),
+      knob: knob,
+      background: base,
       // Generous side/bottom margin, symmetric with ActionButtons so the
       // left and right gutters match on portrait and landscape phones.
       // Keep top at 0: Flame places the joystick at the top when top is set.
       margin: const EdgeInsets.only(left: 24, bottom: 24),
     );
+    base.stick = stick;
+    knob.stick = stick;
     joystick = stick;
     camera.viewport.add(stick);
 

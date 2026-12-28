@@ -119,77 +119,147 @@ class GameHud extends ConsumerWidget {
       DayPeriod.evening => Icons.wb_twilight,
       DayPeriod.night => Icons.nights_stay,
     };
-    return _cardShell(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Day ${state.time.day} · ${state.time.weekdayLabel} · ${state.time.clockLabel}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              fontSize: 11,
-              letterSpacing: 0.2,
+    final clockColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Day ${state.time.day} · ${state.time.weekdayLabel} · ${state.time.clockLabel}',
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 11,
+            letterSpacing: 0.2,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Icon(periodIcon, color: _hudGold, size: 12),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                state.time.periodLabel,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 10,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          state.pesoBalance,
+          style: const TextStyle(
+            color: _hudGold,
+            fontWeight: FontWeight.w900,
+            fontSize: 12,
           ),
-          const SizedBox(height: 2),
-          Row(
-            children: [
-              Icon(periodIcon, color: _hudGold, size: 12),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  state.time.periodLabel,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 10,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+    final currentWeather = weather;
+    if (currentWeather == null) {
+      return _cardShell(child: clockColumn);
+    }
+    // The right half of the card is a small weather tile: its own sky
+    // background, icon and full label, so the weather reads at a glance
+    // without sharing a line with the wallet balance.
+    return _cardShell(
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: clockColumn),
+            const SizedBox(width: 6),
+            Expanded(child: _weatherTile(currentWeather)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Weather block for the right 50% of the clock card: a themed sky
+  /// gradient (warm sun, blue rain, pink spring...) with a soft glow,
+  /// the weather icon and the full weather label.
+  Widget _weatherTile(TownWeather kind) {
+    final (top, bottom) = _weatherGradient(kind);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [top, bottom],
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.28),
+          width: 1,
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Soft glow in the corner gives the tile a lit-sky feel.
+          Positioned(
+            top: -12,
+            right: -12,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.18),
               ),
-            ],
+            ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  state.pesoBalance,
-                  style: const TextStyle(
-                    color: _hudGold,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 12,
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _weatherIcon(kind),
+                    color: Colors.white,
+                    size: 17,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (weather != null) ...[
-                Icon(
-                  _weatherIcon(weather!),
-                  color: _weatherColor(weather!),
-                  size: 12,
-                ),
-                const SizedBox(width: 3),
-                Flexible(
-                  child: Text(
-                    weather!.label,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 9.5,
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      kind.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 10.5,
+                        letterSpacing: 0.4,
+                        height: 1.0,
+                        shadows: [
+                          Shadow(
+                            color: Color(0x66000000),
+                            blurRadius: 2,
+                            offset: Offset(0, 1),
+                          ),
+                        ],
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
-            ],
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -312,11 +382,13 @@ IconData _weatherIcon(TownWeather kind) => switch (kind) {
   TownWeather.spring => Icons.local_florist_rounded,
 };
 
-Color _weatherColor(TownWeather kind) => switch (kind) {
-  TownWeather.sunny => const Color(0xFFFFD966),
-  TownWeather.cloudy => const Color(0xFFD5DDE5),
-  TownWeather.rain => const Color(0xFF8ECBFF),
-  TownWeather.snow => const Color(0xFFE6F4FF),
-  TownWeather.windy => const Color(0xFFCDE8D4),
-  TownWeather.spring => const Color(0xFFFFB3D1),
+/// Sky gradient (top-left to bottom-right) for each weather tile. Colours
+/// stay deep enough that the white icon and label read clearly.
+(Color, Color) _weatherGradient(TownWeather kind) => switch (kind) {
+  TownWeather.sunny => (const Color(0xFFF0A63A), const Color(0xFFC2680F)),
+  TownWeather.cloudy => (const Color(0xFF8FA2B7), const Color(0xFF4E6176)),
+  TownWeather.rain => (const Color(0xFF4E86C4), const Color(0xFF1E3A66)),
+  TownWeather.snow => (const Color(0xFF7FAFD8), const Color(0xFF446F9C)),
+  TownWeather.windy => (const Color(0xFF8ED6C4), const Color(0xFF2E7F72)),
+  TownWeather.spring => (const Color(0xFFE88BB4), const Color(0xFFA64B7A)),
 };

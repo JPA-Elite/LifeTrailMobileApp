@@ -1782,7 +1782,7 @@ void _addFigure(
   final scale = cam.focal / c.dep;
   final w = height * 44 / 96;
   // The open umbrella makes the silhouette taller and wider.
-  final halfPx = w * scale * (0.5 + umbrella * 0.45) + 6;
+  final halfPx = w * scale * (0.5 + umbrella * 0.65) + 6;
   if (p.dx + halfPx < 0 || p.dx - halfPx > f.screen.width) return;
   if (p.dy - height * scale * (1.1 + umbrella * 0.35) > f.screen.height ||
       p.dy < -20) {
