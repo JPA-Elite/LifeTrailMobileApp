@@ -1,6 +1,6 @@
 {
-    "name": "lifetrail",
-    "short_name": "lifetrail",
+    "name": "Lifetrail",
+    "short_name": "Lifetrail",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

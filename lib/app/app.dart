@@ -8,7 +8,7 @@ class LifeTrailApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Life Trail',
+      title: 'Lifetrail',
       debugShowCheckedModeBanner: false,
       theme: LifeTrailTheme.light,
       darkTheme: LifeTrailTheme.dark,

@@ -14,6 +14,11 @@ class ActionButtons extends StatelessWidget {
   final bool hailReady;
   final bool hailActive;
 
+  /// Stops the passenger vehicle early while riding. Non-null only during a
+  /// paid ride; it replaces the RUN control while seated inside.
+  final VoidCallback? onStopRide;
+  final bool stopRequested;
+
   const ActionButtons({
     super.key,
     required this.interactLabel,
@@ -25,6 +30,8 @@ class ActionButtons extends StatelessWidget {
     this.onHail,
     this.hailReady = false,
     this.hailActive = false,
+    this.onStopRide,
+    this.stopRequested = false,
   });
 
   @override
@@ -97,12 +104,27 @@ class ActionButtons extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                 ],
-                _roundBtn(
-                  icon: running ? Icons.directions_run : Icons.directions_walk,
-                  label: 'RUN',
-                  active: running,
-                  onTap: () => onRunChanged(!running),
-                ),
+                if (onStopRide != null) ...[
+                  _roundBtn(
+                    key: const ValueKey('action_stop_ride'),
+                    icon: stopRequested
+                        ? Icons.hourglass_top_rounded
+                        : Icons.stop_rounded,
+                    label: stopRequested ? 'STOPPING' : 'STOP',
+                    active: true,
+                    activeColor: const Color(0xFFC62828),
+                    onTap: stopRequested ? null : onStopRide,
+                  ),
+                ] else ...[
+                  _roundBtn(
+                    icon: running
+                        ? Icons.directions_run
+                        : Icons.directions_walk,
+                    label: 'RUN',
+                    active: running,
+                    onTap: () => onRunChanged(!running),
+                  ),
+                ],
                 const SizedBox(width: 8),
                 _roundBtn(
                   icon: Icons.smartphone,
@@ -118,11 +140,12 @@ class ActionButtons extends StatelessWidget {
   }
 
   Widget _roundBtn({
+    Key? key,
     required IconData icon,
     required String label,
     bool active = false,
     Color? activeColor,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     final accent = activeColor ?? const Color(0xFF2E7D5B);
     final gradient = active
@@ -152,6 +175,7 @@ class ActionButtons extends StatelessWidget {
           ),
         ),
         child: InkWell(
+          key: key,
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: Column(

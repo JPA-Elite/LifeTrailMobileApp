@@ -67,6 +67,10 @@ class LifeGame extends FlameGame {
   /// example when the hailed vehicle cannot stop safely.
   final void Function()? onRideOfferClosed;
 
+  /// Reports changes to the ride phase or to an early stop request, so the
+  /// in-game STOP control can appear, update, and hide.
+  final void Function()? onRideStateChanged;
+
   /// Reports energy points earned by movement: one point per
   /// [walkSecondsPerEnergy] seconds walking or [runSecondsPerEnergy] seconds
   /// running. Wired to GameState in GameScreen.
@@ -208,6 +212,7 @@ class LifeGame extends FlameGame {
   VehicleComponent? _hailedVehicle;
   RideOffer? _rideOffer;
   RideDestination? _rideDestination;
+  bool _stopRequested = false;
   double _rideStepTimer = 0;
   double _rideWaitTimer = 0;
   Vector2? _exitGoal;
@@ -249,6 +254,17 @@ class LifeGame extends FlameGame {
   /// Active offer while the booking sheet is open (null otherwise).
   RideOffer? get rideOffer =>
       _ridePhase == RidePhase.booking ? _rideOffer : null;
+
+  /// True after the passenger asks the vehicle to stop early, until the
+  /// ride ends.
+  bool get stopRideRequested => _stopRequested;
+
+  /// True when the STOP control can end the current ride early.
+  bool get canStopRide =>
+      _ridePhase == RidePhase.riding &&
+      !_stopRequested &&
+      _hailedVehicle != null &&
+      !_hailedVehicle!.transportHolding;
 
   /// Computes the fare quote for [dest] with the given wallet [balance].
   RideQuote? quoteRideFor(RideDestination dest, int balance) {
@@ -373,6 +389,7 @@ class LifeGame extends FlameGame {
     this.onRideOffer,
     this.onHailAvailable,
     this.onRideOfferClosed,
+    this.onRideStateChanged,
     Random? random,
     WeatherSystem? weather,
     this.canEnterLocation,
@@ -1055,6 +1072,7 @@ class LifeGame extends FlameGame {
     }
     _rideDestination = dest;
     _ridePhase = RidePhase.riding;
+    _stopRequested = false;
     _rideStepTimer = 0;
     _rideWaitTimer = 0;
     // Already seated: the trip starts on the same frame the fare is paid.
@@ -1072,12 +1090,39 @@ class LifeGame extends FlameGame {
     playerMapPosition.value = Vector2(v.position.x, v.position.y);
     playerMapHeading.value = v.travelYaw;
     onMessage('Riding the ${offer.vehicleName} to ${dest.name}.');
+    onRideStateChanged?.call();
     return RidePaymentResult(
       ok: true,
       message: 'Fare paid: ₱${quote.fare}. Riding to ${dest.name}.',
       fare: quote.fare,
       remaining: walletBalance(),
     );
+  }
+
+  /// Passenger tapped STOP during a paid ride: the vehicle slows down and
+  /// stops at the next safe roadside spot instead of driving all the way to
+  /// the booked destination. The passenger then steps out there, and the
+  /// vehicle resumes its normal route. The fare is not refunded.
+  bool requestStopRide() {
+    if (!canStopRide) return false;
+    final v = _hailedVehicle;
+    final t = town;
+    if (v == null || t == null) return false;
+    if (v.isRouted) {
+      if (!v.requestRouteStop()) return false;
+    } else {
+      v
+        ..transportStopAt = t.safeRideStopAhead(v)
+        ..transportActive = true
+        ..transportHolding = false;
+    }
+    _stopRequested = true;
+    onMessage(
+      'Stop requested. The ${passengerVehicleName(v.kind)} will stop at the '
+      'next safe spot.',
+    );
+    onRideStateChanged?.call();
+    return true;
   }
 
   /// Player closed the booking sheet before paying: step out at the kerb and
@@ -1241,7 +1286,12 @@ class LifeGame extends FlameGame {
         _exitStarted = false;
         _exitGoal = null;
         v.doorRequested = true;
-        onMessage('You have arrived at ${_rideDestination!.name}.');
+        if (_stopRequested) {
+          onMessage('The vehicle stopped. You can step out here.');
+        } else {
+          onMessage('You have arrived at ${_rideDestination!.name}.');
+        }
+        onRideStateChanged?.call();
       }
       return;
     }
@@ -1252,7 +1302,11 @@ class LifeGame extends FlameGame {
         hero.previousPosition.setFrom(kerb);
         hero.hidden = false;
         final dest = _rideDestination;
-        _exitGoal = (dest?.exitPoint ?? kerb).clone();
+        // An early stop ends right at the kerb; a normal arrival walks the
+        // rest of the way to the building's roadside exit point.
+        _exitGoal = _stopRequested
+            ? kerb.clone()
+            : (dest?.exitPoint ?? kerb).clone();
         // Face the way the player steps off, not down the road.
         final toExit = _exitGoal! - hero.position;
         if (toExit.length > 4) {
@@ -1313,7 +1367,10 @@ class LifeGame extends FlameGame {
     _rideWaitTimer = 0;
     _exitGoal = null;
     _exitStarted = false;
+    final wasActive = _ridePhase != RidePhase.idle;
+    _stopRequested = false;
     _ridePhase = RidePhase.idle;
+    if (wasActive) onRideStateChanged?.call();
   }
 
   /// Snapshot for the first-person seated ride view (null while on foot).
@@ -1344,7 +1401,7 @@ class LifeGame extends FlameGame {
       dir: v.dir,
       speed: v.speed,
       doorOpen: v.doorOpen,
-      destinationName: dest?.name ?? '',
+      destinationName: _stopRequested ? 'Next stop' : (dest?.name ?? ''),
       vehicleName: passengerVehicleName(v.kind),
       cameraPoint: v.passengerSeatPoint,
       headingYaw: v.travelYaw,

@@ -884,6 +884,22 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return sy.clamp(110.0, kWorldHeight - 40.0).toDouble();
   }
 
+  /// Next safe roadside stop ahead of a cruising vehicle that is not on a
+  /// booked route. Used when a passenger asks to stop early.
+  double safeRideStopAhead(VehicleComponent v) {
+    final isCross = v is CrossStreetVehicle;
+    final from = v.transitPos;
+    final dir = v.dir;
+    double snap(double coord) =>
+        isCross ? _nextCrossStop(coord, dir) : _nextHighwayStop(coord, dir);
+    var target = snap(from + dir * 140);
+    var guard = 0;
+    while ((target - from) * dir < 4 && guard++ < 16) {
+      target = snap(target + dir * 90);
+    }
+    return target;
+  }
+
   /// World point on [v]'s lane at road coordinate [along].
   Vector2 vehicleLanePoint(VehicleComponent v, double along) {
     if (v is CrossStreetVehicle) {
@@ -1016,8 +1032,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     // change before the vehicle drives back to the stop.
     final fromAlong = isCross ? from.y : from.x;
     final alongGap = (fromAlong - v.transitPos) * v.dir;
-    final alreadyStopped =
-        v.speed <= 2.0 && alongGap >= 0 && alongGap <= 360;
+    final alreadyStopped = v.speed <= 2.0 && alongGap >= 0 && alongGap <= 360;
     if (alreadyStopped) {
       stopAlong = v.transitPos;
     } else {
@@ -1045,13 +1060,15 @@ class TownWorld extends LifeWorld implements TrafficHost {
   /// route. The door closes and the next frames roll it onward.
   void releaseTransportVehicle(VehicleComponent v) {
     final route = v.transportRoute;
+    final earlyLane = v.earlyStopLane;
     v
       ..transportStopAt = null
       ..transportActive = false
       ..transportHolding = false
-      ..doorRequested = false;
+      ..doorRequested = false
+      ..earlyStopLane = null;
     if (route == null) return;
-    final endLane = route.endLane;
+    final endLane = earlyLane ?? route.endLane;
     final compatible = v is CrossStreetVehicle
         ? endLane.vertical
         : !endLane.vertical;

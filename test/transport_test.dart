@@ -10,6 +10,7 @@ import 'package:lifetrail/game/world/town_world.dart';
 import 'package:lifetrail/game/world/vehicle.dart';
 import 'package:lifetrail/models/location_dialogue.dart';
 import 'package:lifetrail/screens/transport_booking_sheet.dart';
+import 'package:lifetrail/widgets/action_buttons.dart';
 import 'package:lifetrail/widgets/mini_map.dart';
 import 'package:lifetrail/game/world/mini_map_scene.dart';
 
@@ -1667,6 +1668,182 @@ void main() {
         find.widgetWithText(ElevatedButton, 'Unavailable'),
       );
       expect(button.onPressed, isNull);
+    });
+  });
+
+  group('early ride stop', () {
+    test('a routed ride stops early on a safe straight road and resumes', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      final bus = _bus(town, x: 1600);
+      town.vehicles.add(bus);
+      final offer = town.buildRideOffer(bus)!;
+      final dest = offer.destinations.firstWhere((d) => d.id == 'beach');
+      final route = dest.route!;
+      bus.startTransportRoute(route);
+      for (var i = 0; i < 40; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.isRouted, isTrue);
+      expect(bus.speed, greaterThan(30));
+      final before = bus.position.clone();
+      expect(bus.requestRouteStop(), isTrue);
+      expect(bus.requestRouteStop(), isFalse);
+      for (var i = 0; i < 2000 && !bus.transportHolding; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.transportHolding, isTrue);
+      expect(bus.transportActive, isFalse);
+      expect(bus.speed, 0);
+      expect(bus.position.distanceTo(route.endPoint), greaterThan(150));
+      expect(bus.position.distanceTo(before), greaterThan(10));
+      // The early stop keeps clear of every junction box.
+      for (final top in kHighwayTops) {
+        if (bus.position.y < top - 130 ||
+            bus.position.y > top + kHighwayHeight + 130) {
+          continue;
+        }
+        for (final left in kVerticalStreetLefts) {
+          final inJunction =
+              bus.position.x >= left - 130 &&
+              bus.position.x <= left + kCrossStreetWidth + 130;
+          expect(inJunction, isFalse);
+        }
+      }
+      expect(bus.earlyStopLane, isNotNull);
+      // Releasing returns it to normal traffic from the road where it stopped.
+      town.releaseTransportVehicle(bus);
+      expect(bus.transportRoute, isNull);
+      expect(bus.transportHolding, isFalse);
+      expect(bus.earlyStopLane, isNull);
+      for (var i = 0; i < 20; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.speed, greaterThan(20));
+    });
+
+    testWidgets('Stop ends a paid ride early and lets the player step out', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800 * 3, 360 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      var wallet = 500;
+      var stateUpdates = 0;
+      final messages = <String>[];
+      final game = LifeGame(
+        onNearestChanged: (_) {},
+        onEnterLocation: (_) {},
+        onOpenLocationMenu: (_) {},
+        onLeftLocation: (_) {},
+        onTalkTo: (_) {},
+        onMessage: messages.add,
+        walletBalance: () => wallet,
+        chargeFare: (fare) {
+          if (wallet < fare) return false;
+          wallet -= fare;
+          return true;
+        },
+        onRideStateChanged: () => stateUpdates++,
+        random: Random(3),
+      );
+      await tester.pumpWidget(GameWidget(game: game));
+      for (var i = 0; i < 60 && !game.isReady; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.isReady, isTrue);
+      final town = game.town!;
+      town.vehicles.clear();
+      town.crossVehicles.clear();
+      final top = kHighwayTops[0];
+      final laneY = laneCenterY(top, 1);
+      final bus = _bus(town, x: 1380);
+      town.vehicles.add(bus);
+      town.add(bus);
+      final hero = game.player!;
+      hero.position = Vector2(1600, laneY - 56);
+      hero.previousPosition.setFrom(hero.position);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+
+      game.hailVehicle();
+      for (var i = 0; i < 900 && game.ridePhase != RidePhase.booking; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.ridePhase, RidePhase.booking);
+      final dest = game.rideOffer!.destinations.firstWhere(
+        (d) => d.id == 'beach',
+      );
+      expect(game.confirmRide(dest.id).ok, isTrue);
+      expect(game.ridePhase, RidePhase.riding);
+      expect(game.canStopRide, isTrue);
+      final updatesAfterStart = stateUpdates;
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final stoppedFrom = bus.position.clone();
+      expect(game.requestStopRide(), isTrue);
+      expect(game.stopRideRequested, isTrue);
+      expect(game.canStopRide, isFalse);
+      expect(game.requestStopRide(), isFalse);
+      expect(stateUpdates, greaterThan(updatesAfterStart));
+      expect(messages.any((m) => m.contains('Stop requested')), isTrue);
+
+      var frames = 0;
+      while (game.ridePhase != RidePhase.idle && frames < 1500) {
+        await tester.pump(const Duration(milliseconds: 16));
+        frames++;
+      }
+      expect(game.ridePhase, RidePhase.idle);
+      expect(frames, lessThan(1500));
+      expect(hero.hidden, isFalse);
+      expect(game.stopRideRequested, isFalse);
+      expect(game.canStopRide, isFalse);
+      expect(bus.transportHolding, isFalse);
+      expect(bus.transportActive, isFalse);
+      expect(bus.transportStopAt, isNull);
+      expect(messages.any((m) => m.contains('stopped')), isTrue);
+      // The ride ended near where STOP was pressed, not at the far beach.
+      expect(hero.position.distanceTo(dest.exitPoint), greaterThan(200));
+      expect(hero.position.distanceTo(stoppedFrom), lessThan(500));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 16));
+    });
+
+    testWidgets('STOP replaces RUN during a ride and locks while stopping', (
+      tester,
+    ) async {
+      var stops = 0;
+      Widget buttons({required bool requested}) => MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              ActionButtons(
+                interactLabel: null,
+                onInteract: () {},
+                onPhone: () {},
+                running: false,
+                onRunChanged: (_) {},
+                onStopRide: () => stops++,
+                stopRequested: requested,
+              ),
+            ],
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buttons(requested: false));
+      expect(find.text('STOP'), findsOneWidget);
+      expect(find.text('RUN'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('action_stop_ride')));
+      expect(stops, 1);
+
+      await tester.pumpWidget(buttons(requested: true));
+      expect(find.text('STOPPING'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('action_stop_ride')));
+      expect(stops, 1);
+      expect(tester.takeException(), isNull);
     });
   });
 }

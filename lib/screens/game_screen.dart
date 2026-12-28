@@ -426,6 +426,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         chargeFare: (fare) => ref.read(gameStateProvider).removeMoney(fare).ok,
         onRideOffer: _handleRideOffer,
         onRideOfferClosed: _handleRideOfferClosed,
+        onRideStateChanged: () => _syncState(() {}),
         onHailAvailable: (available) =>
             _syncState(() => _hailReady = available),
         // Walking burns 1 energy per minute, running 1 per 30 seconds.
@@ -1232,208 +1233,212 @@ class _GameScreenState extends ConsumerState<GameScreen>
         if (!didPop) unawaited(_exitToMenu());
       },
       child: Scaffold(
-      extendBody: true,
-      extendBodyBehindAppBar: true,
-      resizeToAvoidBottomInset: false,
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          if (_error != null)
-            Positioned.fill(
-              child: Container(
-                color: const Color(0xFFEFE8D5),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(_error!, textAlign: TextAlign.center),
+        extendBody: true,
+        extendBodyBehindAppBar: true,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            if (_error != null)
+              Positioned.fill(
+                child: Container(
+                  color: const Color(0xFFEFE8D5),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(_error!, textAlign: TextAlign.center),
+                    ),
                   ),
                 ),
-              ),
-            )
-          else if (_game != null)
-            // Show the GameWidget immediately so Flame can run onLoad.
-            // Gating this on `isReady` deadlocked: onLoad only runs after
-            // the widget mounts, so `isReady` never became true.
-            Positioned.fill(
-              child: Listener(
-                onPointerDown: _pinchDown,
-                onPointerMove: _pinchMove,
-                onPointerUp: _pinchUp,
-                onPointerCancel: _pinchUp,
-                child: GameWidget(
-                  game: _game!,
-                  loadingBuilder: (_) => Container(
-                    color: const Color(0xFFEFE8D5),
-                    child: const Center(child: CircularProgressIndicator()),
-                  ),
-                  errorBuilder: (_, ex) => Container(
-                    color: const Color(0xFFEFE8D5),
-                    child: Center(child: Text('Game failed to load: $ex')),
+              )
+            else if (_game != null)
+              // Show the GameWidget immediately so Flame can run onLoad.
+              // Gating this on `isReady` deadlocked: onLoad only runs after
+              // the widget mounts, so `isReady` never became true.
+              Positioned.fill(
+                child: Listener(
+                  onPointerDown: _pinchDown,
+                  onPointerMove: _pinchMove,
+                  onPointerUp: _pinchUp,
+                  onPointerCancel: _pinchUp,
+                  child: GameWidget(
+                    game: _game!,
+                    loadingBuilder: (_) => Container(
+                      color: const Color(0xFFEFE8D5),
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
+                    errorBuilder: (_, ex) => Container(
+                      color: const Color(0xFFEFE8D5),
+                      child: Center(child: Text('Game failed to load: $ex')),
+                    ),
                   ),
                 ),
+              )
+            else
+              Positioned.fill(
+                child: Container(
+                  color: const Color(0xFFEFE8D5),
+                  child: const Center(child: CircularProgressIndicator()),
+                ),
               ),
-            )
-          else
-            Positioned.fill(
-              child: Container(
-                color: const Color(0xFFEFE8D5),
-                child: const Center(child: CircularProgressIndicator()),
-              ),
+            // The town map hangs under the HUD cards, using the same 6px gap
+            // as the three cards. Hidden inside buildings: the room is small
+            // enough to read at a glance, and the HUD stays out of the way.
+            // (The full map is still one tap away via Phone > Map.)
+            GameHud(
+              onExit: _exitToMenu,
+              weather: _weather,
+              belowLeft: _leftControls(game),
+              belowRight: (game != null && !game.isInsideBuilding)
+                  ? GestureDetector(
+                      onTap: _openTownMap,
+                      child: MiniMap(
+                        position: game.playerMapPosition,
+                        scene: game.miniMapScene,
+                        heading: game.playerMapHeading,
+                        rideGuide: game.rideMapGuide,
+                      ),
+                    )
+                  : null,
             ),
-          // The town map hangs under the HUD cards, using the same 6px gap
-          // as the three cards. Hidden inside buildings: the room is small
-          // enough to read at a glance, and the HUD stays out of the way.
-          // (The full map is still one tap away via Phone > Map.)
-          GameHud(
-            onExit: _exitToMenu,
-            weather: _weather,
-            belowLeft: _leftControls(game),
-            belowRight: (game != null && !game.isInsideBuilding)
-                ? GestureDetector(
-                    onTap: _openTownMap,
-                    child: MiniMap(
-                      position: game.playerMapPosition,
-                      scene: game.miniMapScene,
-                      heading: game.playerMapHeading,
-                      rideGuide: game.rideMapGuide,
-                    ),
-                  )
-                : null,
-          ),
-          ActionButtons(
-            interactLabel: _nearest?.interactLabel,
-            isSeat: _nearest?.isSeat ?? false,
-            onInteract: _sitOrInteract,
-            onPhone: () => _openPhone(),
-            running: _running,
-            onRunChanged: (v) => setState(() => _running = v),
-            onHail: (game != null && game.showHailButton)
-                ? () => game.hailVehicle()
-                : null,
-            hailReady: _hailReady,
-            hailActive: game?.isHailing ?? false,
-          ),
-          if (_message.isNotEmpty)
-            Positioned(
-              top: 136,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: GestureDetector(
-                  onTap: () {
-                    _messageTimer?.cancel();
-                    setState(() => _message = '');
-                  },
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withAlpha(210),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white24),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black45,
-                          blurRadius: 10,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.info_outline,
-                          color: Color(0xFFFFD966),
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            _message,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
+            ActionButtons(
+              interactLabel: _nearest?.interactLabel,
+              isSeat: _nearest?.isSeat ?? false,
+              onInteract: _sitOrInteract,
+              onPhone: () => _openPhone(),
+              running: _running,
+              onRunChanged: (v) => setState(() => _running = v),
+              onHail: (game != null && game.showHailButton)
+                  ? () => game.hailVehicle()
+                  : null,
+              hailReady: _hailReady,
+              hailActive: game?.isHailing ?? false,
+              onStopRide: (game != null && game.ridePhase == RidePhase.riding)
+                  ? () => game.requestStopRide()
+                  : null,
+              stopRequested: game?.stopRideRequested ?? false,
+            ),
+            if (_message.isNotEmpty)
+              Positioned(
+                top: 136,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: GestureDetector(
+                    onTap: () {
+                      _messageTimer?.cancel();
+                      setState(() => _message = '');
+                    },
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withAlpha(210),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white24),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black45,
+                            blurRadius: 10,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.info_outline,
+                            color: Color(0xFFFFD966),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              _message,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (_dialogue != null)
-            DialogueBox(
-              node: _dialogue!,
-              onChoice: _choose,
-              onNext: _advanceDialogue,
-              onClose: () => setState(() => _dialogue = null),
-            ),
-          if (_locationSheet != null)
-            _LocationPanel(
-              locationId: _locationSheet!,
-              onClose: () => setState(() => _locationSheet = null),
-              onLeave: _leaveLocation,
-              onMessage: (m) => _flashMessage(m),
-              onOpenVenue: (id) {
-                setState(() => _locationSheet = null);
-                unawaited(_openVenue(id));
-              },
-              onSleep: () => _sleepWithTransition(
-                onClosePanel: () => setState(() => _locationSheet = null),
-              ),
-            ),
-          // Balanced status chip: centered at the bottom so it never
-          // overlaps the joystick (bottom-left) or action buttons
-          // (bottom-right), and the screen feels symmetric.
-          if (gs.isExhausted)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 24,
-              child: Center(
-                child: SafeArea(
-                  child: Chip(
-                    backgroundColor: Colors.red.shade700,
-                    label: const Text(
-                      'Exhausted! Eat or sleep',
-                      style: TextStyle(fontSize: 11, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          // Sleep transition: fades the full screen to black, holds while
-          // the clock jumps to next morning, then fades back. Blocks input
-          // while visible so the player can't walk mid-sleep. The card is
-          // the same night-themed design as the sleep confirm modal.
-          if (_sleeping || _sleepFade > 0)
-            Positioned.fill(
-              child: IgnorePointer(
-                ignoring: !_sleeping,
-                child: AnimatedOpacity(
-                  opacity: _sleepFade,
-                  duration: const Duration(milliseconds: 800),
-                  child: Container(
-                    color: Colors.black,
-                    child: const Center(
-                      child: _SleepNightCard(
-                        title: 'Sleeping…',
-                        message:
-                            'Drifting off… you wake up at 07:00 Morning fully rested.',
-                        showWakePill: false,
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
-      ),
+            if (_dialogue != null)
+              DialogueBox(
+                node: _dialogue!,
+                onChoice: _choose,
+                onNext: _advanceDialogue,
+                onClose: () => setState(() => _dialogue = null),
+              ),
+            if (_locationSheet != null)
+              _LocationPanel(
+                locationId: _locationSheet!,
+                onClose: () => setState(() => _locationSheet = null),
+                onLeave: _leaveLocation,
+                onMessage: (m) => _flashMessage(m),
+                onOpenVenue: (id) {
+                  setState(() => _locationSheet = null);
+                  unawaited(_openVenue(id));
+                },
+                onSleep: () => _sleepWithTransition(
+                  onClosePanel: () => setState(() => _locationSheet = null),
+                ),
+              ),
+            // Balanced status chip: centered at the bottom so it never
+            // overlaps the joystick (bottom-left) or action buttons
+            // (bottom-right), and the screen feels symmetric.
+            if (gs.isExhausted)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 24,
+                child: Center(
+                  child: SafeArea(
+                    child: Chip(
+                      backgroundColor: Colors.red.shade700,
+                      label: const Text(
+                        'Exhausted! Eat or sleep',
+                        style: TextStyle(fontSize: 11, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            // Sleep transition: fades the full screen to black, holds while
+            // the clock jumps to next morning, then fades back. Blocks input
+            // while visible so the player can't walk mid-sleep. The card is
+            // the same night-themed design as the sleep confirm modal.
+            if (_sleeping || _sleepFade > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: !_sleeping,
+                  child: AnimatedOpacity(
+                    opacity: _sleepFade,
+                    duration: const Duration(milliseconds: 800),
+                    child: Container(
+                      color: Colors.black,
+                      child: const Center(
+                        child: _SleepNightCard(
+                          title: 'Sleeping…',
+                          message:
+                              'Drifting off… you wake up at 07:00 Morning fully rested.',
+                          showWakePill: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

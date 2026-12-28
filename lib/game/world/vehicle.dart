@@ -271,6 +271,11 @@ class VehicleComponent extends PositionComponent {
   /// traffic. Null while the vehicle cruises its home lane normally.
   VehicleRoute? transportRoute;
   double _routeProgress = 0;
+  double? _routeStopAt;
+
+  /// Lane the vehicle is on when a booked route ends early; lets the town
+  /// return it to normal traffic from the right road.
+  RoadLane? earlyStopLane;
   bool _routeResume = false;
   double? _headingX;
   double? _headingY;
@@ -459,6 +464,8 @@ class VehicleComponent extends PositionComponent {
     transportRoute = route;
     _routeResume = false;
     _routeProgress = 0;
+    _routeStopAt = null;
+    earlyStopLane = null;
     transportActive = true;
     transportHolding = false;
     doorRequested = false;
@@ -476,6 +483,8 @@ class VehicleComponent extends PositionComponent {
     transportRoute = route;
     _routeResume = true;
     _routeProgress = 0;
+    _routeStopAt = null;
+    earlyStopLane = null;
     doorRequested = false;
     speed = 0;
     if (route.path.length < 2 || route.isEmpty) {
@@ -506,6 +515,8 @@ class VehicleComponent extends PositionComponent {
     transportRoute = null;
     _routeResume = false;
     _routeProgress = 0;
+    _routeStopAt = null;
+    earlyStopLane = null;
     _clearRouteHeading();
     applyLaneForResume(lane);
     final coord = lane.alongOf(position);
@@ -523,16 +534,106 @@ class VehicleComponent extends PositionComponent {
     size = _laneSizeFor(kind);
   }
 
+  /// Asks a booked route to stop at the next safe roadside spot ahead.
+  /// Returns false when no booked route is moving right now.
+  bool requestRouteStop() {
+    final route = transportRoute;
+    if (route == null || _routeResume || transportHolding) return false;
+    if (!transportActive || _routeStopAt != null) return false;
+    final stop = _findRouteStopProgress(route);
+    _routeStopAt = stop;
+    earlyStopLane = _laneAt(
+      route.pointAtDistance(stop),
+      route.headingAtDistance(stop),
+    );
+    return true;
+  }
+
+  /// Best cruising lane for a straight point on the route, based on its
+  /// world position and direction of travel.
+  RoadLane _laneAt(Vector2 point, Vector2 heading) {
+    final vertical = heading.y.abs() > heading.x.abs();
+    final dir = vertical
+        ? (heading.y >= 0 ? 1 : -1)
+        : (heading.x >= 0 ? 1 : -1);
+    if (vertical) {
+      var best = 0;
+      var bestDist = double.infinity;
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        final d = (point.x - crossLaneCenterX(kVerticalStreetLefts[s], dir))
+            .abs();
+        if (d < bestDist) {
+          bestDist = d;
+          best = s;
+        }
+      }
+      return RoadLane(true, best, dir);
+    }
+    var best = 0;
+    var bestDist = double.infinity;
+    for (var h = 0; h < kHighwayTops.length; h++) {
+      final d = (point.y - laneCenterY(kHighwayTops[h], dir)).abs();
+      if (d < bestDist) {
+        bestDist = d;
+        best = h;
+      }
+    }
+    return RoadLane(false, best, dir);
+  }
+
+  /// Picks the nearest straight path point ahead that is clear of junctions,
+  /// so a passenger can step off safely instead of waiting for the booked
+  /// destination.
+  double _findRouteStopProgress(VehicleRoute route) {
+    final start = min(route.distance, _routeProgress + max(36.0, speed * 0.45));
+    for (var s = start; s <= route.distance; s += 8.0) {
+      final point = route.pointAtDistance(s);
+      if (!_isSafeStopPoint(point)) continue;
+      final before = route.headingAtDistance(max(0.0, s - 24.0));
+      final after = route.headingAtDistance(min(route.distance, s + 24.0));
+      if (before.x * after.x + before.y * after.y < 0.94) continue;
+      return s;
+    }
+    return route.distance;
+  }
+
+  bool _isSafeStopPoint(Vector2 point) {
+    const clearance = 130.0;
+    if (point.x < 100 ||
+        point.x > kWorldWidth - 100 ||
+        point.y < 100 ||
+        point.y > kWorldHeight - 100) {
+      return false;
+    }
+    for (final top in kHighwayTops) {
+      if (point.y < top - clearance ||
+          point.y > top + kHighwayHeight + clearance) {
+        continue;
+      }
+      for (final left in kVerticalStreetLefts) {
+        if (point.x >= left - clearance &&
+            point.x <= left + kCrossStreetWidth + clearance) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /// Drives along the route's smooth path, easing off for sharp turns and
-  /// braking into the final stop. Runs instead of the normal lane movement.
+  /// braking into the final stop (or an early stop requested mid-ride). Runs
+  /// instead of the normal lane movement.
   void _updateTransportRoute(double dt) {
     final route = transportRoute;
     if (route == null) return;
-    if (route.path.length < 2 || _routeProgress >= route.distance - 1e-4) {
+    final limit = _routeStopAt != null
+        ? min(_routeStopAt!, route.distance)
+        : route.distance;
+    if (route.path.length < 2 || _routeProgress >= limit - 1e-4) {
       _finishRoute();
       return;
     }
-    final remaining = max(0.0, route.distance - _routeProgress);
+    final remaining = max(0.0, limit - _routeProgress);
     var target = cruiseSpeed;
     if (!_routeResume) {
       final approach = sqrt(2 * _brake * 0.72 * remaining);
@@ -563,11 +664,11 @@ class VehicleComponent extends PositionComponent {
       }
     }
     if (step <= 0) return;
-    final nextProgress = min(route.distance, _routeProgress + step);
+    final nextProgress = min(limit, _routeProgress + step);
     rollDistance += nextProgress - _routeProgress;
     _routeProgress = nextProgress;
     _placeOnRoute(route, _routeProgress);
-    if (_routeProgress >= route.distance - 1e-4) {
+    if (_routeProgress >= limit - 1e-4) {
       _finishRoute();
     }
   }
@@ -590,8 +691,10 @@ class VehicleComponent extends PositionComponent {
 
   void _finishRoute() {
     final route = transportRoute;
+    final earlyStop = _routeStopAt != null;
     speed = 0;
     braking = true;
+    _routeStopAt = null;
     if (route == null) return;
     if (_routeResume) {
       resumeOnLane(route.endLane);
@@ -600,7 +703,9 @@ class VehicleComponent extends PositionComponent {
     }
     transportActive = false;
     transportHolding = true;
-    if (route.path.isNotEmpty) {
+    // An early stop ends where the passenger asked; arriving at the booked
+    // destination still snaps exactly onto the final stop point.
+    if (!earlyStop && route.path.isNotEmpty) {
       position.setFrom(route.endPoint);
     }
   }
