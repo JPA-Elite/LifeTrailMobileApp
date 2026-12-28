@@ -70,15 +70,20 @@ extension TownWeatherInfo on TownWeather {
 /// the game canvas, so it works in both the first-person view and the
 /// top-down map. Everything scales with [fade], so weather eases in and out.
 class WeatherSystem {
-  WeatherSystem({math.Random? random, this.onChanged})
+  WeatherSystem({math.Random? random, this.onChanged, this.onThunder})
     : _rng = random ?? math.Random() {
     kind = TownWeather.sunny;
     fade = 0;
     _hold = _nextHold();
+    _nextLightning = _nextLightningDelay();
   }
 
   final math.Random _rng;
   final void Function(TownWeather kind)? onChanged;
+
+  /// Called when a lightning strike flashes during rain (used for a haptic
+  /// rumble/thunder cue on the device).
+  final void Function()? onThunder;
 
   /// The normal weather that shows most of the time and returns after a
   /// special weather ends.
@@ -112,6 +117,16 @@ class WeatherSystem {
 
   /// 0 = absent, 1 = full strength. All visuals scale by this.
   double fade = 0;
+
+  /// Brightness (0..1) of the current rain lightning flash, driven by
+  /// [update] so it can light the sky and trigger a thunder cue even when the
+  /// scene is not being repainted for some reason.
+  double lightningFlash = 0;
+  double _lightningAge = -1;
+  double _nextLightning = 0;
+  int _lightningSeed = 0;
+
+  double _nextLightningDelay() => 6.5 + _rng.nextDouble() * 9.5;
 
   double _hold = 0;
   bool _fadingOut = false;
@@ -151,6 +166,41 @@ class WeatherSystem {
 
   void update(double dt) {
     if (dt <= 0) return;
+    // Lightning happens now and then once the rain is fully falling. A strike
+    // has two quick flashes and fades out, like real distant thunderstorm
+    // lightning, and gives a thunder cue for the haptic rumble.
+    if (kind == TownWeather.rain && fade > 0.6) {
+      _nextLightning -= dt;
+      if (_nextLightning <= 0) {
+        _nextLightning = _nextLightningDelay();
+        _lightningAge = 0;
+        _lightningSeed = _rng.nextInt(1 << 20);
+        onThunder?.call();
+      }
+    } else if (kind != TownWeather.rain) {
+      _lightningAge = -1;
+      _nextLightning = _nextLightningDelay();
+    }
+    if (_lightningAge >= 0) {
+      _lightningAge += dt;
+      double pulse(double start, double rise, double fall) {
+        final t = _lightningAge - start;
+        if (t <= 0) return 0;
+        if (t < rise) return t / rise;
+        final u = (t - rise) / fall;
+        return u >= 1 ? 0 : 1 - u;
+      }
+
+      final first = pulse(0, 0.035, 0.16);
+      final second = pulse(0.15, 0.03, 0.26) * 0.85;
+      lightningFlash = math.max(first, second);
+      if (_lightningAge > 0.75) {
+        _lightningAge = -1;
+        lightningFlash = 0;
+      }
+    } else {
+      lightningFlash = 0;
+    }
     if (_fadingOut) {
       fade -= dt / fadeSeconds;
       if (fade > 0) return;
@@ -180,12 +230,7 @@ class WeatherSystem {
     }
   }
 
-  void paint(
-    Canvas canvas,
-    Size size,
-    double time, {
-    WeatherView? view,
-  }) {
+  void paint(Canvas canvas, Size size, double time, {WeatherView? view}) {
     if (fade <= 0.001 || size.width <= 0 || size.height <= 0) return;
     final f = fade.clamp(0.0, 1.0);
     final firstPerson = view?.firstPerson ?? false;
@@ -195,22 +240,47 @@ class WeatherSystem {
         // Normal weather: no overlay, so the plain scene stays clean.
         break;
       case TownWeather.cloudy:
-        _paintCloudy(canvas, size, time, f);
+        if (view != null && view.topDown) {
+          _paintCloudyTopView(canvas, size, time, f, view);
+        } else {
+          _paintCloudy(canvas, size, time, f);
+        }
       case TownWeather.rain:
         if (firstPerson) {
           _paintRain3D(canvas, size, time, f, view!);
+        } else if (view != null && view.topDown) {
+          _paintRainTopView(canvas, size, time, f, view);
         } else {
           _paintRain(canvas, size, time, f);
+        }
+        if (lightningFlash > 0.01) {
+          final flash = lightningFlash.clamp(0.0, 1.0);
+          if (view != null && view.topDown) {
+            _paintLightningTopView(
+              canvas,
+              size,
+              f,
+              flash,
+              _lightningSeed,
+              view,
+            );
+          } else {
+            _paintLightning(canvas, size, f, flash, _lightningSeed);
+          }
         }
       case TownWeather.snow:
         if (firstPerson) {
           _paintSnow3D(canvas, size, time, f, view!);
+        } else if (view != null && view.topDown) {
+          _paintSnowTopView(canvas, size, time, f, view);
         } else {
           _paintSnow(canvas, size, time, f);
         }
       case TownWeather.windy:
         if (firstPerson) {
           _paintWindy3D(canvas, size, time, f, view!);
+        } else if (view != null && view.topDown) {
+          _paintWindyTopView(canvas, size, time, f, view);
         } else {
           _paintWindy(canvas, size, time, f);
         }
@@ -473,6 +543,9 @@ double _h(int i, int salt) {
 
 double _scaleOf(Size size) => (size.shortestSide / 360).clamp(0.6, 2.0);
 
+double _topZoom(WeatherView view) =>
+    view.topDownZoom <= 0 ? 1.0 : view.topDownZoom;
+
 void _drawSparkle(Canvas canvas, Offset c, double r, Color color) {
   final thick = Paint()
     ..color = color
@@ -685,9 +758,9 @@ void _paintRain(Canvas canvas, Size size, double time, double f) {
       final len = (12 + 12 * d.length) * scale * depth * (0.5 + 0.5 * accel);
       final dx = len * slant;
       streak
-        ..color = const Color(0xFFD7E7F7).withValues(
-          alpha: d.alpha * f * (0.35 + 0.65 * accel),
-        )
+        ..color = const Color(
+          0xFFD7E7F7,
+        ).withValues(alpha: d.alpha * f * (0.35 + 0.65 * accel))
         ..strokeWidth = (1.0 + 0.5 * d.length) * scale * depth;
       canvas.drawLine(Offset(x + dx, y - len), Offset(x, y), streak);
       continue;
@@ -696,19 +769,23 @@ void _paintRain(Canvas canvas, Size size, double time, double f) {
     final tp = ((phase - 0.86) / 0.14).clamp(0.0, 1.0);
     final rx = (4 + tp * 16) * scale * (0.7 + 0.3 * depth);
     ring
-      ..color = const Color(0xFFDCEBFA).withValues(
-        alpha: (1 - tp) * 0.48 * f * d.alpha,
-      )
+      ..color = const Color(
+        0xFFDCEBFA,
+      ).withValues(alpha: (1 - tp) * 0.48 * f * d.alpha)
       ..strokeWidth = 1.1 * scale;
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(gx, gy), width: rx * 2.3, height: rx * 0.8),
+      Rect.fromCenter(
+        center: Offset(gx, gy),
+        width: rx * 2.3,
+        height: rx * 0.8,
+      ),
       ring,
     );
     if (tp > 0.15 && tp < 0.55) {
       ring
-        ..color = const Color(0xFFDCEBFA).withValues(
-          alpha: (1 - tp) * 0.26 * f * d.alpha,
-        )
+        ..color = const Color(
+          0xFFDCEBFA,
+        ).withValues(alpha: (1 - tp) * 0.26 * f * d.alpha)
         ..strokeWidth = 0.9 * scale;
       canvas.drawOval(
         Rect.fromCenter(
@@ -760,10 +837,7 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
     if (phase < 0.86) {
       final x =
           gx +
-          math.sin(time * s.sway + s.phase) *
-              (6 + 9 * s.radius) *
-              scale *
-              fall;
+          math.sin(time * s.sway + s.phase) * (6 + 9 * s.radius) * scale * fall;
       final y = gy - fallH * fall;
       flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
       canvas.drawCircle(Offset(x, y), s.radius * scale * depth, flake);
@@ -793,9 +867,7 @@ void _paintSnow(Canvas canvas, Size size, double time, double f) {
     final fall = 1 - phase;
     final a = s.alpha * f;
     if (phase < 0.88) {
-      final x =
-          gx +
-          math.sin(time * s.sway + s.phase) * 20 * scale * fall;
+      final x = gx + math.sin(time * s.sway + s.phase) * 20 * scale * fall;
       final y = gy - fallH * fall;
       flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
       canvas.drawCircle(
@@ -910,10 +982,7 @@ void _paintWindy(Canvas canvas, Size size, double time, double f) {
       ..quadraticBezierTo(0, -gs * 1.0, gs * 1.7, 0)
       ..quadraticBezierTo(0, gs * 1.0, -gs * 1.7, 0)
       ..close();
-    canvas.drawPath(
-      path,
-      Paint()..color = color.withValues(alpha: 0.55 * f),
-    );
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.55 * f));
     canvas.restore();
   }
 
@@ -1039,9 +1108,7 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
     final fall = 1 - phase;
     final color = _petalColors[p.colorIndex % _petalColors.length];
     if (phase < 0.84) {
-      final x =
-          gx +
-          math.sin(time * p.sway + p.phase) * w * 0.025 * fall;
+      final x = gx + math.sin(time * p.sway + p.phase) * w * 0.025 * fall;
       final y = gy - fallH * fall;
       final depthScale = 0.55 + 0.65 * (y / h).clamp(0.0, 1.0);
       final s = p.size * scale * depthScale;
@@ -1107,6 +1174,7 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
     );
   }
 }
+
 /// Top-down spring view: the wash and sunbeams stay as screen light, but
 /// every petal lives at a fixed spot on the map. Settled petals lie on the
 /// town ground. Falling petals drop onto their own world landing point,
@@ -1147,10 +1215,8 @@ void _paintSpringTopView(
   // petals blow in from just outside the visible town.
   final spanX = math.max(440.0, w / zoom + 220.0);
   final spanY = math.max(360.0, h / zoom + 220.0);
-  Offset toScreen(double wx, double wy) => Offset(
-    (wx - view.camX) * zoom + w / 2,
-    (wy - view.camY) * zoom + h / 2,
-  );
+  Offset toScreen(double wx, double wy) =>
+      Offset((wx - view.camX) * zoom + w / 2, (wy - view.camY) * zoom + h / 2);
 
   // Blossom petals that already settled on the town ground.
   for (var i = 0; i < 110; i++) {
@@ -1181,11 +1247,7 @@ void _paintSpringTopView(
     final speed = 0.045 + 0.075 * sy;
     final phase = _wrap(_h(i, 103) + time * speed, 1.0);
     final drift = _h(i, 108);
-    final gx = _anchored(
-      sx + time * (0.008 + 0.008 * drift),
-      view.camX,
-      spanX,
-    );
+    final gx = _anchored(sx + time * (0.008 + 0.008 * drift), view.camX, spanX);
     final gy = _anchored(sy, view.camY, spanY);
     final fallH = 90.0 + 170.0 * _h(i, 109);
     final color = _petalColors[i % _petalColors.length];
@@ -1223,8 +1285,7 @@ void _paintSpringTopView(
     canvas.save();
     canvas.translate(p.dx, p.dy);
     canvas.rotate(time * (1.2 + 2.0 * sy) + _h(i, 107) * math.pi * 2);
-    final flat =
-        0.45 + 0.55 * math.cos(time * 2.1 + _h(i, 105) * 3.0).abs();
+    final flat = 0.45 + 0.55 * math.cos(time * 2.1 + _h(i, 105) * 3.0).abs();
     canvas.scale(1, flat);
     final path = Path()
       ..moveTo(0, s)
@@ -1290,6 +1351,593 @@ void _paintSpringTopView(
       const Color(0xFFFFFFFF).withValues(alpha: 0.65 * f * tw),
     );
   }
+}
+
+/// Top-down cloudy view: the cool wash and top gradient stay as screen
+/// light, but every cloud shadow and pale cloud patch lives at a fixed spot
+/// on the map. Panning or zooming moves them with the town instead of
+/// dragging them along with the screen.
+void _paintCloudyTopView(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  final zoom = _topZoom(view);
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFF9AA8B8).withValues(alpha: 0.17 * f),
+  );
+  final topRect = Rect.fromLTWH(0, 0, w, h * 0.62);
+  canvas.drawRect(
+    topRect,
+    Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFF687482).withValues(alpha: 0.26 * f),
+          const Color(0xFF687482).withValues(alpha: 0.0),
+        ],
+      ).createShader(topRect),
+  );
+
+  final spanX = math.max(960.0, w / zoom + 960.0);
+  final spanY = math.max(760.0, h / zoom + 700.0);
+  Offset toScreen(double wx, double wy) =>
+      Offset((wx - view.camX) * zoom + w / 2, (wy - view.camY) * zoom + h / 2);
+
+  final scale = _scaleOf(size);
+  final paint = Paint()
+    ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 * scale);
+  for (final c in _cloudShadows) {
+    final wx = _anchored(c.x + time * c.speed, view.camX, spanX);
+    final wy = _anchored((c.y - 0.08) / 0.70, view.camY, spanY);
+    final p = toScreen(wx, wy);
+    final cw = w * 0.62 * c.scale;
+    final ch = cw * 0.34;
+    if (p.dx < -cw * 1.1 ||
+        p.dx > w + cw * 1.1 ||
+        p.dy < -ch * 2.2 ||
+        p.dy > h + ch * 2.2) {
+      continue;
+    }
+    paint.color = const Color(0xFF2F3B48).withValues(alpha: c.alpha * f);
+    canvas.drawOval(Rect.fromCenter(center: p, width: cw, height: ch), paint);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: p + Offset(-cw * 0.22, -ch * 0.35),
+        width: cw * 0.55,
+        height: ch * 0.9,
+      ),
+      paint,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: p + Offset(cw * 0.24, -ch * 0.28),
+        width: cw * 0.5,
+        height: ch * 0.8,
+      ),
+      paint,
+    );
+  }
+
+  for (var i = 0; i < 4; i++) {
+    final wx = _anchored(
+      _h(i, 11) + time * (0.006 + 0.004 * i),
+      view.camX,
+      spanX,
+    );
+    final wy = _anchored((0.06 + 0.06 * i) / 0.30, view.camY, spanY);
+    final p = toScreen(wx, wy);
+    final cw = w * (0.42 + 0.08 * i);
+    final ch = cw * 0.24;
+    if (p.dx < -cw || p.dx > w + cw || p.dy < -ch * 2 || p.dy > h + ch * 2) {
+      continue;
+    }
+    paint.color = const Color(0xFFE8EEF4).withValues(alpha: 0.085 * f);
+    canvas.drawOval(Rect.fromCenter(center: p, width: cw, height: ch), paint);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: p + Offset(cw * 0.2, -ch * 0.3),
+        width: cw * 0.5,
+        height: ch * 0.95,
+      ),
+      paint,
+    );
+  }
+}
+
+/// Top-down rain: each drop falls from the sky to its own fixed world spot,
+/// splashes there and vanishes. Drops stay anchored to the town while the
+/// map pans or zooms instead of sliding along with the screen.
+void _paintRainTopView(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  final zoom = _topZoom(view);
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFF2E3F57).withValues(alpha: 0.18 * f),
+  );
+  final spanX = math.max(520.0, w / zoom + 260.0);
+  final spanY = math.max(420.0, h / zoom + 260.0);
+  Offset toScreen(double wx, double wy) =>
+      Offset((wx - view.camX) * zoom + w / 2, (wy - view.camY) * zoom + h / 2);
+
+  const slant = 0.30;
+  final streak = Paint()
+    ..strokeCap = StrokeCap.round
+    ..style = PaintingStyle.stroke;
+  final ring = Paint()..style = PaintingStyle.stroke;
+  for (var i = 0; i < _rainDrops.length; i++) {
+    final d = _rainDrops[i];
+    final speed = 0.85 + 0.55 * _h(i, 5);
+    final raw = time * speed + d.x * 9.7 + d.y * 3.3;
+    final k = raw.floor() & 4095;
+    final phase = raw - raw.floorToDouble();
+    final gx = _anchored(_h(i * 13 + k * 53, 3), view.camX, spanX);
+    final gy = _anchored(_h(i * 17 + k * 67, 7), view.camY, spanY);
+    final fallH = 90.0 + 110.0 * _h(i, 6);
+    if (phase < 0.86) {
+      final landing = phase / 0.86;
+      final fall = 1 - landing;
+      final wx = gx - slant * fallH * fall;
+      final wy = gy - fallH * fall;
+      final head = toScreen(wx, wy);
+      final len = 10.0 + 14.0 * _h(i, 9);
+      final tail = toScreen(wx - slant * len, wy - len);
+      if (!_onScreenP(head, size, margin: 30) &&
+          !_onScreenP(tail, size, margin: 30)) {
+        continue;
+      }
+      final width = ((0.9 + 0.5 * d.length) * zoom).clamp(0.7, 4.5);
+      streak
+        ..color = const Color(
+          0xFFD7E7F7,
+        ).withValues(alpha: d.alpha * f * (0.35 + 0.65 * landing))
+        ..strokeWidth = width;
+      canvas.drawLine(head, tail, streak);
+      continue;
+    }
+    // Landing: a small ripple spreads on the ground where it hit.
+    final p = toScreen(gx, gy);
+    if (!_onScreenP(p, size, margin: 20)) continue;
+    final tp = ((phase - 0.86) / 0.14).clamp(0.0, 1.0);
+    final rx = (4.0 + tp * 16.0) * zoom * (0.65 + 0.35 * _h(i, 11));
+    if (rx < 1.2) continue;
+    ring
+      ..color = const Color(
+        0xFFDCEBFA,
+      ).withValues(alpha: (1 - tp) * 0.48 * f * d.alpha)
+      ..strokeWidth = (1.1 * zoom).clamp(0.6, 2.2);
+    canvas.drawOval(
+      Rect.fromCenter(center: p, width: rx * 2.3, height: rx * 0.8),
+      ring,
+    );
+    if (tp > 0.15 && tp < 0.55) {
+      ring
+        ..color = const Color(
+          0xFFDCEBFA,
+        ).withValues(alpha: (1 - tp) * 0.26 * f * d.alpha)
+        ..strokeWidth = (0.9 * zoom).clamp(0.5, 1.8);
+      canvas.drawOval(
+        Rect.fromCenter(center: p, width: rx * 1.3, height: rx * 0.45),
+        ring,
+      );
+    }
+  }
+}
+
+/// Top-down snow: flakes drop from the sky to fixed spots on the town map,
+/// then squash flat and fade where they land. The spot stays fixed while
+/// the camera pans, and every flake drifts down naturally instead of
+/// sticking to the screen.
+void _paintSnowTopView(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  final zoom = _topZoom(view);
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFFBDD3EA).withValues(alpha: 0.15 * f),
+  );
+  final spanX = math.max(520.0, w / zoom + 260.0);
+  final spanY = math.max(420.0, h / zoom + 260.0);
+  Offset toScreen(double wx, double wy) =>
+      Offset((wx - view.camX) * zoom + w / 2, (wy - view.camY) * zoom + h / 2);
+
+  final flake = Paint();
+  // Settled snow patches on the town ground.
+  for (var i = 0; i < 80; i++) {
+    final wx = _anchored(_h(i, 61), view.camX, spanX);
+    final wy = _anchored(_h(i, 62), view.camY, spanY);
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 12)) continue;
+    final r = (2.0 + 3.8 * _h(i, 63)) * zoom;
+    if (r < 0.35) continue;
+    canvas.drawOval(
+      Rect.fromCenter(center: p, width: r * 2.4, height: r * 1.1),
+      Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: 0.34 * f),
+    );
+  }
+
+  // Falling flakes: they drift down to their own world landing spot.
+  for (var i = 0; i < 150; i++) {
+    final sy = _h(i, 72);
+    final speed = 0.16 + 0.22 * sy;
+    final raw = time * speed + _h(i, 73);
+    final k = raw.floor() & 4095;
+    final phase = raw - raw.floorToDouble();
+    final gx = _anchored(_h(i * 13 + k * 53, 75), view.camX, spanX);
+    final gy = _anchored(_h(i * 17 + k * 67, 77), view.camY, spanY);
+    final fallH = 55.0 + 80.0 * _h(i, 74);
+    final drift = 10.0 + 18.0 * sy;
+    final baseAlpha = 0.55 + 0.45 * _h(i, 76);
+    if (phase >= 0.88) {
+      // Touching the ground: squash flat and fade away.
+      final p = toScreen(gx, gy);
+      if (!_onScreenP(p, size, margin: 20)) continue;
+      final tp = ((phase - 0.88) / 0.12).clamp(0.0, 1.0);
+      final r = (0.9 + 1.6 * _h(i, 75)) * zoom;
+      if (r < 0.35) continue;
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.scale(1, 1 - 0.65 * tp);
+      flake.color = const Color(
+        0xFFFFFFFF,
+      ).withValues(alpha: baseAlpha * f * (1 - 0.85 * tp));
+      canvas.drawCircle(Offset.zero, r, flake);
+      canvas.restore();
+      continue;
+    }
+    final landing = phase / 0.88;
+    final fall = 1 - landing;
+    final sway =
+        math.sin(time * (0.6 + sy) + _h(i, 78) * math.pi * 2) *
+        (4.0 + 6.0 * _h(i, 79)) *
+        fall;
+    final wx = gx - drift * fall + sway;
+    final wy = gy - fallH * fall;
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 30)) continue;
+    final r = (0.9 + 1.6 * _h(i, 75)) * zoom * (0.65 + 0.35 * landing);
+    if (r < 0.35) continue;
+    final a = baseAlpha * f * (0.45 + 0.55 * math.min(1.0, landing * 3.2));
+    if (r > 1.8) {
+      canvas.drawCircle(
+        p,
+        r * 2.3,
+        Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: a * 0.14),
+      );
+    }
+    flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
+    canvas.drawCircle(p, r, flake);
+  }
+
+  // A few large close flakes that settle the same way.
+  for (var i = 0; i < 12; i++) {
+    final sy = _h(i, 82);
+    final speed = 0.20 + 0.14 * sy;
+    final raw = time * speed + _h(i, 83);
+    final k = raw.floor() & 4095;
+    final phase = raw - raw.floorToDouble();
+    final gx = _anchored(_h(i * 19 + k * 61, 85), view.camX, spanX);
+    final gy = _anchored(_h(i * 23 + k * 73, 87), view.camY, spanY);
+    final fallH = 80.0 + 60.0 * _h(i, 84);
+    final drift = 18.0 + 16.0 * sy;
+    final baseAlpha = 0.55 + 0.25 * _h(i, 86);
+    if (phase >= 0.90) {
+      final p = toScreen(gx, gy);
+      if (!_onScreenP(p, size, margin: 24)) continue;
+      final tp = ((phase - 0.90) / 0.10).clamp(0.0, 1.0);
+      final r = (2.2 + 1.5 * _h(i, 88)) * zoom;
+      if (r < 0.6) continue;
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.scale(1, 1 - 0.65 * tp);
+      flake.color = const Color(
+        0xFFFFFFFF,
+      ).withValues(alpha: baseAlpha * f * (1 - tp));
+      canvas.drawCircle(Offset.zero, r * 0.8, flake);
+      canvas.restore();
+      continue;
+    }
+    final landing = phase / 0.90;
+    final fall = 1 - landing;
+    final sway = math.sin(time * (0.9 + sy) + i * 1.7) * 16.0 * fall;
+    final wx = gx - drift * fall + sway;
+    final wy = gy - fallH * fall;
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 30)) continue;
+    final r = (2.2 + 1.5 * _h(i, 88)) * zoom * (0.6 + 0.4 * landing);
+    if (r < 0.6) continue;
+    final a = baseAlpha * f * (0.45 + 0.55 * math.min(1.0, landing * 2.8));
+    canvas.drawCircle(
+      p,
+      r * 2.4,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFFFFF).withValues(alpha: 0.5 * f),
+            const Color(0xFFFFFFFF).withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: p, radius: r * 2.4)),
+    );
+    flake.color = const Color(0xFFFFFFFF).withValues(alpha: a);
+    canvas.drawCircle(p, r, flake);
+  }
+
+  // Cold frosted edges (screen light, like the first-person view).
+  final rect = Offset.zero & size;
+  canvas.drawRect(
+    rect,
+    Paint()
+      ..shader = RadialGradient(
+        center: Alignment.center,
+        radius: 0.95,
+        colors: [
+          const Color(0xFFEAF4FF).withValues(alpha: 0.0),
+          const Color(0xFFEAF4FF).withValues(alpha: 0.0),
+          const Color(0xFFEAF4FF).withValues(alpha: 0.20 * f),
+        ],
+        stops: const [0.0, 0.62, 1.0],
+      ).createShader(rect),
+  );
+}
+
+/// Top-down wind: gusts, dust and leaves all move through fixed world spots
+/// on the map. Leaves fall to their own landing spot and lie flat for a
+/// moment before fading. Panning the map never drags the effect along.
+void _paintWindyTopView(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  final zoom = _topZoom(view);
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFFDDEBD8).withValues(alpha: 0.055 * f),
+  );
+  final spanX = math.max(560.0, w / zoom + 260.0);
+  final spanY = math.max(460.0, h / zoom + 260.0);
+  Offset toScreen(double wx, double wy) =>
+      Offset((wx - view.camX) * zoom + w / 2, (wy - view.camY) * zoom + h / 2);
+
+  // Gust lines racing across the town at low height.
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  for (var i = 0; i < 14; i++) {
+    final wy0 = _anchored(_h(i, 112), view.camY, spanY);
+    final wx = _anchored(
+      _h(i, 111) + time * (0.06 + 0.07 * _h(i, 113)),
+      view.camX,
+      spanX,
+    );
+    final wy = wy0 + math.sin(time * 1.1 + _h(i, 118) * math.pi * 2) * 10.0;
+    final len = 70.0 + 80.0 * _h(i, 115);
+    final amp = 8.0 + 14.0 * _h(i, 116);
+    final a = toScreen(wx, wy);
+    final b = toScreen(wx + len, wy);
+    final mid = toScreen(wx + len * 0.5, wy - amp);
+    if (!_onScreenP(a, size, margin: 90) && !_onScreenP(b, size, margin: 90)) {
+      continue;
+    }
+    final path = Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(mid.dx, mid.dy, b.dx, b.dy);
+    stroke
+      ..color = const Color(
+        0xFFFFFFFF,
+      ).withValues(alpha: (0.18 + 0.16 * _h(i, 117)) * f)
+      ..strokeWidth = ((1.2 + 0.9 * (amp / 22.0)) * zoom).clamp(0.7, 3.4);
+    canvas.drawPath(path, stroke);
+  }
+
+  // Leaves already lying on the town ground.
+  for (var i = 0; i < 34; i++) {
+    final wx = _anchored(_h(i, 141), view.camX, spanX);
+    final wy = _anchored(_h(i, 142), view.camY, spanY);
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 20)) continue;
+    final s = (2.0 + 2.0 * _h(i, 143)) * zoom;
+    if (s < 0.5) continue;
+    final color = _leafColors[i % _leafColors.length];
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    canvas.rotate(_h(i, 144) * math.pi);
+    canvas.scale(1, 0.42);
+    final path = Path()
+      ..moveTo(-s * 1.7, 0)
+      ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
+      ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.55 * f));
+    canvas.restore();
+  }
+
+  // Tumbling leaves fall to a fixed world spot, lie flat, then fade.
+  for (var i = 0; i < 54; i++) {
+    final sy = _h(i, 122);
+    final speed = 0.16 + 0.20 * sy;
+    final raw = time * speed + _h(i, 123);
+    final k = raw.floor() & 4095;
+    final phase = raw - raw.floorToDouble();
+    final gx = _anchored(_h(i * 29 + k * 83, 41), view.camX, spanX);
+    final gy = _anchored(_h(i * 31 + k * 89, 43), view.camY, spanY);
+    final fallH = 60.0 + 70.0 * _h(i, 124);
+    final drift = 26.0 + 36.0 * _h(i, 125);
+    final color = _leafColors[i % _leafColors.length];
+    if (phase >= 0.86) {
+      // Resting flat on the ground after landing.
+      final p = toScreen(gx, gy);
+      if (!_onScreenP(p, size, margin: 20)) continue;
+      final tp = ((phase - 0.86) / 0.14).clamp(0.0, 1.0);
+      final s = (2.2 + 2.0 * _h(i, 126)) * zoom;
+      if (s < 0.5) continue;
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(time * 1.6 + _h(i, 127) * math.pi * 2);
+      canvas.scale(1, 0.42);
+      final path = Path()
+        ..moveTo(-s * 1.7, 0)
+        ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
+        ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()..color = color.withValues(alpha: 0.78 * f * (1 - tp * 0.5)),
+      );
+      canvas.restore();
+      continue;
+    }
+    final landing = phase / 0.86;
+    final fall = 1 - landing;
+    final flutter =
+        math.sin(time * (1.4 + sy * 1.5) + _h(i, 128) * math.pi * 2) *
+        (6.0 + 8.0 * sy) *
+        fall;
+    final wx = gx - drift * fall + flutter;
+    final wy = gy - fallH * fall;
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 30)) continue;
+    final s = (2.2 + 2.0 * _h(i, 126)) * zoom * (0.65 + 0.35 * landing);
+    if (s < 0.5) continue;
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    canvas.rotate(time * (1.6 + 2.2 * sy) + _h(i, 127) * math.pi * 2);
+    final flat = 0.32 + 0.68 * math.cos(time * 2.0 + _h(i, 129) * 4.0).abs();
+    canvas.scale(1, flat);
+    final path = Path()
+      ..moveTo(-s * 1.7, 0)
+      ..quadraticBezierTo(0, -s * 1.0, s * 1.7, 0)
+      ..quadraticBezierTo(0, s * 1.0, -s * 1.7, 0)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.88 * f));
+    canvas.restore();
+  }
+
+  // Dust racing along the ground with the wind.
+  for (var i = 0; i < 36; i++) {
+    final wx = _anchored(
+      _h(i, 131) + time * (0.10 + 0.12 * _h(i, 132)),
+      view.camX,
+      spanX,
+    );
+    final wy = _anchored(_h(i, 133), view.camY, spanY);
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 16)) continue;
+    final r = (0.8 + 1.2 * _h(i, 135)) * zoom;
+    if (r < 0.3) continue;
+    canvas.drawCircle(
+      p,
+      r,
+      Paint()
+        ..color = const Color(
+          0xFFFFF6DC,
+        ).withValues(alpha: (0.18 + 0.28 * _h(i, 131)) * f),
+    );
+  }
+}
+
+/// Top-down lightning: the sky flash still covers the screen, but the strike
+/// glow and small ground branches stay fixed to a world spot on the map.
+void _paintLightningTopView(
+  Canvas canvas,
+  Size size,
+  double f,
+  double flash,
+  int seed,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  if (w <= 0 || h <= 0 || flash <= 0.01) return;
+  final zoom = _topZoom(view);
+  final a = (flash * f).clamp(0.0, 1.0);
+  final screenRect = Offset.zero & size;
+  canvas.drawRect(
+    screenRect,
+    Paint()..color = const Color(0xFFDCEBFF).withValues(alpha: 0.28 * a),
+  );
+  final rnd = math.Random(seed & 0x7fffffff);
+  final spanX = math.max(400.0, w / zoom + 140.0);
+  final spanY = math.max(320.0, h / zoom + 140.0);
+  final wx = _anchored(0.15 + 0.7 * rnd.nextDouble(), view.camX, spanX);
+  final wy = _anchored(0.15 + 0.7 * rnd.nextDouble(), view.camY, spanY);
+  final p = Offset(
+    (wx - view.camX) * zoom + w / 2,
+    (wy - view.camY) * zoom + h / 2,
+  );
+  final haloRadius = math.max(w, h) * 0.3;
+  canvas.drawCircle(
+    p,
+    haloRadius,
+    Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFFFFFFFF).withValues(alpha: 0.5 * a),
+          const Color(0xFFBBD9FF).withValues(alpha: 0.2 * a),
+          const Color(0x00000000),
+        ],
+        stops: const [0.0, 0.34, 1.0],
+      ).createShader(Rect.fromCircle(center: p, radius: haloRadius)),
+  );
+  final boltAlpha = ((flash - 0.28) / 0.72).clamp(0.0, 1.0) * f;
+  if (boltAlpha <= 0.02) return;
+  final scale = h / 420.0;
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  for (var b = 0; b < 4; b++) {
+    final angle = b * math.pi / 2 + rnd.nextDouble() * 0.9 + 0.3;
+    final len = (26.0 + 34.0 * rnd.nextDouble()) * zoom * 1.5;
+    final path = Path()..moveTo(p.dx, p.dy);
+    for (var s = 1; s <= 3; s++) {
+      final t = s / 3.0;
+      final jitter = (rnd.nextDouble() - 0.5) * 10.0 * zoom;
+      path.lineTo(
+        p.dx + math.cos(angle) * len * t + jitter,
+        p.dy + math.sin(angle) * len * t + jitter * 0.6,
+      );
+    }
+    canvas.drawPath(
+      path,
+      stroke
+        ..color = const Color(0xFFBFDFFF).withValues(alpha: 0.35 * boltAlpha)
+        ..strokeWidth = 7 * scale,
+    );
+    canvas.drawPath(
+      path,
+      stroke
+        ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.9 * boltAlpha)
+        ..strokeWidth = 2 * scale,
+    );
+  }
+  canvas.drawCircle(
+    p,
+    math.max(1.4, 3.0 * zoom),
+    Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.9 * boltAlpha),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1367,6 +2015,103 @@ void _rainWash(Canvas canvas, Size size, double f) {
   );
 }
 
+/// Lightning flash during rain: a cool white sky flash, a soft glow around
+/// the strike and a jagged bolt with a small fork dropping from the clouds.
+/// Weak enough to feel like distant lightning, not a screen white-out.
+void _paintLightning(
+  Canvas canvas,
+  Size size,
+  double f,
+  double flash,
+  int seed,
+) {
+  final w = size.width;
+  final h = size.height;
+  if (w <= 0 || h <= 0 || flash <= 0.01) return;
+  final rnd = math.Random(seed & 0x7fffffff);
+  final a = (flash * f).clamp(0.0, 1.0);
+  final boltX = w * (0.16 + 0.68 * rnd.nextDouble());
+  final horizon = h * (0.48 + 0.10 * rnd.nextDouble());
+  final screenRect = Offset.zero & size;
+
+  // Whole-sky flash.
+  canvas.drawRect(
+    screenRect,
+    Paint()..color = const Color(0xFFDCEBFF).withValues(alpha: 0.28 * a),
+  );
+  // Soft halo centered on the strike.
+  final halo = Rect.fromCircle(
+    center: Offset(boltX, horizon * 0.65),
+    radius: math.max(w, h) * 0.72,
+  );
+  canvas.drawRect(
+    screenRect,
+    Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFFFFFFFF).withValues(alpha: 0.46 * a),
+          const Color(0xFFBBD9FF).withValues(alpha: 0.18 * a),
+          const Color(0x00000000),
+        ],
+        stops: const [0.0, 0.32, 1.0],
+      ).createShader(halo),
+  );
+
+  // The bolt itself is brightest in the first pulse of a strike.
+  final boltAlpha = ((flash - 0.28) / 0.72).clamp(0.0, 1.0) * f;
+  if (boltAlpha <= 0.02) return;
+  final scale = h / 420.0;
+  final path = Path()..moveTo(boltX, -h * 0.04);
+  var x = boltX;
+  const steps = 9;
+  for (var i = 1; i <= steps; i++) {
+    final t = i / steps;
+    final y = -h * 0.04 + (horizon + h * 0.04) * t;
+    final drift = (i == steps) ? 0.0 : (rnd.nextDouble() - 0.5) * w * 0.055;
+    x = (boltX + drift).clamp(w * 0.04, w * 0.96);
+    path.lineTo(x, y);
+  }
+  // A short fork partway down.
+  final forkStartX = boltX + (rnd.nextDouble() - 0.5) * w * 0.02;
+  final forkY = horizon * 0.38;
+  final fork = Path()
+    ..moveTo(forkStartX, forkY)
+    ..lineTo(forkStartX + (rnd.nextDouble() - 0.5) * w * 0.08, forkY + h * 0.10)
+    ..lineTo(
+      forkStartX + (rnd.nextDouble() - 0.5) * w * 0.09,
+      forkY + h * 0.19,
+    );
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  // Wide blue glow under a thin bright core.
+  canvas.drawPath(
+    path,
+    stroke
+      ..color = const Color(0xFFBFDFFF).withValues(alpha: 0.35 * boltAlpha)
+      ..strokeWidth = 9 * scale,
+  );
+  canvas.drawPath(
+    fork,
+    stroke
+      ..color = const Color(0xFFBFDFFF).withValues(alpha: 0.28 * boltAlpha)
+      ..strokeWidth = 5 * scale,
+  );
+  canvas.drawPath(
+    path,
+    stroke
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.92 * boltAlpha)
+      ..strokeWidth = 2.4 * scale,
+  );
+  canvas.drawPath(
+    fork,
+    stroke
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.72 * boltAlpha)
+      ..strokeWidth = 1.4 * scale,
+  );
+}
+
 void _paintRain3D(
   Canvas canvas,
   Size size,
@@ -1411,9 +2156,9 @@ void _paintRain3D(
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = (1.0 * g.$2 * 0.5).clamp(0.6, 2.4)
-          ..color = const Color(0xFFDCEBFA).withValues(
-            alpha: (1 - tp) * 0.5 * f,
-          ),
+          ..color = const Color(
+            0xFFDCEBFA,
+          ).withValues(alpha: (1 - tp) * 0.5 * f),
       );
     }
   }
@@ -1458,11 +2203,7 @@ void _paintSnow3D(
     final r = (5 + 9 * _h(i, 63)) * g.$2 * 0.55;
     if (r < 0.8) continue;
     canvas.drawOval(
-      Rect.fromCenter(
-        center: g.$1,
-        width: r * 2.2,
-        height: r * 0.8,
-      ),
+      Rect.fromCenter(center: g.$1, width: r * 2.2, height: r * 0.8),
       Paint()..color = const Color(0xFFF2F8FF).withValues(alpha: 0.44 * f),
     );
   }
@@ -1472,8 +2213,7 @@ void _paintSnow3D(
     final speed = fallH * (0.42 + 0.55 * sy);
     final phase = _wrap(_h(i, 73) + time * speed / fallH, 1.0);
     final z = fallH * (1 - phase);
-    final sway =
-        math.sin(time * (0.6 + sy) + _h(i, 74) * math.pi * 2) * 9.0;
+    final sway = math.sin(time * (0.6 + sy) + _h(i, 74) * math.pi * 2) * 9.0;
     final wx = _anchored(sx, view.camX, span) + sway;
     final wy = _anchored(sy, view.camY, span) + sway * 0.4;
     final a = 0.72 * f * (0.55 + 0.45 * _h(i, 76));
@@ -1515,10 +2255,8 @@ void _paintSnow3D(
     final speed = fallH * (0.5 + 0.3 * sy);
     final phase = _wrap(_h(i, 83) + time * speed / fallH, 1.0);
     final z = fallH * (1 - phase);
-    final wx = _anchored(sx, view.camX, span) +
-        math.sin(time * 0.9 + i) * 14.0;
-    final wy = _anchored(sy, view.camY, span) +
-        math.cos(time * 0.7 + i) * 8.0;
+    final wx = _anchored(sx, view.camX, span) + math.sin(time * 0.9 + i) * 14.0;
+    final wy = _anchored(sy, view.camY, span) + math.cos(time * 0.7 + i) * 8.0;
     if (phase > 0.93) {
       // Touching the ground: squash flat and fade away.
       final g = cam.project(wx, wy, 0);
@@ -1532,9 +2270,10 @@ void _paintSnow3D(
       canvas.drawCircle(
         Offset.zero,
         r * 0.8,
-        Paint()..color = const Color(
-          0xFFFFFFFF,
-        ).withValues(alpha: 0.7 * f * (1 - tp)),
+        Paint()
+          ..color = const Color(
+            0xFFFFFFFF,
+          ).withValues(alpha: 0.7 * f * (1 - tp)),
       );
       canvas.restore();
       continue;
@@ -1633,10 +2372,12 @@ void _paintSpring3D(
     final speed = fallH * (0.32 + 0.34 * sy);
     final phase = _wrap(_h(i, 103) + time * speed / fallH, 1.0);
     final z = fallH * (1 - phase);
-    final wx = _anchored(sx, view.camX, span) +
+    final wx =
+        _anchored(sx, view.camX, span) +
         math.sin(time * (0.7 + sy) + _h(i, 104) * math.pi * 2) * 16.0 +
         time * 6.0;
-    final wy = _anchored(sy, view.camY, span) +
+    final wy =
+        _anchored(sy, view.camY, span) +
         math.cos(time * 0.6 + _h(i, 105) * math.pi * 2) * 9.0;
     final color = _petalColors[i % _petalColors.length];
     if (phase > 0.88) {
@@ -1664,8 +2405,7 @@ void _paintSpring3D(
     canvas.save();
     canvas.translate(p.$1.dx, p.$1.dy);
     canvas.rotate(time * (1.4 + sy * 1.8) + _h(i, 107) * math.pi * 2);
-    final flat =
-        0.45 + 0.55 * math.cos(time * 2.1 + _h(i, 104) * 3.0).abs();
+    final flat = 0.45 + 0.55 * math.cos(time * 2.1 + _h(i, 104) * 3.0).abs();
     canvas.scale(1, flat);
     final path = Path()
       ..moveTo(0, s)
@@ -1707,16 +2447,16 @@ void _paintWindy3D(
   for (var i = 0; i < 12; i++) {
     final seed = _h(i, 111);
     final wy = _anchored(_h(i, 112), view.camY, span);
-    final wx = _anchored(seed + time * (0.28 + 0.26 * _h(i, 113)), view.camX, span);
+    final wx = _anchored(
+      seed + time * (0.28 + 0.26 * _h(i, 113)),
+      view.camX,
+      span,
+    );
     final z = 26 + 75 * _h(i, 114);
     final len = 90 + 110 * _h(i, 115);
     final a = cam.project(wx, wy, z);
     final b = cam.project(wx + len, wy, z);
-    final mid = cam.project(
-      wx + len * 0.5,
-      wy,
-      z - (8 + 14 * _h(i, 116)),
-    );
+    final mid = cam.project(wx + len * 0.5, wy, z - (8 + 14 * _h(i, 116)));
     if (a == null || b == null || mid == null) continue;
     if (!_onScreenP(a.$1, size, margin: 120) &&
         !_onScreenP(b.$1, size, margin: 120)) {
@@ -1726,9 +2466,9 @@ void _paintWindy3D(
       ..moveTo(a.$1.dx, a.$1.dy)
       ..quadraticBezierTo(mid.$1.dx, mid.$1.dy, b.$1.dx, b.$1.dy);
     stroke
-      ..color = const Color(0xFFFFFFFF).withValues(
-        alpha: (0.18 + 0.16 * _h(i, 117)) * f,
-      )
+      ..color = const Color(
+        0xFFFFFFFF,
+      ).withValues(alpha: (0.18 + 0.16 * _h(i, 117)) * f)
       ..strokeWidth = (1.2 * a.$2 * 0.5).clamp(0.6, 3.0);
     canvas.drawPath(path, stroke);
   }
@@ -1739,9 +2479,11 @@ void _paintWindy3D(
     final speed = fallH * (0.24 + 0.30 * sy);
     final phase = _wrap(_h(i, 123) + time * speed / fallH, 1.0);
     final z = fallH * (1 - phase);
-    final wx = _anchored(sx + time * 0.11, view.camX, span) -
+    final wx =
+        _anchored(sx + time * 0.11, view.camX, span) -
         math.sin(time * 1.4 + _h(i, 124) * 6.0) * 18.0;
-    final wy = _anchored(sy, view.camY, span) +
+    final wy =
+        _anchored(sy, view.camY, span) +
         math.cos(time * 1.1 + _h(i, 125) * 6.0) * 12.0;
     final color = _leafColors[i % _leafColors.length];
     if (phase > 0.88) {
@@ -1774,8 +2516,7 @@ void _paintWindy3D(
     canvas.save();
     canvas.translate(p.$1.dx, p.$1.dy);
     canvas.rotate(time * (1.6 + 2.2 * sy) + _h(i, 127) * math.pi * 2);
-    final flat =
-        0.32 + 0.68 * math.cos(time * 2.0 + _h(i, 124) * 4.0).abs();
+    final flat = 0.32 + 0.68 * math.cos(time * 2.0 + _h(i, 124) * 4.0).abs();
     canvas.scale(1, flat);
     final path = Path()
       ..moveTo(-s * 1.7, 0)

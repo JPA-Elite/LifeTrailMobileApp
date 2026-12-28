@@ -92,6 +92,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
   bool _autoSaveStarted = false;
   bool _exiting = false;
 
+  /// Real-time gameplay clock: one game minute is added for every second of
+  /// play. The same tick also runs the rain exposure rule (no umbrella in
+  /// the rain costs one health every five seconds).
+  Timer? _activityTick;
+  bool _appPaused = false;
+  bool _umbrellaOpen = false;
+  int _rainExposure = 0;
+
   /// Sleep transition: fades the whole screen to black, advances to next
   /// morning, then fades back. While [_sleeping] the overlay blocks input.
   bool _sleeping = false;
@@ -197,6 +205,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     WidgetsBinding.instance.removeObserver(this);
     _messageTimer?.cancel();
     _autoSaveTick?.cancel();
+    _activityTick?.cancel();
     if (_autoSaveStarted) {
       // Best-effort final save for routes that leave without pressing Exit.
       if (!_exiting) unawaited(_autoSave.saveNow());
@@ -211,7 +220,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _appPaused = true;
       if (_autoSaveStarted) unawaited(_autoSave.saveNow());
+    } else if (state == AppLifecycleState.resumed) {
+      _appPaused = false;
     }
   }
 
@@ -224,6 +236,56 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _autoSaveTick?.cancel();
     _autoSaveTick = Timer.periodic(const Duration(seconds: 3), (_) {
       _autoSave.onPositionTick();
+    });
+    _activityTick?.cancel();
+    _activityTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      _onActivitySecond();
+    });
+  }
+
+  /// One real second of gameplay: advance the game clock by one minute and
+  /// apply rain exposure while the player is outside without an umbrella.
+  void _onActivitySecond() {
+    if (!mounted || _appPaused) return;
+    final game = _game;
+    if (game == null || !game.isReady) return;
+    final gs = ref.read(gameStateProvider);
+    gs.advanceMinutes(1);
+
+    final sheltered = game.isShelteredFromRain;
+    if (_umbrellaOpen && sheltered) {
+      // Under a roof or inside a vehicle: put the umbrella away.
+      _setUmbrella(false);
+    }
+    final raining = _isRainingNow(game);
+    if (raining && !sheltered) {
+      if (_umbrellaOpen) {
+        _rainExposure = 0;
+      } else {
+        _rainExposure += 1;
+        if (_rainExposure >= 5) {
+          _rainExposure = 0;
+          if (gs.player.health > 0) {
+            gs.changeHealth(-1);
+            _flashMessage(
+              'You are getting soaked. -1 health. Use an umbrella!',
+              seconds: 3,
+            );
+          }
+        }
+      }
+    } else {
+      _rainExposure = 0;
+    }
+  }
+
+  void _setUmbrella(bool open) {
+    final game = _game;
+    if (game == null) return;
+    game.setPlayerUmbrella(open);
+    _syncState(() {
+      _umbrellaOpen = open;
+      if (!open) _rainExposure = 0;
     });
   }
 
@@ -437,8 +499,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
           gs.changeEnergy(-points);
         },
         onWeatherChanged: (kind) {
-          _syncState(() => _weather = kind);
+          _syncState(() {
+            _weather = kind;
+            _rainExposure = 0;
+          });
           _flashMessage('${kind.label}: ${kind.sentence}', seconds: 4);
+        },
+        onThunder: () {
+          if (mounted) HapticFeedback.mediumImpact();
         },
         // Each vehicle impact costs exactly 1 health (LifeGame rate-limits
         // repeats to one hit every two seconds) and knocks 2 off your mood.
@@ -1226,6 +1294,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       game.setRunning(_running);
       game.setPlayerOutfit(gs.player.shirtIndex, gs.player.shortsIndex);
     }
+    final rainPrompt = _rainPrompt(game);
 
     return PopScope(
       canPop: false,
@@ -1318,6 +1387,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   : null,
               stopRequested: game?.stopRideRequested ?? false,
             ),
+            if (rainPrompt != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 104,
+                child: Center(child: SafeArea(top: false, child: rainPrompt)),
+              ),
             if (_message.isNotEmpty)
               Positioned(
                 top: 136,
@@ -1439,6 +1515,113 @@ class _GameScreenState extends ConsumerState<GameScreen>
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Rain helper prompt: tells the player to open an umbrella in the rain,
+  /// and to put it away once the rain stops. Hidden inside roofed buildings
+  /// and vehicles where the rain cannot reach the player.
+  bool _isRainingNow(LifeGame? game) {
+    if (game == null) return false;
+    final weather = game.weather;
+    return weather.kind == TownWeather.rain && weather.fade > 0.2;
+  }
+
+  Widget? _rainPrompt(LifeGame? game) {
+    if (game == null || !game.isReady) return null;
+    final raining = _isRainingNow(game);
+    final sheltered = game.isShelteredFromRain;
+    if (raining && !sheltered) {
+      if (!_umbrellaOpen) {
+        return _rainPromptChip(
+          key: const ValueKey('rain_umbrella_prompt'),
+          text: 'Rain is falling. Use an umbrella!',
+          action: 'USE UMBRELLA',
+          onTap: () => _setUmbrella(true),
+        );
+      }
+      return _rainPromptChip(
+        key: const ValueKey('rain_umbrella_prompt'),
+        text: 'Umbrella open',
+        action: 'CLOSE',
+        onTap: () => _setUmbrella(false),
+      );
+    }
+    if (!raining && _umbrellaOpen) {
+      return _rainPromptChip(
+        key: const ValueKey('rain_umbrella_prompt'),
+        text: 'Rain stopped. Stop using the umbrella.',
+        action: 'PUT AWAY',
+        onTap: () => _setUmbrella(false),
+      );
+    }
+    return null;
+  }
+
+  Widget _rainPromptChip({
+    required Key key,
+    required String text,
+    required String action,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      key: key,
+      constraints: const BoxConstraints(maxWidth: 460),
+      padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
+      decoration: BoxDecoration(
+        color: const Color(0xE6214737),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0x55FFFFFF), width: 1),
+        boxShadow: const [
+          BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 3)),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.beach_access_rounded,
+            color: Color(0xFF9CD3FF),
+            size: 20,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: const Color(0xFF3E8FE0),
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              key: const ValueKey('rain_umbrella_action'),
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Text(
+                  action,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -384,6 +384,7 @@ class LifeGame extends FlameGame {
     void Function(int points)? onExertion,
     void Function(VehicleKind kind)? onVehicleCrash,
     void Function(TownWeather kind)? onWeatherChanged,
+    this.onThunder,
     int Function()? walletBalance,
     this.chargeFare,
     this.onRideOffer,
@@ -401,7 +402,12 @@ class LifeGame extends FlameGame {
        onVehicleCrash = onVehicleCrash ?? ((_) {}),
        walletBalance = walletBalance ?? (() => 0),
        random = random ?? Random(),
-       weather = weather ?? WeatherSystem(onChanged: onWeatherChanged);
+       weather =
+           weather ??
+           WeatherSystem(onChanged: onWeatherChanged, onThunder: onThunder);
+
+  /// Called when lightning strikes during rain (haptic thunder cue).
+  final void Function()? onThunder;
 
   LifeInteractContext get interactContext => LifeInteractContext(
     showMessage: onMessage,
@@ -422,6 +428,26 @@ class LifeGame extends FlameGame {
 
   /// True while the player is inside a building scene.
   bool get isInsideBuilding => _interiorId != null;
+
+  /// True when rain cannot reach the player: inside a roofed building or
+  /// riding in a vehicle. Open-air interiors (park, plaza, beach, fishing,
+  /// amusement) still count as outdoors.
+  bool get isShelteredFromRain =>
+      isRiding ||
+      (isInsideBuilding && !_openAirInteriors.contains(_interiorId));
+
+  bool _playerUmbrella = false;
+  double _umbrellaVisual = 0;
+
+  /// True while the player has the umbrella open.
+  bool get playerUmbrella => _playerUmbrella;
+
+  /// Opens or closes the player's umbrella. The first-person view eases the
+  /// canopy into the top of the screen.
+  void setPlayerUmbrella(bool value) {
+    if (_playerUmbrella == value) return;
+    _playerUmbrella = value;
+  }
 
   String? get currentLocationId => _interiorId;
 
@@ -1502,6 +1528,18 @@ class LifeGame extends FlameGame {
     if (dt > 0.05) dt = 0.05;
     _elapsed += dt;
     weather.update(dt);
+    final umbrellaTarget = _playerUmbrella ? 1.0 : 0.0;
+    _umbrellaVisual +=
+        (umbrellaTarget - _umbrellaVisual) * (dt * 6).clamp(0.0, 1.0);
+    if ((_umbrellaVisual - umbrellaTarget).abs() < 0.01) {
+      _umbrellaVisual = umbrellaTarget;
+    }
+    // Top-down view: show the same open umbrella over the player outdoors or
+    // in open-air places, and hide it inside roofed buildings or on a ride.
+    final showTopUmbrella =
+        !isRiding &&
+        !(isInsideBuilding && !_openAirInteriors.contains(_interiorId));
+    player?.umbrella = showTopUmbrella ? _umbrellaVisual : 0;
     // Pass the weather to the town: townspeople open umbrellas in rain.
     town?.setWeather(weather.kind, weather.fade);
 
@@ -1965,6 +2003,12 @@ class LifeGame extends FlameGame {
         weather: weather.kind,
         zoom: zoom,
         hail: ride == null && world is TownWorld ? _hailVisual : 0,
+        umbrella: ride != null
+            ? 0
+            : (world is InteriorWorld &&
+                  !_openAirInteriors.contains(world.layout.id))
+            ? 0
+            : _umbrellaVisual,
         ride: ride,
         town: world is TownWorld ? town : null,
         interior: world is InteriorWorld ? world : null,

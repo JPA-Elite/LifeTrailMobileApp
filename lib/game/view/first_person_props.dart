@@ -1036,6 +1036,7 @@ void _addGateArch(
         plinthH: 3,
         cornice: _tone(theme.accent, 0.16),
         corniceH: 3,
+        chunk: 24,
       );
     case GateArch.timber:
       final wood = theme.cap;
@@ -1054,6 +1055,7 @@ void _addGateArch(
         plinth: _tone(wood, -0.3),
         plinthH: 3,
         finish: _WallFinish.wood,
+        chunk: 24,
       );
       for (final side in const [-1.0, 1.0]) {
         _addPolyline3D(
@@ -1075,10 +1077,6 @@ void _addGateArch(
       final gothic = theme.arch == GateArch.gothic;
       final rise = gothic ? 44.0 : 24.0;
       final steps = 12;
-      final archDepth = f.objectDepth ?? f.cam.depthOf(x, y);
-      final backPolys = <(List<_P3>, Color)>[];
-      final frontPolys = <(List<_P3>, Color)>[];
-      final topPolys = <(List<_P3>, Color)>[];
       final backCol = _tone(theme.accent, -0.06);
       final frontCol = _tone(theme.accent, 0.12);
       final topCol = _tone(theme.accent, 0.24);
@@ -1098,7 +1096,14 @@ void _addGateArch(
           final a1 = side * span * (1 - t1);
           final z0 = zAt(t0, 0);
           final z1 = zAt(t1, 0);
-          backPolys.add((
+          // Each small arch piece sorts at its own depth, so the wall or
+          // painted facade beside the doorway can never cover the part of
+          // the arch nearest the camera.
+          final mid = pt((a0 + a1) / 2, (z0 + z1) / 2 + 7, 0.5);
+          final segDepth = f.cam.depthOf(mid.$1, mid.$2);
+          _addWorldPoly(
+            items,
+            f,
             [
               pt(a0, z0, -3),
               pt(a1, z1, -3),
@@ -1106,8 +1111,12 @@ void _addGateArch(
               pt(a0, z0 + 14, -3),
             ],
             backCol,
-          ));
-          frontPolys.add((
+            sortDepth: segDepth,
+            bias: 0.06,
+          );
+          _addWorldPoly(
+            items,
+            f,
             [
               pt(a0, z0 + 14, 4),
               pt(a1, z1 + 14, 4),
@@ -1115,8 +1124,12 @@ void _addGateArch(
               pt(a0, z0, 4),
             ],
             frontCol,
-          ));
-          topPolys.add((
+            sortDepth: segDepth,
+            bias: 0.06,
+          );
+          _addWorldPoly(
+            items,
+            f,
             [
               pt(a0, z0 + 14, 4),
               pt(a1, z1 + 14, 4),
@@ -1124,12 +1137,11 @@ void _addGateArch(
               pt(a0, z0 + 14, -3),
             ],
             topCol,
-          ));
+            sortDepth: segDepth,
+            bias: 0.04,
+          );
         }
       }
-      _addPolyBatch(items, f, backPolys, sortDepth: archDepth, bias: 0.06);
-      _addPolyBatch(items, f, frontPolys, sortDepth: archDepth, bias: 0.06);
-      _addPolyBatch(items, f, topPolys, sortDepth: archDepth, bias: 0.04);
       if (gothic) {
         // Small stone gable block at the apex.
         _addRectBlock(
@@ -1218,14 +1230,15 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   final theme = gate.theme;
   final x = gate.doorX;
   final y = gate.gateY;
-  final cam = f.cam;
   // Keep the gate while any part of it is still in front of the camera, even
   // if its centre point sits just behind the near plane.
   if (!_inView(f, x, y, 150, maxDistance: 1500)) return;
-  // One shared depth for the whole gate (pillars, arch, medallion, leaves)
-  // so its parts never swap with each other or with the wall behind it.
+  // Every part of the gate sorts on its own depth, like the walls around it.
+  // One depth for the whole gate let the wall or facade on the near side
+  // cover a pillar, arch or leaf when the player looked at the gate from an
+  // angle. Clear any shared depth inherited from the caller.
   final prevDepth = f.objectDepth;
-  f.objectDepth = cam.depthOf(x, y);
+  f.objectDepth = null;
   final offset = EntranceGate.openHalf + EntranceGate.pillarW / 2 + 1;
   // Local frame along the gate line: s runs from pillar to pillar.
   final l = gate.doorOnLeft ? _Local(x, y, 0, 1) : _Local(x, y, 1, 0);
@@ -1340,11 +1353,10 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   // pillar as the gate opens, just like the top-down view.
   final open = gate.openAmount.clamp(0.0, 1.0);
   final gap = EntranceGate.openHalf * 2 - 8;
-  final leafW = (gap / 2) * (1 - open);
-  if (leafW < 3) {
-    f.objectDepth = prevDepth;
-    return;
-  }
+  // The leaves slide back toward the pillars as the gate opens, but keep a
+  // small folded width so the barred gate never vanishes completely while
+  // the player walks through the doorway.
+  final leafW = math.max(10.0, (gap / 2) * (1 - open));
   const barH = 56.0;
   final ox = gate.doorOnLeft ? -1.0 : 0.0;
   final oy = gate.doorOnLeft ? 0.0 : (gate.doorOnTop ? -1.0 : 1.0);
@@ -1408,7 +1420,7 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       theme.metal,
       panels: panels,
       wall: false,
-      chunk: 999,
+      chunk: 24,
     );
     final tips = <(_P3, _P3)>[];
     for (var i = 0; i < bars; i++) {

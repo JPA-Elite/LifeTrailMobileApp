@@ -45,6 +45,13 @@ class GameTime {
   String get clockLabel =>
       '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
 
+  /// 12-hour clock label, e.g. `12:45AM` or `7:05PM`.
+  String get clock12Label {
+    final h12 = hour % 12 == 0 ? 12 : hour % 12;
+    final suffix = hour < 12 ? 'AM' : 'PM';
+    return '$h12:${minute.toString().padLeft(2, '0')}$suffix';
+  }
+
   String get weekdayLabel {
     switch (weekday) {
       case Weekday.monday:

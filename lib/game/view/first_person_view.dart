@@ -53,6 +53,7 @@ class FirstPersonView {
     TownWeather weather = TownWeather.sunny,
     double zoom = 1.0,
     double hail = 0,
+    double umbrella = 0,
     RideViewData? ride,
     TownWorld? town,
     InteriorWorld? interior,
@@ -64,6 +65,14 @@ class FirstPersonView {
       final cam = _walkCam(player, yaw, pitch, focal, screen);
       final f = _frameFor(cam, screen, time, period, weather);
       _renderInterior(canvas, f, interior);
+      if (umbrella > 0.001) {
+        _paintFirstPersonUmbrellaTip(
+          canvas,
+          screen,
+          time: time,
+          open: umbrella,
+        );
+      }
       return;
     }
     if (town != null && ride != null) {
@@ -104,6 +113,14 @@ class FirstPersonView {
       final cam = _walkCam(player, yaw, pitch, focal, screen);
       final f = _frameFor(cam, screen, time, period, weather);
       _renderTown(canvas, f, town);
+      if (umbrella > 0.001) {
+        _paintFirstPersonUmbrellaTip(
+          canvas,
+          screen,
+          time: time,
+          open: umbrella,
+        );
+      }
       // Arms stay hidden during normal first-person play; only a hail
       // raises the right arm into view.
       if (hail > 0.001) {
@@ -1335,6 +1352,13 @@ bool _addTexturedQuad(
   }
   final depth = (sortDepth ?? f.objectDepth ?? _polyDepth(vs)) - depthBias;
   if (!depth.isFinite) return false;
+  // Map only this piece's part of the image (UV range) onto the quad.
+  final du = math.max(umax - umin, 1e-6);
+  final dv = math.max(vmax - vmin, 1e-6);
+  final ax = 1 / (du);
+  final ay = 1 / (dv);
+  final bx = -umin / du;
+  final by = -vmin / dv;
   if (tl == null || tr == null || br == null || bl == null) {
     final item = _texturedPoly(
       f,
@@ -1374,18 +1398,23 @@ bool _addTexturedQuad(
   final iw = image.width;
   final ih = image.height;
   if (iw <= 0 || ih <= 0) return false;
-  // Column-major 4x4 mapping image pixels to screen through the homography.
+  // Column-major 4x4 mapping image pixels to screen through the homography,
+  // including the strip's UV offset and scale.
+  final sx = ax / iw;
+  final sy = ay / ih;
+  final tx = bx;
+  final ty = by;
   final m = Float64List(16);
-  m[0] = h[0] / iw;
-  m[4] = h[1] / ih;
-  m[12] = h[2];
-  m[1] = h[3] / iw;
-  m[5] = h[4] / ih;
-  m[13] = h[5];
-  m[3] = h[6] / iw;
-  m[7] = h[7] / ih;
+  m[0] = h[0] * sx;
+  m[4] = h[1] * sy;
+  m[12] = h[0] * tx + h[1] * ty + h[2];
+  m[1] = h[3] * sx;
+  m[5] = h[4] * sy;
+  m[13] = h[3] * tx + h[4] * ty + h[5];
+  m[3] = h[6] * sx;
+  m[7] = h[7] * sy;
   m[10] = 1;
-  m[15] = h[8];
+  m[15] = h[6] * tx + h[7] * ty + h[8];
   items.add(
     _PerspectiveImageItem(
       transform: m,

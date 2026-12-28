@@ -1365,23 +1365,39 @@ void _addFacadeTexture(
   final cam = f.cam;
   final len = face.length;
   if (len <= 0.001 || z1 <= z0) return;
-  final vs = [
-    cam.toCam(face.ax, face.ay, z0),
-    cam.toCam(face.bx, face.by, z0),
-    cam.toCam(face.bx, face.by, z1),
-    cam.toCam(face.ax, face.ay, z1),
-  ];
   // Viewer's right when looking at this face from outside is (ny, -nx).
   final flip =
       (face.bx - face.ax) * face.ny - (face.by - face.ay) * face.nx < 0;
   final uA = flip ? 1.0 : 0.0;
   final uB = flip ? 0.0 : 1.0;
-  final uvs = [Offset(uA, 1), Offset(uB, 1), Offset(uB, 0), Offset(uA, 0)];
-  final depth = _polyDepth(vs);
-  if (!depth.isFinite) return;
   final shade = _faceShade(face);
   final darken = ((1 - shade) * 1.15).clamp(0.0, 0.4);
-  _addTexturedQuad(items, f, vs, uvs, img, darken: darken, sortDepth: depth);
+  // Split the painted facade into narrow vertical strips, each sorted by its
+  // own depth like the drawn wall chunks. One depth for the whole face let a
+  // strip beside the doorway paint over the entrance gate when the player
+  // stood in front of the gate and looked along the wall.
+  const strip = 24.0;
+  final count = math.max(1, (len / strip).ceil());
+  for (var i = 0; i < count; i++) {
+    final t0 = i / count;
+    final t1 = (i + 1) / count;
+    final x0 = face.ax + (face.bx - face.ax) * t0;
+    final y0 = face.ay + (face.by - face.ay) * t0;
+    final x1 = face.ax + (face.bx - face.ax) * t1;
+    final y1 = face.ay + (face.by - face.ay) * t1;
+    final vs = [
+      cam.toCam(x0, y0, z0),
+      cam.toCam(x1, y1, z0),
+      cam.toCam(x1, y1, z1),
+      cam.toCam(x0, y0, z1),
+    ];
+    final u0 = uA + (uB - uA) * t0;
+    final u1 = uA + (uB - uA) * t1;
+    final uvs = [Offset(u0, 1), Offset(u1, 1), Offset(u1, 0), Offset(u0, 0)];
+    final depth = _polyDepth(vs);
+    if (!depth.isFinite) continue;
+    _addTexturedQuad(items, f, vs, uvs, img, darken: darken, sortDepth: depth);
+  }
 }
 
 void _addFacade(

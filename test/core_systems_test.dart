@@ -17,6 +17,21 @@ void main() {
       expect(next.day, 2);
       expect(next.clockLabel, '00:15');
     });
+    test('12-hour clock label has AM and PM', () {
+      expect(const GameTime(day: 1, minutes: 0).clock12Label, '12:00AM');
+      expect(
+        const GameTime(day: 1, minutes: 7 * 60 + 5).clock12Label,
+        '7:05AM',
+      );
+      expect(
+        const GameTime(day: 1, minutes: 12 * 60 + 45).clock12Label,
+        '12:45PM',
+      );
+      expect(
+        const GameTime(day: 1, minutes: 23 * 60 + 59).clock12Label,
+        '11:59PM',
+      );
+    });
     test('weekday cycles', () {
       expect(GameTime(day: 1, minutes: 0).weekday, Weekday.monday);
       expect(GameTime(day: 8, minutes: 0).weekday, Weekday.monday);

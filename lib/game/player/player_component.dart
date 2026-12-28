@@ -3,6 +3,7 @@ import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import '../../models/outfit.dart';
 import '../world/feet_collision.dart';
+import '../world/umbrella.dart';
 import 'stick_figure.dart';
 
 /// The player: a chibi cartoon character with a walk / run cycle.
@@ -13,6 +14,17 @@ class PlayerComponent extends PositionComponent {
   /// Hail pose amount (0..1): the front arm lifts high to signal a passing
   /// passenger vehicle. Driven by LifeGame while the player is hailing.
   double hail = 0;
+
+  /// Open umbrella amount (0..1) shown over the player in the top view.
+  double umbrella = 0;
+
+  /// Same navy two-tone umbrella the first-person view shows overhead.
+  static const UmbrellaDesign playerUmbrella = UmbrellaDesign(
+    style: UmbrellaStyle.twoTone,
+    color: Color(0xFF2E4A7D),
+    accent: Color(0xFF9CC3E6),
+    shaft: Color(0xFF2A2F3A),
+  );
 
   /// True while the player is inside a vehicle (or otherwise should not be
   /// drawn in the current scene, e.g. seated on a ride).
@@ -159,6 +171,7 @@ class PlayerComponent extends PositionComponent {
       idle: _idle,
       running: running,
       hail: hail,
+      umbrella: umbrella,
       shirt: tee.primary,
       shirtAccent: tee.accent,
       shirtPattern: tee.pattern,
@@ -169,5 +182,15 @@ class PlayerComponent extends PositionComponent {
       hoodie: hoodie,
       backpack: true,
     );
+    if (umbrella > 0.02) {
+      paintUmbrella(
+        canvas,
+        width: size.x,
+        height: size.y,
+        design: playerUmbrella,
+        open: umbrella,
+        sway: math.sin(_idle * 1.3) * 0.25,
+      );
+    }
   }
 }

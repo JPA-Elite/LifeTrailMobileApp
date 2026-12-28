@@ -18,7 +18,9 @@ void main() {
     final styles = <UmbrellaStyle>{};
     for (var i = 0; i < 30; i++) {
       final d = UmbrellaDesign.fromSeed(i * 7919 + 13);
-      designs.add('${d.style}-${d.color.toARGB32()}-${d.size.toStringAsFixed(2)}');
+      designs.add(
+        '${d.style}-${d.color.toARGB32()}-${d.size.toStringAsFixed(2)}',
+      );
       colors.add(d.color.toARGB32());
       styles.add(d.style);
     }
@@ -120,7 +122,10 @@ void main() {
   test('painting an umbrella at every opening amount draws without errors', () {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 200, 400), Paint()..color = Colors.white);
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 200, 400),
+      Paint()..color = Colors.white,
+    );
     for (final style in UmbrellaStyle.values) {
       final design = UmbrellaDesign(
         style: style,
@@ -147,6 +152,33 @@ void main() {
     expect(bytes, isNotNull);
   });
 
+  test('rain lightning flashes sometimes and fades away', () {
+    var thunder = 0;
+    final weather = WeatherSystem(random: Random(1), onThunder: () => thunder++)
+      ..setWeather(TownWeather.rain);
+    var brightest = 0.0;
+    for (var i = 0; i < 3000; i++) {
+      weather.update(0.05);
+      if (weather.lightningFlash > brightest) {
+        brightest = weather.lightningFlash;
+      }
+    }
+    expect(thunder, greaterThan(0));
+    expect(brightest, greaterThan(0.5));
+    // A flash is brief: it is gone again shortly after a strike.
+    weather.setWeather(TownWeather.rain);
+    var sawFlash = false;
+    for (var i = 0; i < 400 && !sawFlash; i++) {
+      weather.update(0.05);
+      sawFlash = weather.lightningFlash > 0.2;
+    }
+    expect(sawFlash, isTrue);
+    for (var i = 0; i < 30; i++) {
+      weather.update(0.05);
+    }
+    expect(weather.lightningFlash, 0);
+  });
+
   test('spring petals paint in the top view with a map camera', () {
     final weather = WeatherSystem(random: Random(1))
       ..setWeather(TownWeather.spring);
@@ -170,6 +202,53 @@ void main() {
     final image = recorder.endRecording().toImageSync(800, 360);
     expect(image.toByteData(), isNotNull);
   });
+
+  test(
+    'top view weather stays fixed to the town when the camera moves',
+    () async {
+      Future<List<int>> paint(TownWeather kind, double camX) async {
+        final weather = WeatherSystem(random: Random(1))..setWeather(kind);
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        weather.paint(
+          canvas,
+          const Size(800, 360),
+          4.2,
+          view: WeatherView(
+            topDown: true,
+            camX: camX,
+            camY: 0,
+            topDownZoom: 0.625,
+          ),
+        );
+        final image = recorder.endRecording().toImageSync(800, 360);
+        final bytes = await image.toByteData();
+        return bytes!.buffer.asUint8List();
+      }
+
+      for (final kind in [
+        TownWeather.cloudy,
+        TownWeather.rain,
+        TownWeather.snow,
+        TownWeather.windy,
+        TownWeather.spring,
+      ]) {
+        final a = await paint(kind, 0);
+        final b = await paint(kind, 160);
+        var diff = 0;
+        for (var i = 0; i < a.length; i++) {
+          if (a[i] != b[i]) diff++;
+        }
+        // A screen-locked effect would look identical after only moving the
+        // map camera. World-anchored particles shift with the town instead.
+        expect(
+          diff,
+          greaterThan(200),
+          reason: '${kind.name} moved with screen',
+        );
+      }
+    },
+  );
 
   test('a gate opens for a visiting townsperson and closes again', () {
     final town = TownWorld(onNearestChanged: (_) {}, random: Random(3));

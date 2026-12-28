@@ -126,7 +126,7 @@ class GameHud extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Day ${state.time.day} · ${state.time.weekdayLabel} · ${state.time.clockLabel}',
+          'Day ${state.time.day} · ${state.time.weekdayLabel} · ${state.time.clock12Label}',
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.w800,

@@ -74,7 +74,10 @@ class _StrokeBuilder {
     }
     final pa = cam.project(a);
     final pb = cam.project(b);
-    if (!pa.dx.isFinite || !pa.dy.isFinite || !pb.dx.isFinite || !pb.dy.isFinite) {
+    if (!pa.dx.isFinite ||
+        !pa.dy.isFinite ||
+        !pb.dx.isFinite ||
+        !pb.dy.isFinite) {
       return;
     }
     path.moveTo(pa.dx, pa.dy);
@@ -99,7 +102,11 @@ Color _tone(Color c, double amount) {
   final a = c.a;
   final Color rgb;
   if (amount >= 0) {
-    rgb = Color.lerp(c.withValues(alpha: 1), Colors.white, amount.clamp(0.0, 1.0))!;
+    rgb = Color.lerp(
+      c.withValues(alpha: 1),
+      Colors.white,
+      amount.clamp(0.0, 1.0),
+    )!;
   } else {
     rgb = Color.lerp(
       c.withValues(alpha: 1),
@@ -199,9 +206,11 @@ List<_StrokeSpec> _wallFinishStrokes(
       }
       if (!far) {
         var row = (z0 / course).floor();
-        for (var za = (z0 / course).floor() * course;
-            za < z1;
-            za += course, row++) {
+        for (
+          var za = (z0 / course).floor() * course;
+          za < z1;
+          za += course, row++
+        ) {
           final zb = math.min(z1, za + course);
           final top = math.max(z0, za);
           if (zb - top < 2) continue;
@@ -232,9 +241,11 @@ List<_StrokeSpec> _wallFinishStrokes(
       }
       if (!far) {
         var row = (z0 / course).floor();
-        for (var za = (z0 / course).floor() * course;
-            za < z1;
-            za += course, row++) {
+        for (
+          var za = (z0 / course).floor() * course;
+          za < z1;
+          za += course, row++
+        ) {
           final zb = math.min(z1, za + course);
           final top = math.max(z0, za);
           if (zb - top < 2) continue;
@@ -295,9 +306,7 @@ List<_StrokeSpec> _wallFinishStrokes(
       }
       if (!far) {
         var row = (z0 / step).floor();
-        for (var za = (z0 / step).floor() * step;
-            za < z1;
-            za += step, row++) {
+        for (var za = (z0 / step).floor() * step; za < z1; za += step, row++) {
           final zb = math.min(z1, za + step);
           final top = math.max(z0, za);
           final u =
@@ -356,7 +365,7 @@ List<(double, double, double)> _addWall3(
   _WallFinish finish = _WallFinish.plain,
   double? uStart,
   double? uEnd,
-  double chunk = 90,
+  double chunk = 24,
   double depthBias = 0,
   double? shadeOverride,
   bool wall = true,
@@ -403,16 +412,7 @@ List<(double, double, double)> _addWall3(
     spans.add((c0, c1, chunkDepth));
     if (wall) {
       final strokes = showFinish
-          ? _wallFinishStrokes(
-              f,
-              face,
-              e0,
-              e1,
-              z0,
-              z1,
-              finish,
-              fogDepth,
-            )
+          ? _wallFinishStrokes(f, face, e0, e1, z0, z1, finish, fogDepth)
           : const <_StrokeSpec>[];
       final pts = _projectPoly(cam, vs);
       if (pts != null && _onScreen(pts, f.screen)) {
@@ -574,12 +574,7 @@ _BoxFaces _orientedBoxFaces(
     back: _Face(br.$1, br.$2, bl.$1, bl.$2, -l.fx, -l.fy),
     left: _Face(bl.$1, bl.$2, fl.$1, fl.$2, -l.rx, -l.ry),
     right: _Face(fr.$1, fr.$2, br.$1, br.$2, l.rx, l.ry),
-    top: [
-      l.p(s0, t0, z1),
-      l.p(s1, t0, z1),
-      l.p(s1, t1, z1),
-      l.p(s0, t1, z1),
-    ],
+    top: [l.p(s0, t0, z1), l.p(s1, t0, z1), l.p(s1, t1, z1), l.p(s0, t1, z1)],
   );
 }
 
@@ -638,13 +633,7 @@ void _addOrientedBox(
     final faces = _orientedBoxFaces(l, s0, s1, t0, t1, z1);
     final top =
         topColor ?? Color.lerp(_shaded(color, 1.0), Colors.white, 0.18)!;
-    _addWorldPoly(
-      items,
-      f,
-      faces.top,
-      top,
-      bias: 0.02 + depthBias,
-    );
+    _addWorldPoly(items, f, faces.top, top, bias: 0.02 + depthBias);
   }
   // Underside of a box that hangs above the eye (gate arch beams, gable
   // blocks, awnings). Without it the side faces fail the camera side test
@@ -749,7 +738,11 @@ void _addDisc3D(
       strokeWidth,
     );
   } else {
-    item = _PolyItem(projected, fog ? f.fogged(color, depth) : color, itemDepth);
+    item = _PolyItem(
+      projected,
+      fog ? f.fogged(color, depth) : color,
+      itemDepth,
+    );
   }
   items.add(item);
 }
@@ -765,7 +758,12 @@ class _StrokeDiscItem implements _Item {
 
   @override
   void paint(Canvas canvas) {
-    canvas.drawPath(_path, _fillPaint..shader = null..color = color);
+    canvas.drawPath(
+      _path,
+      _fillPaint
+        ..shader = null
+        ..color = color,
+    );
     canvas.drawPath(
       _path,
       _strokePaint
@@ -788,7 +786,12 @@ class _PathBatchItem implements _Item {
   @override
   void paint(Canvas canvas) {
     for (var i = 0; i < paths.length; i++) {
-      canvas.drawPath(paths[i], _fillPaint..shader = null..color = colors[i]);
+      canvas.drawPath(
+        paths[i],
+        _fillPaint
+          ..shader = null
+          ..color = colors[i],
+      );
     }
   }
 }
@@ -1239,12 +1242,7 @@ void _addPolyline3D(
       ? (widthWorld * cam.focal / mc.dep).clamp(minPx, maxPx).toDouble()
       : widthWorld;
   items.add(
-    _Line3DItem(
-      path,
-      _fogPreserveAlpha(f, color, depth),
-      w,
-      depth - bias,
-    ),
+    _Line3DItem(path, _fogPreserveAlpha(f, color, depth), w, depth - bias),
   );
 }
 
@@ -1311,9 +1309,7 @@ final Map<int, ui.Shader> _sphereShaderCache = {};
 
 ui.Shader _sphereShader(Color light, Color mid, Color dark) {
   final key =
-      (light.toARGB32() << 40) ^
-      (mid.toARGB32() << 20) ^
-      dark.toARGB32();
+      (light.toARGB32() << 40) ^ (mid.toARGB32() << 20) ^ dark.toARGB32();
   final cached = _sphereShaderCache[key];
   if (cached != null) return cached;
   final shader = RadialGradient(
