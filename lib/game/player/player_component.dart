@@ -18,6 +18,10 @@ class PlayerComponent extends PositionComponent {
   /// Open umbrella amount (0..1) shown over the player in the top view.
   double umbrella = 0;
 
+  /// Eased 0-health collapse amount (0 standing .. 1 lying on the ground).
+  /// Driven by LifeGame during the emergency cutscene.
+  double collapse = 0;
+
   /// Same navy two-tone umbrella the first-person view shows overhead.
   static const UmbrellaDesign playerUmbrella = UmbrellaDesign(
     style: UmbrellaStyle.twoTone,
@@ -161,17 +165,46 @@ class PlayerComponent extends PositionComponent {
     // Solid starter top (Coral Classic) shows its cream trim as a white
     // hoodie, matching the cover art; patterned tops tint the hoodie.
     final hoodie = hoodieColor;
+    final c = collapse.clamp(0.0, 1.0);
+    if (c > 0.001) {
+      // Soft contact shadow stays on the ground and grows as the body lowers.
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(
+            size.x * 0.5 + _facing * (10.0 + 22.0 * c),
+            size.y - 2.2,
+          ),
+          width: 30.0 + 46.0 * c,
+          height: 6.5 - 1.8 * c,
+        ),
+        Paint()..color = const Color(0x33000000),
+      );
+    }
+    canvas.save();
+    if (c > 0.001) {
+      // Knees buckle first, then the whole body tips slowly to the ground.
+      final buckle = Curves.easeOutCubic.transform((c / 0.38).clamp(0.0, 1.0));
+      final tip = Curves.easeInOutCubic.transform(
+        ((c - 0.2) / 0.8).clamp(0.0, 1.0),
+      );
+      final pivot = Offset(size.x * 0.5, size.y);
+      canvas.translate(pivot.dx, pivot.dy);
+      canvas.rotate(tip * 1.38 * _facing);
+      canvas.scale(1.0 - 0.06 * tip, 1.0 - 0.22 * buckle + 0.12 * tip);
+      canvas.translate(-pivot.dx, -pivot.dy + 2.4 * tip);
+    }
     drawStickFigure(
       canvas,
       width: size.x,
       height: size.y,
       phase: _phase,
-      stride: _stride,
+      stride: c > 0.001 ? 0 : _stride,
       facing: _facing,
       idle: _idle,
       running: running,
-      hail: hail,
-      umbrella: umbrella,
+      hail: c > 0.001 ? 0 : hail,
+      umbrella: c > 0.001 ? 0 : umbrella,
+      collapsed: c,
       shirt: tee.primary,
       shirtAccent: tee.accent,
       shirtPattern: tee.pattern,
@@ -181,8 +214,10 @@ class PlayerComponent extends PositionComponent {
       jacket: jacketColor,
       hoodie: hoodie,
       backpack: true,
+      shadow: c <= 0.001,
     );
-    if (umbrella > 0.02) {
+    canvas.restore();
+    if (umbrella > 0.02 && c <= 0.001) {
       paintUmbrella(
         canvas,
         width: size.x,

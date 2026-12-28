@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart' hide DayPeriod;
 import '../models/game_time.dart';
+import '../models/location_dialogue.dart';
 import 'player/player_component.dart';
 import 'world/feet_collision.dart';
 import 'world/town_world.dart';
@@ -13,6 +14,7 @@ import 'world/interior_data.dart';
 import 'world/interactable.dart';
 import 'world/life_world.dart';
 import 'world/map_data.dart';
+import 'world/road_route.dart';
 import 'world/mini_map_scene.dart';
 import 'world/vehicle.dart';
 import 'systems/transport_system.dart';
@@ -217,6 +219,207 @@ class LifeGame extends FlameGame {
   double _rideWaitTimer = 0;
   Vector2? _exitGoal;
   bool _exitStarted = false;
+
+  // --- Scripted 0-health ambulance ride -----------------------------------
+  bool _emergencyLocked = false;
+  double _emergencyCollapseRaw = 0;
+  double _emergencyCollapse = 0;
+  static const double _emergencyCollapseDuration = 2.6;
+  bool _emergencyStandingUp = false;
+  double _emergencyStandElapsed = 0;
+  static const double _emergencyStandDuration = 1.5;
+  bool _emergencyRide = false;
+  bool _emergencyRideDone = false;
+  double _emergencyRideElapsed = 0;
+  double _emergencyRideDuration = 4.0;
+  double _emergencyRideSpeed = 0;
+  double _emergencyHeadingYaw = 0;
+  VehicleRoute? _emergencyRoute;
+  Vector2? _emergencyCameraPoint;
+
+  /// True while a 0-health emergency cutscene owns the player.
+  bool get isEmergencyLocked => _emergencyLocked;
+
+  /// Eased 0..1 progress of the player slowly falling to the ground during
+  /// the 0-health emergency.
+  double get emergencyCollapse => _emergencyCollapse;
+
+  /// Locks or unlocks player control for the emergency sequence.
+  void setEmergencyMode(bool active) {
+    if (_emergencyLocked == active) return;
+    _emergencyLocked = active;
+    _emergencyCollapseRaw = 0;
+    _emergencyCollapse = 0;
+    _emergencyStandingUp = false;
+    _emergencyStandElapsed = 0;
+    player?.collapse = 0;
+    if (active) {
+      player?.moveInput = Vector2.zero();
+      _autoEnterBuildingId = null;
+      _entryIntentId = null;
+      _entryIntentTime = 0;
+      if (_ridePhase == RidePhase.hailing) _resetRide();
+    }
+  }
+
+  /// Starts slowly standing the player back up after a 0-stat help scene.
+  void startEmergencyStandUp() {
+    if (!_emergencyLocked || _emergencyRide) return;
+    _emergencyStandingUp = true;
+    _emergencyStandElapsed = 0;
+    _emergencyCollapseRaw = 1.0;
+    _emergencyCollapse = 1.0;
+  }
+
+  /// True while the scripted ambulance ride to the Hospital is on screen.
+  bool get isEmergencyRide => _emergencyRide;
+
+  /// True once the scripted ride reached the Hospital stop.
+  bool get isEmergencyRideFinished => _emergencyRideDone;
+
+  /// Starts the cinematic ambulance ride from [pickup] to the Hospital.
+  /// Returns false when no road route can be planned.
+  bool startEmergencyRide(Vector2 pickup) {
+    final t = town;
+    if (!isLoaded || t == null) return false;
+    final route = _planEmergencyRoute(pickup, t);
+    if (route == null || route.distance <= 1) return false;
+    _emergencyRide = true;
+    _emergencyRideDone = false;
+    _emergencyRideElapsed = 0;
+    _emergencyRideDuration = (route.distance / 300.0)
+        .clamp(5.2, 8.5)
+        .toDouble();
+    _emergencyRoute = route;
+    _emergencyRideSpeed = 0;
+    _emergencyCameraPoint = route.startPoint.clone();
+    final dir = route.headingAtDistance(0);
+    _emergencyHeadingYaw = atan2(dir.x, -dir.y);
+    _resetRideLook();
+    final hero = player;
+    if (hero != null) {
+      hero.hidden = true;
+      hero.moveInput = Vector2.zero();
+    }
+    return true;
+  }
+
+  /// Ends the scripted ambulance ride and returns the hero to normal control.
+  void stopEmergencyRide() {
+    if (!_emergencyRide) return;
+    _emergencyRide = false;
+    _emergencyRideDone = false;
+    _emergencyRoute = null;
+    _emergencyCameraPoint = null;
+    _emergencyRideSpeed = 0;
+    _resetRideLook();
+    player?.hidden = false;
+    player?.collapse = 0;
+    player?.moveInput = Vector2.zero();
+  }
+
+  /// Finds the shortest road route from near [pickup] to the Hospital stop.
+  VehicleRoute? _planEmergencyRoute(Vector2 pickup, TownWorld t) {
+    LocationModel? hospital;
+    for (final loc in buildTownLocations()) {
+      if (loc.id == 'hospital') {
+        hospital = loc;
+        break;
+      }
+    }
+    if (hospital == null) return null;
+    var hIndex = kHighwayTops.indexWhere((top) => top >= hospital!.doorY);
+    if (hIndex < 0) hIndex = kHighwayTops.length - 1;
+    final goalLane = RoadLane(false, hIndex, 1);
+    final goalAlong = t.safeHighwayStopX(hospital.doorX);
+    VehicleRoute? best;
+    var bestScore = double.infinity;
+    for (final vertical in const [false, true]) {
+      final laneCount = vertical
+          ? kVerticalStreetLefts.length
+          : kHighwayTops.length;
+      for (var i = 0; i < laneCount; i++) {
+        for (final dir in const [-1, 1]) {
+          final lane = RoadLane(vertical, i, dir);
+          final along = lane.alongOf(pickup).clamp(0.0, lane.length).toDouble();
+          final route = planRoadRoute(
+            startLane: lane,
+            startAlong: along,
+            goalLane: goalLane,
+            goalAlong: goalAlong,
+          );
+          if (route == null) continue;
+          final lanePoint = lane.pointAt(along);
+          final score = route.distance + lanePoint.distanceTo(pickup) * 0.05;
+          if (score < bestScore) {
+            bestScore = score;
+            best = route;
+          }
+        }
+      }
+    }
+    if (best != null && best.distance >= 180) return best;
+    // Pickup is already at the Hospital stop: still give a short drive-in.
+    final fallbackStart = max(70.0, goalAlong - 420.0);
+    return planRoadRoute(
+      startLane: goalLane,
+      startAlong: fallbackStart,
+      goalLane: goalLane,
+      goalAlong: goalAlong,
+    );
+  }
+
+  void _updateEmergencyRide(double dt) {
+    _emergencyRideElapsed += dt;
+    final route = _emergencyRoute;
+    if (route == null) {
+      _emergencyRideDone = true;
+      return;
+    }
+    final t = (_emergencyRideElapsed / _emergencyRideDuration)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    // Smooth pull away and a gentle brake into the Hospital stop.
+    final eased = t * t * (3 - 2 * t);
+    final d = route.distance * eased;
+    final p = route.pointAtDistance(d);
+    final dir = route.headingAtDistance(d);
+    final fx = dir.x;
+    final fy = dir.y;
+    final seat = passengerSeatFor(VehicleKind.ambulance);
+    _emergencyCameraPoint = Vector2(
+      p.x + fx * seat.ahead - fy * seat.side,
+      p.y + fy * seat.ahead + fx * seat.side,
+    );
+    _emergencyHeadingYaw = atan2(fx, -fy);
+    final velocity = t < 1
+        ? (route.distance / _emergencyRideDuration) * 0.25
+        : 0.0;
+    _emergencyRideSpeed = velocity.clamp(0.0, 170.0).toDouble();
+    _emergencyRideDone = t >= 1.0;
+  }
+
+  RideViewData? _emergencyRideViewData() {
+    final point = _emergencyCameraPoint;
+    if (!_emergencyRide || point == null || _emergencyRoute == null) {
+      return null;
+    }
+    return RideViewData(
+      kind: VehicleKind.ambulance,
+      color: const Color(0xFFF2F4F7),
+      crossStreet: false,
+      along: point.x,
+      laneCoord: point.y,
+      dir: 1,
+      speed: _emergencyRideSpeed,
+      doorOpen: 0,
+      destinationName: 'Hospital',
+      vehicleName: 'Ambulance',
+      cameraPoint: point.clone(),
+      headingYaw: _emergencyHeadingYaw,
+      eyeHeight: passengerSeatFor(VehicleKind.ambulance).eyeHeight,
+    );
+  }
 
   /// Which step of a trip the player is in (idle when walking normally).
   RidePhase get ridePhase => _ridePhase;
@@ -518,6 +721,7 @@ class LifeGame extends FlameGame {
   /// Walk through a building door: swap the town for that building's interior.
   /// Blocked at night for every building except home (see GameState).
   Future<void> enterLocation(String locationId) async {
+    if (_emergencyLocked) return;
     if (canEnterLocation != null && !(canEnterLocation!(locationId))) {
       onMessage(
         locationBlockedMessage?.call(locationId) ??
@@ -996,6 +1200,7 @@ class LifeGame extends FlameGame {
     final t = town;
     final hero = player;
     if (t == null || hero == null || !isLoaded) return;
+    if (_emergencyLocked) return;
     if (isInsideBuilding || _ridePhase != RidePhase.idle) return;
     if (_hailCooldown > 0 || _autoEnterBuildingId != null) return;
     // A lowering arm is still part of the last gesture: let it finish so two
@@ -1538,8 +1743,37 @@ class LifeGame extends FlameGame {
     // in open-air places, and hide it inside roofed buildings or on a ride.
     final showTopUmbrella =
         !isRiding &&
+        !_emergencyLocked &&
         !(isInsideBuilding && !_openAirInteriors.contains(_interiorId));
     player?.umbrella = showTopUmbrella ? _umbrellaVisual : 0;
+
+    // 0-health emergency: let the body sink slowly to the ground while the
+    // cutscene owns the player. The same progress lowers the first-person
+    // camera, so both views show the same collapse.
+    if (_emergencyLocked && !_emergencyRide) {
+      if (_emergencyStandingUp) {
+        _emergencyStandElapsed += dt;
+        final t = (_emergencyStandElapsed / _emergencyStandDuration)
+            .clamp(0.0, 1.0)
+            .toDouble();
+        _emergencyCollapseRaw = 1.0 - Curves.easeInOutCubic.transform(t);
+        if (t >= 1.0) _emergencyStandingUp = false;
+      } else {
+        _emergencyCollapseRaw = min(
+          1.0,
+          _emergencyCollapseRaw + dt / _emergencyCollapseDuration,
+        );
+      }
+      _emergencyCollapse = Curves.easeInOutCubic.transform(
+        _emergencyCollapseRaw,
+      );
+      final hero = player;
+      if (hero != null) {
+        hero.collapse = _emergencyCollapse;
+        hero.hail = 0;
+        hero.moveInput = Vector2.zero();
+      }
+    }
     // Pass the weather to the town: townspeople open umbrellas in rain.
     town?.setWeather(weather.kind, weather.fade);
 
@@ -1557,6 +1791,18 @@ class LifeGame extends FlameGame {
     final hailTarget = _hailGestureTimer > 0 ? 1.0 : 0.0;
     _hailVisual += (hailTarget - _hailVisual) * (dt * 8).clamp(0.0, 1.0);
     if ((_hailVisual - hailTarget).abs() < 0.01) _hailVisual = hailTarget;
+
+    if (_emergencyRide) {
+      _updateEmergencyRide(dt);
+      final hero = player;
+      if (hero != null) {
+        hero.moveInput = Vector2.zero();
+        hero.hidden = true;
+        hero.umbrella = 0;
+      }
+      super.update(dt);
+      return;
+    }
 
     // Ease the first-person view toward the drag target.
     if (firstPerson) {
@@ -1595,8 +1841,8 @@ class LifeGame extends FlameGame {
     final hero = player;
     final stick = joystick;
     if (hero != null) {
-      hero.hail = _hailVisual;
-      if (hero.hidden) {
+      hero.hail = _emergencyLocked ? 0 : _hailVisual;
+      if (hero.hidden || _emergencyLocked) {
         hero.moveInput = Vector2.zero();
       } else {
         final autoGoal = _autoWalkGoal(hero);
@@ -1653,6 +1899,20 @@ class LifeGame extends FlameGame {
 
     final world = _activeWorld;
     if (!isLoaded || hero == null || world == null) return;
+
+    // Emergency cutscene on foot: keep the town alive but do not let the
+    // player walk, enter doors, hail vehicles or take crash damage.
+    if (_emergencyLocked) {
+      if (world is TownWorld) {
+        world.playerPosition = hero.position;
+        world.updateEntranceGates(dt, hero.position);
+      } else if (world is InteriorWorld) {
+        world.playerPosition = hero.position;
+      }
+      _updateCamera(dt);
+      _clampCamera();
+      return;
+    }
 
     // Seated on a ride: the hero follows the vehicle. Keep the town feed
     // (gates, hail readiness) running but skip foot collision, crashes and
@@ -1860,6 +2120,7 @@ class LifeGame extends FlameGame {
   /// look right.
   void panBy(Offset screenDelta) {
     if (!isLoaded) return;
+    if (_emergencyLocked || _emergencyRide) return;
     final riding = _rideViewData() != null;
     // First-person: the finger turns the view the same way it moves, like
     // the usual touch look. Drag left to look left (yaw falls), drag right
@@ -1965,11 +2226,16 @@ class LifeGame extends FlameGame {
   void render(Canvas canvas) {
     final hero = player;
     final world = _activeWorld;
-    final ride = world is TownWorld && !isInsideBuilding
-        ? _rideViewData()
-        : null;
+    final emergencyRide = _emergencyRideViewData();
+    final ride =
+        emergencyRide ??
+        (world is TownWorld && !isInsideBuilding ? _rideViewData() : null);
+    final cinematicRide = emergencyRide != null;
     Vector2? viewPos;
-    if (firstPerson && hero != null && world != null && isLoaded) {
+    if ((firstPerson || cinematicRide) &&
+        hero != null &&
+        world != null &&
+        isLoaded) {
       // Draw the scene from the player's eyes in screen space, then keep the
       // on-screen controls (the joystick lives on the camera viewport).
       // Pinch zoom narrows or widens the first-person field of view.
@@ -2012,8 +2278,13 @@ class LifeGame extends FlameGame {
         ride: ride,
         town: world is TownWorld ? town : null,
         interior: world is InteriorWorld ? world : null,
+        collapse: _emergencyLocked && !_emergencyRide
+            ? _emergencyCollapse
+            : 0.0,
       );
-      camera.viewport.renderTree(canvas);
+      if (!_emergencyLocked && !cinematicRide) {
+        camera.viewport.renderTree(canvas);
+      }
     } else {
       super.render(canvas);
     }
@@ -2034,7 +2305,7 @@ class LifeGame extends FlameGame {
     if (outdoor && isLoaded) {
       final size = Size(canvasSize.x, canvasSize.y);
       WeatherView? view;
-      if (firstPerson && hero != null) {
+      if ((firstPerson || cinematicRide) && hero != null) {
         final zoom = _defaultZoom > 0 && camera.viewfinder.zoom > 0
             ? camera.viewfinder.zoom / _defaultZoom
             : 1.0;

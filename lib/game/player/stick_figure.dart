@@ -61,6 +61,10 @@ void drawStickFigure(
   /// floor, with both hands resting on the lap. Used for sofas, benches and
   /// the bicycle rider.
   bool sitting = false,
+
+  /// Fainting / collapsed pose (0..1): arms go limp and the eyes close as
+  /// the character sinks toward the ground.
+  double collapsed = 0,
   Color shirt = const Color(0xFFE06666),
   Color? shirtAccent,
   OutfitPattern shirtPattern = OutfitPattern.solid,
@@ -472,11 +476,7 @@ void drawStickFigure(
       // Small handset held at the ear.
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: hand,
-            width: 3.2 * s,
-            height: 7.4 * s,
-          ),
+          Rect.fromCenter(center: hand, width: 3.2 * s, height: 7.4 * s),
           Radius.circular(1.0 * s),
         ),
         Paint()..color = const Color(0xFF1F2430),
@@ -512,6 +512,20 @@ void drawStickFigure(
         elbow = Offset.lerp(elbow, holdElbow, holdingStrap)!;
         hand = Offset.lerp(hand, holdHand, holdingStrap)!;
       }
+    }
+    if (collapsed > 0) {
+      // Limp arms hang toward the ground as the character faints.
+      final limp = collapsed.clamp(0.0, 1.0);
+      final limpElbow = Offset(
+        shoulder.dx + side * 4.6 * s,
+        shoulder.dy + 7.4 * s,
+      );
+      final limpHand = Offset(
+        lcx + side * 9.8 * s,
+        hipY + 4.6 * s + side * 1.2 * s,
+      );
+      elbow = Offset.lerp(elbow, limpElbow, limp)!;
+      hand = Offset.lerp(hand, limpHand, limp)!;
     }
 
     final sleeve = Path()
@@ -1385,1043 +1399,1048 @@ void drawStickFigure(
         ..strokeCap = StrokeCap.round,
     );
   } else {
-  // Ears.
-  for (final side in const [-1.0, 1.0]) {
-    final ear = Offset(hx + side * 16.8 * s, hy + 2.8 * s);
-    canvas.drawCircle(ear, 3.8 * s, Paint()..color = skinBase);
-    canvas.drawCircle(
-      ear,
-      3.8 * s,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2 * s,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: ear, radius: 2.0 * s),
-      side < 0 ? -0.6 : math.pi - 0.9,
-      1.3,
-      false,
-      Paint()
-        ..color = skinShade
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1 * s
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(
-      Offset(ear.dx + side * 0.6 * s, ear.dy + 0.6 * s),
-      0.9 * s,
-      Paint()..color = skinDeep.withAlpha(110),
-    );
-  }
-
-  // Face shape.
-  final fx = hx + faceShift * 0.5;
-  final fy = hy + 0.5 * s;
-  final facePath = Path()
-    ..moveTo(fx - 16.5 * s, fy - 2.0 * s)
-    ..cubicTo(
-      fx - 17.2 * s,
-      fy - 13.0 * s,
-      fx - 9.0 * s,
-      fy - 18.5 * s,
-      fx,
-      fy - 18.5 * s,
-    )
-    ..cubicTo(
-      fx + 9.0 * s,
-      fy - 18.5 * s,
-      fx + 17.2 * s,
-      fy - 13.0 * s,
-      fx + 16.5 * s,
-      fy - 2.0 * s,
-    )
-    ..cubicTo(
-      fx + 17.2 * s,
-      fy + 7.5 * s,
-      fx + 13.5 * s,
-      fy + 15.0 * s,
-      fx + 6.0 * s,
-      fy + 18.0 * s,
-    )
-    ..quadraticBezierTo(fx, fy + 20.0 * s, fx - 6.0 * s, fy + 18.0 * s)
-    ..cubicTo(
-      fx - 13.5 * s,
-      fy + 15.0 * s,
-      fx - 17.2 * s,
-      fy + 7.5 * s,
-      fx - 16.5 * s,
-      fy - 2.0 * s,
-    )
-    ..close();
-  canvas.drawPath(facePath, Paint()..color = skinBase);
-  canvas.save();
-  canvas.clipPath(facePath);
-  // Forehead shadow under the fringe.
-  canvas.drawOval(
-    Rect.fromCenter(
-      center: Offset(fx, fy - 11.0 * s),
-      width: 33.0 * s,
-      height: 12.0 * s,
-    ),
-    Paint()..color = skinShade.withAlpha(55),
-  );
-  // Soft side shading.
-  for (final side in const [-1.0, 1.0]) {
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(fx + side * 14.0 * s, fy + 6.0 * s),
-        width: 6.0 * s,
-        height: 13.0 * s,
-      ),
-      Paint()..color = skinShade.withAlpha(45),
-    );
-  }
-  // Chin/neck shadow.
-  canvas.drawOval(
-    Rect.fromCenter(
-      center: Offset(fx, fy + 18.0 * s),
-      width: 20.0 * s,
-      height: 6.0 * s,
-    ),
-    Paint()..color = skinDeep.withAlpha(45),
-  );
-  // Blush.
-  for (final side in const [-1.0, 1.0]) {
-    final blushCenter = Offset(fx + side * 10.8 * s, fy + 8.2 * s);
-    canvas.drawOval(
-      Rect.fromCenter(center: blushCenter, width: 7.0 * s, height: 4.0 * s),
-      Paint()..color = blush.withAlpha(55),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: blushCenter, width: 4.0 * s, height: 2.2 * s),
-      Paint()..color = blush.withAlpha(70),
-    );
-  }
-  // Freckles for the bob-hair look; a small beauty mark for long hair.
-  if (style == 2) {
-    final frecklePaint = Paint()..color = skinDeep.withAlpha(135);
+    // Ears.
     for (final side in const [-1.0, 1.0]) {
-      for (final dot in const [
-        [8.4, 7.2],
-        [10.2, 7.0],
-        [11.8, 7.8],
-      ]) {
-        canvas.drawCircle(
-          Offset(fx + side * dot[0] * s, fy + dot[1] * s),
-          0.48 * s,
-          frecklePaint,
-        );
-      }
-    }
-  }
-  if (style == 4) {
-    canvas.drawCircle(
-      Offset(fx + 10.6 * s, fy + 8.8 * s),
-      0.6 * s,
-      Paint()..color = skinDeep.withAlpha(160),
-    );
-  }
-  // Nose bridge highlight.
-  canvas.drawOval(
-    Rect.fromCenter(
-      center: Offset(fx + 1.5 * s, fy + 4.0 * s),
-      width: 1.6 * s,
-      height: 3.2 * s,
-    ),
-    Paint()..color = skinLight.withAlpha(90),
-  );
-  canvas.restore();
-  canvas.drawPath(
-    facePath,
-    Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3 * s
-      ..strokeJoin = StrokeJoin.round,
-  );
-
-  // Eyes.
-  final eyeY = hy + 3.2 * s;
-  final blink = math.sin(idle * 0.9) > 0.985 && stride < 0.2;
-  for (final side in const [-1.0, 1.0]) {
-    final ex = hx + faceShift + side * 7.1 * s;
-    final eyeRect = Rect.fromCenter(
-      center: Offset(ex + 0.5 * s, eyeY),
-      width: 7.4 * s,
-      height: 9.0 * s,
-    );
-    if (blink) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(eyeRect.left, eyeY + 0.4 * s)
-          ..quadraticBezierTo(
-            ex,
-            eyeY + 2.0 * s,
-            eyeRect.right,
-            eyeY + 0.4 * s,
-          ),
+      final ear = Offset(hx + side * 16.8 * s, hy + 2.8 * s);
+      canvas.drawCircle(ear, 3.8 * s, Paint()..color = skinBase);
+      canvas.drawCircle(
+        ear,
+        3.8 * s,
         Paint()
           ..color = ink
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5 * s
-          ..strokeCap = StrokeCap.round,
+          ..strokeWidth = 1.2 * s,
       );
-    } else {
-      canvas.drawOval(eyeRect, Paint()..color = const Color(0xFFFFFCF8));
-      canvas.save();
-      canvas.clipPath(Path()..addOval(eyeRect));
-      // Top shadow inside the eye white.
-      canvas.drawRect(
-        Rect.fromLTWH(eyeRect.left, eyeRect.top, eyeRect.width, 2.2 * s),
-        Paint()..color = const Color(0xFFD9D2CC).withAlpha(90),
-      );
-      // Iris: dark rim, warm body, amber lower crescent.
-      final irisRect = Rect.fromCenter(
-        center: Offset(ex + 0.9 * s, eyeY + 0.5 * s),
-        width: 5.8 * s,
-        height: 7.8 * s,
-      );
-      canvas.drawOval(irisRect, Paint()..color = irisDark);
-      canvas.drawOval(irisRect.deflate(0.55 * s), Paint()..color = irisBase);
       canvas.drawArc(
-        irisRect.deflate(0.9 * s),
-        0.15 * math.pi,
-        0.7 * math.pi,
+        Rect.fromCircle(center: ear, radius: 2.0 * s),
+        side < 0 ? -0.6 : math.pi - 0.9,
+        1.3,
         false,
         Paint()
-          ..color = irisLight
+          ..color = skinShade
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4 * s
-          ..strokeCap = StrokeCap.round,
-      );
-      // Pupil.
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(ex + 0.9 * s, eyeY + 0.8 * s),
-          width: 2.6 * s,
-          height: 3.8 * s,
-        ),
-        Paint()..color = const Color(0xFF1B110C),
-      );
-      // Highlights.
-      canvas.drawCircle(
-        Offset(ex - 0.6 * s, eyeY - 1.8 * s),
-        1.8 * s,
-        Paint()..color = Colors.white,
-      );
-      canvas.drawCircle(
-        Offset(ex + 2.2 * s, eyeY + 2.2 * s),
-        0.85 * s,
-        Paint()..color = Colors.white.withAlpha(220),
-      );
-      canvas.restore();
-      // Eye outline.
-      canvas.drawOval(
-        eyeRect,
-        Paint()
-          ..color = inkSoft
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1 * s,
-      );
-      // Upper lash line.
-      canvas.drawPath(
-        Path()
-          ..moveTo(eyeRect.left - 0.4 * s, eyeY - 1.0 * s)
-          ..quadraticBezierTo(
-            ex,
-            eyeRect.top - 1.0 * s,
-            eyeRect.right + 0.4 * s,
-            eyeY - 1.6 * s,
-          ),
-        Paint()
-          ..color = ink
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.7 * s
-          ..strokeCap = StrokeCap.round,
-      );
-      // Outer lash flick.
-      final outerX = side < 0 ? eyeRect.left : eyeRect.right;
-      canvas.drawLine(
-        Offset(outerX, eyeY - 1.4 * s),
-        Offset(outerX + side * 1.2 * s, eyeY - 2.6 * s),
-        Paint()
-          ..color = ink
           ..strokeWidth = 1.1 * s
           ..strokeCap = StrokeCap.round,
       );
-      // Lower lash.
+      canvas.drawCircle(
+        Offset(ear.dx + side * 0.6 * s, ear.dy + 0.6 * s),
+        0.9 * s,
+        Paint()..color = skinDeep.withAlpha(110),
+      );
+    }
+
+    // Face shape.
+    final fx = hx + faceShift * 0.5;
+    final fy = hy + 0.5 * s;
+    final facePath = Path()
+      ..moveTo(fx - 16.5 * s, fy - 2.0 * s)
+      ..cubicTo(
+        fx - 17.2 * s,
+        fy - 13.0 * s,
+        fx - 9.0 * s,
+        fy - 18.5 * s,
+        fx,
+        fy - 18.5 * s,
+      )
+      ..cubicTo(
+        fx + 9.0 * s,
+        fy - 18.5 * s,
+        fx + 17.2 * s,
+        fy - 13.0 * s,
+        fx + 16.5 * s,
+        fy - 2.0 * s,
+      )
+      ..cubicTo(
+        fx + 17.2 * s,
+        fy + 7.5 * s,
+        fx + 13.5 * s,
+        fy + 15.0 * s,
+        fx + 6.0 * s,
+        fy + 18.0 * s,
+      )
+      ..quadraticBezierTo(fx, fy + 20.0 * s, fx - 6.0 * s, fy + 18.0 * s)
+      ..cubicTo(
+        fx - 13.5 * s,
+        fy + 15.0 * s,
+        fx - 17.2 * s,
+        fy + 7.5 * s,
+        fx - 16.5 * s,
+        fy - 2.0 * s,
+      )
+      ..close();
+    canvas.drawPath(facePath, Paint()..color = skinBase);
+    canvas.save();
+    canvas.clipPath(facePath);
+    // Forehead shadow under the fringe.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(fx, fy - 11.0 * s),
+        width: 33.0 * s,
+        height: 12.0 * s,
+      ),
+      Paint()..color = skinShade.withAlpha(55),
+    );
+    // Soft side shading.
+    for (final side in const [-1.0, 1.0]) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(fx + side * 14.0 * s, fy + 6.0 * s),
+          width: 6.0 * s,
+          height: 13.0 * s,
+        ),
+        Paint()..color = skinShade.withAlpha(45),
+      );
+    }
+    // Chin/neck shadow.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(fx, fy + 18.0 * s),
+        width: 20.0 * s,
+        height: 6.0 * s,
+      ),
+      Paint()..color = skinDeep.withAlpha(45),
+    );
+    // Blush.
+    for (final side in const [-1.0, 1.0]) {
+      final blushCenter = Offset(fx + side * 10.8 * s, fy + 8.2 * s);
+      canvas.drawOval(
+        Rect.fromCenter(center: blushCenter, width: 7.0 * s, height: 4.0 * s),
+        Paint()..color = blush.withAlpha(55),
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: blushCenter, width: 4.0 * s, height: 2.2 * s),
+        Paint()..color = blush.withAlpha(70),
+      );
+    }
+    // Freckles for the bob-hair look; a small beauty mark for long hair.
+    if (style == 2) {
+      final frecklePaint = Paint()..color = skinDeep.withAlpha(135);
+      for (final side in const [-1.0, 1.0]) {
+        for (final dot in const [
+          [8.4, 7.2],
+          [10.2, 7.0],
+          [11.8, 7.8],
+        ]) {
+          canvas.drawCircle(
+            Offset(fx + side * dot[0] * s, fy + dot[1] * s),
+            0.48 * s,
+            frecklePaint,
+          );
+        }
+      }
+    }
+    if (style == 4) {
+      canvas.drawCircle(
+        Offset(fx + 10.6 * s, fy + 8.8 * s),
+        0.6 * s,
+        Paint()..color = skinDeep.withAlpha(160),
+      );
+    }
+    // Nose bridge highlight.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(fx + 1.5 * s, fy + 4.0 * s),
+        width: 1.6 * s,
+        height: 3.2 * s,
+      ),
+      Paint()..color = skinLight.withAlpha(90),
+    );
+    canvas.restore();
+    canvas.drawPath(
+      facePath,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3 * s
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Eyes.
+    final eyeY = hy + 3.2 * s;
+    final blink = math.sin(idle * 0.9) > 0.985 && stride < 0.2;
+    for (final side in const [-1.0, 1.0]) {
+      final ex = hx + faceShift + side * 7.1 * s;
+      final eyeRect = Rect.fromCenter(
+        center: Offset(ex + 0.5 * s, eyeY),
+        width: 7.4 * s,
+        height: 9.0 * s,
+      );
+      if (collapsed > 0.45 || blink) {
+        final closed = collapsed > 0.45;
+        canvas.drawPath(
+          Path()
+            ..moveTo(eyeRect.left, eyeY + 0.4 * s)
+            ..quadraticBezierTo(
+              ex,
+              eyeY + (closed ? 2.5 : 2.0) * s,
+              eyeRect.right,
+              eyeY + 0.4 * s,
+            ),
+          Paint()
+            ..color = ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (closed ? 1.7 : 1.5) * s
+            ..strokeCap = StrokeCap.round,
+        );
+      } else {
+        canvas.drawOval(eyeRect, Paint()..color = const Color(0xFFFFFCF8));
+        canvas.save();
+        canvas.clipPath(Path()..addOval(eyeRect));
+        // Top shadow inside the eye white.
+        canvas.drawRect(
+          Rect.fromLTWH(eyeRect.left, eyeRect.top, eyeRect.width, 2.2 * s),
+          Paint()..color = const Color(0xFFD9D2CC).withAlpha(90),
+        );
+        // Iris: dark rim, warm body, amber lower crescent.
+        final irisRect = Rect.fromCenter(
+          center: Offset(ex + 0.9 * s, eyeY + 0.5 * s),
+          width: 5.8 * s,
+          height: 7.8 * s,
+        );
+        canvas.drawOval(irisRect, Paint()..color = irisDark);
+        canvas.drawOval(irisRect.deflate(0.55 * s), Paint()..color = irisBase);
+        canvas.drawArc(
+          irisRect.deflate(0.9 * s),
+          0.15 * math.pi,
+          0.7 * math.pi,
+          false,
+          Paint()
+            ..color = irisLight
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4 * s
+            ..strokeCap = StrokeCap.round,
+        );
+        // Pupil.
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(ex + 0.9 * s, eyeY + 0.8 * s),
+            width: 2.6 * s,
+            height: 3.8 * s,
+          ),
+          Paint()..color = const Color(0xFF1B110C),
+        );
+        // Highlights.
+        canvas.drawCircle(
+          Offset(ex - 0.6 * s, eyeY - 1.8 * s),
+          1.8 * s,
+          Paint()..color = Colors.white,
+        );
+        canvas.drawCircle(
+          Offset(ex + 2.2 * s, eyeY + 2.2 * s),
+          0.85 * s,
+          Paint()..color = Colors.white.withAlpha(220),
+        );
+        canvas.restore();
+        // Eye outline.
+        canvas.drawOval(
+          eyeRect,
+          Paint()
+            ..color = inkSoft
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.1 * s,
+        );
+        // Upper lash line.
+        canvas.drawPath(
+          Path()
+            ..moveTo(eyeRect.left - 0.4 * s, eyeY - 1.0 * s)
+            ..quadraticBezierTo(
+              ex,
+              eyeRect.top - 1.0 * s,
+              eyeRect.right + 0.4 * s,
+              eyeY - 1.6 * s,
+            ),
+          Paint()
+            ..color = ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.7 * s
+            ..strokeCap = StrokeCap.round,
+        );
+        // Outer lash flick.
+        final outerX = side < 0 ? eyeRect.left : eyeRect.right;
+        canvas.drawLine(
+          Offset(outerX, eyeY - 1.4 * s),
+          Offset(outerX + side * 1.2 * s, eyeY - 2.6 * s),
+          Paint()
+            ..color = ink
+            ..strokeWidth = 1.1 * s
+            ..strokeCap = StrokeCap.round,
+        );
+        // Lower lash.
+        canvas.drawArc(
+          eyeRect.inflate(0.2 * s),
+          0.15 * math.pi,
+          0.7 * math.pi,
+          false,
+          Paint()
+            ..color = inkSoft.withAlpha(150)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.7 * s
+            ..strokeCap = StrokeCap.round,
+        );
+        // Eyelid crease.
+        canvas.drawArc(
+          Rect.fromCenter(
+            center: Offset(ex + 0.4 * s, eyeY - 2.4 * s),
+            width: 7.8 * s,
+            height: 4.2 * s,
+          ),
+          math.pi * 1.12,
+          math.pi * 0.76,
+          false,
+          Paint()
+            ..color = skinDeep.withAlpha(120)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.8 * s
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+
+    // Nose.
+    canvas.drawArc(
+      Rect.fromCenter(
+        center: Offset(hx + faceShift + 1.0 * s, hy + 8.2 * s),
+        width: 2.4 * s,
+        height: 2.0 * s,
+      ),
+      math.pi * 0.2,
+      math.pi * 0.65,
+      false,
+      Paint()
+        ..color = skinDeep.withAlpha(170)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9 * s
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      Offset(hx + faceShift + 0.4 * s, hy + 8.0 * s),
+      0.5 * s,
+      Paint()..color = skinLight.withAlpha(180),
+    );
+
+    // Mouth.
+    final mouthCx = hx + faceShift + 0.8 * s;
+    final mouthCy = hy + 12.8 * s;
+    if (smileStyle == 1) {
+      // Gentle closed smile.
+      canvas.drawPath(
+        Path()
+          ..moveTo(mouthCx - 2.8 * s, mouthCy - 0.2 * s)
+          ..quadraticBezierTo(
+            mouthCx,
+            mouthCy + 2.2 * s,
+            mouthCx + 2.8 * s,
+            mouthCy - 0.2 * s,
+          ),
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2 * s
+          ..strokeCap = StrokeCap.round,
+      );
       canvas.drawArc(
-        eyeRect.inflate(0.2 * s),
+        Rect.fromCenter(
+          center: Offset(mouthCx, mouthCy + 1.8 * s),
+          width: 3.6 * s,
+          height: 1.8 * s,
+        ),
         0.15 * math.pi,
         0.7 * math.pi,
         false,
         Paint()
-          ..color = inkSoft.withAlpha(150)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.7 * s
-          ..strokeCap = StrokeCap.round,
-      );
-      // Eyelid crease.
-      canvas.drawArc(
-        Rect.fromCenter(
-          center: Offset(ex + 0.4 * s, eyeY - 2.4 * s),
-          width: 7.8 * s,
-          height: 4.2 * s,
-        ),
-        math.pi * 1.12,
-        math.pi * 0.76,
-        false,
-        Paint()
-          ..color = skinDeep.withAlpha(120)
+          ..color = skinDeep.withAlpha(130)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.8 * s
           ..strokeCap = StrokeCap.round,
       );
-    }
-  }
-
-  // Nose.
-  canvas.drawArc(
-    Rect.fromCenter(
-      center: Offset(hx + faceShift + 1.0 * s, hy + 8.2 * s),
-      width: 2.4 * s,
-      height: 2.0 * s,
-    ),
-    math.pi * 0.2,
-    math.pi * 0.65,
-    false,
-    Paint()
-      ..color = skinDeep.withAlpha(170)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9 * s
-      ..strokeCap = StrokeCap.round,
-  );
-  canvas.drawCircle(
-    Offset(hx + faceShift + 0.4 * s, hy + 8.0 * s),
-    0.5 * s,
-    Paint()..color = skinLight.withAlpha(180),
-  );
-
-  // Mouth.
-  final mouthCx = hx + faceShift + 0.8 * s;
-  final mouthCy = hy + 12.8 * s;
-  if (smileStyle == 1) {
-    // Gentle closed smile.
-    canvas.drawPath(
-      Path()
-        ..moveTo(mouthCx - 2.8 * s, mouthCy - 0.2 * s)
+    } else {
+      final mouthW = smileStyle == 2 ? 5.2 * s : 6.8 * s;
+      final mouthH = smileStyle == 2 ? 3.3 * s : 4.6 * s;
+      final mouthRect = Rect.fromCenter(
+        center: Offset(mouthCx, mouthCy),
+        width: mouthW,
+        height: mouthH,
+      );
+      final mouthPath = Path()
+        ..moveTo(mouthRect.left, mouthRect.top + 0.5 * s)
         ..quadraticBezierTo(
           mouthCx,
-          mouthCy + 2.2 * s,
-          mouthCx + 2.8 * s,
-          mouthCy - 0.2 * s,
-        ),
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2 * s
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: Offset(mouthCx, mouthCy + 1.8 * s),
-        width: 3.6 * s,
-        height: 1.8 * s,
-      ),
-      0.15 * math.pi,
-      0.7 * math.pi,
-      false,
-      Paint()
-        ..color = skinDeep.withAlpha(130)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8 * s
-        ..strokeCap = StrokeCap.round,
-    );
-  } else {
-    final mouthW = smileStyle == 2 ? 5.2 * s : 6.8 * s;
-    final mouthH = smileStyle == 2 ? 3.3 * s : 4.6 * s;
-    final mouthRect = Rect.fromCenter(
-      center: Offset(mouthCx, mouthCy),
-      width: mouthW,
-      height: mouthH,
-    );
-    final mouthPath = Path()
-      ..moveTo(mouthRect.left, mouthRect.top + 0.5 * s)
-      ..quadraticBezierTo(
-        mouthCx,
-        mouthRect.top - 0.4 * s,
-        mouthRect.right,
-        mouthRect.top + 0.5 * s,
-      )
-      ..quadraticBezierTo(
-        mouthCx + mouthW * 0.44,
-        mouthRect.bottom,
-        mouthCx,
-        mouthRect.bottom,
-      )
-      ..quadraticBezierTo(
-        mouthCx - mouthW * 0.44,
-        mouthRect.bottom,
-        mouthRect.left,
-        mouthRect.top + 0.5 * s,
-      )
-      ..close();
-    canvas.drawPath(mouthPath, Paint()..color = const Color(0xFF6E2A27));
-    canvas.save();
-    canvas.clipPath(mouthPath);
-    // Tongue.
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(mouthCx + 0.2 * s, mouthRect.bottom - 0.4 * s),
-        width: mouthW * 0.68,
-        height: mouthH * 0.62,
-      ),
-      Paint()..color = const Color(0xFFF08F8F),
-    );
-    // Upper teeth strip.
-    canvas.drawRect(
-      Rect.fromLTRB(
-        mouthRect.left,
-        mouthRect.top,
-        mouthRect.right,
-        mouthRect.top + 1.1 * s,
-      ),
-      Paint()..color = const Color(0xFFFFFBF4),
-    );
-    canvas.restore();
-    canvas.drawPath(
-      mouthPath,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0 * s
-        ..strokeJoin = StrokeJoin.round,
-    );
-    // Lower lip highlight.
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: Offset(mouthCx, mouthRect.bottom + 0.2 * s),
-        width: mouthW * 0.55,
-        height: 1.6 * s,
-      ),
-      0.15 * math.pi,
-      0.7 * math.pi,
-      false,
-      Paint()
-        ..color = skinLight.withAlpha(150)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.7 * s
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  // ---- Front hair --------------------------------------------------------
-  void fillHair(Path path, {Color? color}) {
-    canvas.drawPath(path, Paint()..color = color ?? hairBase);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = inkSoft
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2 * s
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  void hairHighlight(
-    Offset from,
-    Offset control,
-    Offset to, {
-    double width = 1.3,
-  }) {
-    canvas.drawPath(
-      Path()
-        ..moveTo(from.dx, from.dy)
-        ..quadraticBezierTo(control.dx, control.dy, to.dx, to.dy),
-      Paint()
-        ..color = hairLight.withAlpha(175)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width * s
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  switch (style) {
-    case 1:
-      // Neat side-part: smooth crown and a swept fringe.
-      final crown = Path()
-        ..moveTo(hx - 18.0 * s, hy - 1.0 * s)
-        ..cubicTo(
-          hx - 20.5 * s,
-          hy - 12.0 * s,
-          hx - 10.0 * s,
-          hy - 20.5 * s,
-          hx,
-          hy - 20.0 * s,
-        )
-        ..cubicTo(
-          hx + 11.0 * s,
-          hy - 21.0 * s,
-          hx + 21.0 * s,
-          hy - 12.0 * s,
-          hx + 18.0 * s,
-          hy - 1.5 * s,
-        )
-        ..lineTo(hx + 15.5 * s, hy + 2.0 * s)
-        ..lineTo(hx + 14.5 * s, hy + 6.5 * s)
-        ..lineTo(hx + 12.0 * s, hy + 1.5 * s)
-        ..quadraticBezierTo(
-          hx + 10.0 * s,
-          hy - 4.0 * s,
-          hx + 4.0 * s,
-          hy - 5.5 * s,
+          mouthRect.top - 0.4 * s,
+          mouthRect.right,
+          mouthRect.top + 0.5 * s,
         )
         ..quadraticBezierTo(
-          hx - 2.0 * s,
-          hy - 7.0 * s,
-          hx - 8.0 * s,
-          hy - 2.0 * s,
+          mouthCx + mouthW * 0.44,
+          mouthRect.bottom,
+          mouthCx,
+          mouthRect.bottom,
         )
         ..quadraticBezierTo(
-          hx - 12.0 * s,
-          hy + 1.0 * s,
-          hx - 15.0 * s,
-          hy + 5.5 * s,
-        )
-        ..lineTo(hx - 16.0 * s, hy + 1.0 * s)
-        ..close();
-      fillHair(crown);
-      hairHighlight(
-        Offset(hx - 8.0 * s, hy - 14.0 * s),
-        Offset(hx + 2.0 * s, hy - 17.0 * s),
-        Offset(hx + 12.0 * s, hy - 10.0 * s),
-        width: 1.6,
-      );
-      hairHighlight(
-        Offset(hx - 4.0 * s, hy - 9.0 * s),
-        Offset(hx + 4.0 * s, hy - 10.0 * s),
-        Offset(hx + 10.0 * s, hy - 5.0 * s),
-        width: 1.1,
-      );
-      break;
-    case 2:
-      // Bob: straight-ish bangs and side locks to the jaw.
-      final crown = Path()
-        ..moveTo(hx - 18.5 * s, hy - 1.0 * s)
-        ..cubicTo(
-          hx - 21.0 * s,
-          hy - 12.0 * s,
-          hx - 10.0 * s,
-          hy - 21.0 * s,
-          hx,
-          hy - 20.5 * s,
-        )
-        ..cubicTo(
-          hx + 11.0 * s,
-          hy - 21.0 * s,
-          hx + 21.0 * s,
-          hy - 12.0 * s,
-          hx + 18.5 * s,
-          hy - 1.0 * s,
-        )
-        ..lineTo(hx + 17.0 * s, hy + 12.0 * s)
-        ..quadraticBezierTo(
-          hx + 14.0 * s,
-          hy + 14.0 * s,
-          hx + 12.5 * s,
-          hy + 10.0 * s,
-        )
-        ..lineTo(hx + 12.0 * s, hy + 1.0 * s)
-        ..quadraticBezierTo(
-          hx + 10.0 * s,
-          hy - 3.0 * s,
-          hx + 7.0 * s,
-          hy - 1.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 6.0 * s,
-          hy - 4.0 * s,
-          hx + 3.0 * s,
-          hy - 1.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 1.0 * s,
-          hy - 4.0 * s,
-          hx - 2.0 * s,
-          hy - 1.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 4.0 * s,
-          hy - 4.0 * s,
-          hx - 7.0 * s,
-          hy - 1.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 9.0 * s,
-          hy - 3.0 * s,
-          hx - 12.0 * s,
-          hy + 1.0 * s,
-        )
-        ..lineTo(hx - 12.5 * s, hy + 10.0 * s)
-        ..quadraticBezierTo(
-          hx - 14.0 * s,
-          hy + 14.0 * s,
-          hx - 17.0 * s,
-          hy + 12.0 * s,
+          mouthCx - mouthW * 0.44,
+          mouthRect.bottom,
+          mouthRect.left,
+          mouthRect.top + 0.5 * s,
         )
         ..close();
-      fillHair(crown);
-      hairHighlight(
-        Offset(hx - 10.0 * s, hy - 13.0 * s),
-        Offset(hx, hy - 17.0 * s),
-        Offset(hx + 10.0 * s, hy - 12.0 * s),
-        width: 1.6,
-      );
-      // Hair clip.
+      canvas.drawPath(mouthPath, Paint()..color = const Color(0xFF6E2A27));
       canvas.save();
-      canvas.translate(hx + 12.5 * s, hy - 4.0 * s);
-      canvas.rotate(-0.35);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset.zero, width: 4.2 * s, height: 1.8 * s),
-          Radius.circular(0.9 * s),
+      canvas.clipPath(mouthPath);
+      // Tongue.
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(mouthCx + 0.2 * s, mouthRect.bottom - 0.4 * s),
+          width: mouthW * 0.68,
+          height: mouthH * 0.62,
         ),
-        Paint()..color = accent,
+        Paint()..color = const Color(0xFFF08F8F),
+      );
+      // Upper teeth strip.
+      canvas.drawRect(
+        Rect.fromLTRB(
+          mouthRect.left,
+          mouthRect.top,
+          mouthRect.right,
+          mouthRect.top + 1.1 * s,
+        ),
+        Paint()..color = const Color(0xFFFFFBF4),
       );
       canvas.restore();
-      break;
-    case 3:
-      // Bun: center-parted bangs and side strands.
-      final crown = Path()
-        ..moveTo(hx - 18.0 * s, hy - 1.0 * s)
-        ..cubicTo(
-          hx - 20.5 * s,
-          hy - 12.0 * s,
-          hx - 10.0 * s,
-          hy - 20.5 * s,
-          hx,
-          hy - 20.0 * s,
-        )
-        ..cubicTo(
-          hx + 11.0 * s,
-          hy - 21.0 * s,
-          hx + 21.0 * s,
-          hy - 12.0 * s,
-          hx + 18.0 * s,
-          hy - 1.5 * s,
-        )
-        ..lineTo(hx + 15.5 * s, hy + 2.0 * s)
-        ..lineTo(hx + 14.5 * s, hy + 7.0 * s)
-        ..lineTo(hx + 12.0 * s, hy + 1.5 * s)
-        ..quadraticBezierTo(
-          hx + 8.0 * s,
-          hy - 5.0 * s,
-          hx + 1.0 * s,
-          hy - 7.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 3.0 * s,
-          hy - 3.0 * s,
-          hx + 1.5 * s,
-          hy + 0.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 2.0 * s,
-          hy - 4.0 * s,
-          hx - 1.0 * s,
-          hy - 7.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 8.0 * s,
-          hy - 5.0 * s,
-          hx - 12.0 * s,
-          hy + 1.5 * s,
-        )
-        ..lineTo(hx - 14.5 * s, hy + 7.0 * s)
-        ..lineTo(hx - 15.5 * s, hy + 2.0 * s)
-        ..close();
-      fillHair(crown);
-      hairHighlight(
-        Offset(hx - 9.0 * s, hy - 14.0 * s),
-        Offset(hx - 2.0 * s, hy - 17.0 * s),
-        Offset(hx + 6.0 * s, hy - 14.0 * s),
-        width: 1.5,
+      canvas.drawPath(
+        mouthPath,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 * s
+          ..strokeJoin = StrokeJoin.round,
       );
-      // Small earrings.
-      for (final side in const [-1.0, 1.0]) {
-        canvas.drawCircle(
-          Offset(hx + side * 17.0 * s, hy + 7.2 * s),
-          1.1 * s,
-          Paint()..color = accent,
-        );
-      }
-      break;
-    case 4:
-      // Long hair: center-parted fringe and long side locks.
-      final crown = Path()
-        ..moveTo(hx - 18.5 * s, hy - 1.0 * s)
-        ..cubicTo(
-          hx - 21.0 * s,
-          hy - 12.0 * s,
-          hx - 10.0 * s,
-          hy - 21.0 * s,
-          hx,
-          hy - 20.5 * s,
-        )
-        ..cubicTo(
-          hx + 11.0 * s,
-          hy - 21.0 * s,
-          hx + 21.0 * s,
-          hy - 12.0 * s,
-          hx + 18.5 * s,
-          hy - 1.0 * s,
-        )
-        ..lineTo(hx + 17.0 * s, hy + 16.0 * s)
-        ..quadraticBezierTo(
-          hx + 14.0 * s,
-          hy + 19.0 * s,
-          hx + 12.5 * s,
-          hy + 14.0 * s,
-        )
-        ..lineTo(hx + 12.0 * s, hy + 1.0 * s)
-        ..quadraticBezierTo(
-          hx + 8.0 * s,
-          hy - 5.0 * s,
-          hx + 1.0 * s,
-          hy - 7.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 3.0 * s,
-          hy - 3.0 * s,
-          hx + 1.5 * s,
-          hy + 0.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 2.0 * s,
-          hy - 4.0 * s,
-          hx - 1.0 * s,
-          hy - 7.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 8.0 * s,
-          hy - 5.0 * s,
-          hx - 12.0 * s,
-          hy + 1.0 * s,
-        )
-        ..lineTo(hx - 12.5 * s, hy + 14.0 * s)
-        ..quadraticBezierTo(
-          hx - 14.0 * s,
-          hy + 19.0 * s,
-          hx - 17.0 * s,
-          hy + 16.0 * s,
-        )
-        ..close();
-      fillHair(crown);
-      hairHighlight(
-        Offset(hx - 10.0 * s, hy - 13.0 * s),
-        Offset(hx, hy - 17.0 * s),
-        Offset(hx + 10.0 * s, hy - 12.0 * s),
-        width: 1.6,
+      // Lower lip highlight.
+      canvas.drawArc(
+        Rect.fromCenter(
+          center: Offset(mouthCx, mouthRect.bottom + 0.2 * s),
+          width: mouthW * 0.55,
+          height: 1.6 * s,
+        ),
+        0.15 * math.pi,
+        0.7 * math.pi,
+        false,
+        Paint()
+          ..color = skinLight.withAlpha(150)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.7 * s
+          ..strokeCap = StrokeCap.round,
       );
-      hairHighlight(
-        Offset(hx - 15.0 * s, hy + 2.0 * s),
-        Offset(hx - 15.5 * s, hy + 9.0 * s),
-        Offset(hx - 14.0 * s, hy + 15.0 * s),
-        width: 1.0,
-      );
-      hairHighlight(
-        Offset(hx + 15.0 * s, hy + 2.0 * s),
-        Offset(hx + 15.5 * s, hy + 9.0 * s),
-        Offset(hx + 14.0 * s, hy + 15.0 * s),
-        width: 1.0,
-      );
-      break;
-    default:
-      // Messy spiky hair: layered crown, feathered bangs and stray tufts.
-      final crown = Path()
-        ..moveTo(hx - 18.0 * s, hy - 2.0 * s)
-        ..cubicTo(
-          hx - 20.5 * s,
-          hy - 13.0 * s,
-          hx - 9.0 * s,
-          hy - 21.5 * s,
-          hx + 1.0 * s,
-          hy - 20.0 * s,
-        )
-        ..cubicTo(
-          hx + 12.0 * s,
-          hy - 21.5 * s,
-          hx + 20.5 * s,
-          hy - 13.0 * s,
-          hx + 18.0 * s,
-          hy - 2.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 12.0 * s,
-          hy - 8.0 * s,
-          hx + 6.0 * s,
-          hy - 7.0 * s,
-        )
-        ..quadraticBezierTo(hx, hy - 6.5 * s, hx - 6.0 * s, hy - 7.5 * s)
-        ..quadraticBezierTo(
-          hx - 12.0 * s,
-          hy - 8.0 * s,
-          hx - 18.0 * s,
-          hy - 2.0 * s,
-        )
-        ..close();
-      fillHair(crown);
+    }
 
-      // Feathered fringe locks with small gaps that show the forehead.
-      final lockA = Path()
-        ..moveTo(hx + 11.0 * s, hy - 9.0 * s)
-        ..quadraticBezierTo(
-          hx + 14.5 * s,
-          hy - 3.0 * s,
-          hx + 13.0 * s,
-          hy + 1.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 9.5 * s,
-          hy - 4.0 * s,
-          hx + 6.0 * s,
-          hy - 7.0 * s,
-        )
-        ..close();
-      fillHair(lockA);
-      final lockB = Path()
-        ..moveTo(hx + 5.5 * s, hy - 10.0 * s)
-        ..quadraticBezierTo(
-          hx + 8.0 * s,
-          hy - 4.0 * s,
-          hx + 6.5 * s,
-          hy + 2.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 3.0 * s,
-          hy - 4.0 * s,
-          hx + 1.0 * s,
-          hy - 7.5 * s,
-        )
-        ..close();
-      fillHair(lockB);
-      final lockC = Path()
-        ..moveTo(hx + 0.5 * s, hy - 10.5 * s)
-        ..quadraticBezierTo(
-          hx + 2.5 * s,
-          hy - 4.0 * s,
-          hx + 1.0 * s,
-          hy + 3.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 2.5 * s,
-          hy - 4.0 * s,
-          hx - 4.5 * s,
-          hy - 7.5 * s,
-        )
-        ..close();
-      fillHair(lockC);
-      final lockD = Path()
-        ..moveTo(hx - 5.0 * s, hy - 10.0 * s)
-        ..quadraticBezierTo(
-          hx - 4.0 * s,
-          hy - 4.0 * s,
-          hx - 5.5 * s,
-          hy + 1.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 8.0 * s,
-          hy - 4.0 * s,
-          hx - 9.5 * s,
-          hy - 6.5 * s,
-        )
-        ..close();
-      fillHair(lockD);
-      final lockE = Path()
-        ..moveTo(hx - 10.0 * s, hy - 9.0 * s)
-        ..quadraticBezierTo(
-          hx - 12.0 * s,
-          hy - 3.0 * s,
-          hx - 13.5 * s,
-          hy + 2.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 14.5 * s,
-          hy - 4.0 * s,
-          hx - 14.5 * s,
-          hy - 6.0 * s,
-        )
-        ..close();
-      fillHair(lockE);
+    // ---- Front hair --------------------------------------------------------
+    void fillHair(Path path, {Color? color}) {
+      canvas.drawPath(path, Paint()..color = color ?? hairBase);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = inkSoft
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2 * s
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
 
-      // Sideburn locks in front of the ears.
-      for (final side in const [-1.0, 1.0]) {
-        final sideburn = Path()
-          ..moveTo(hx + side * 17.0 * s, hy - 2.0 * s)
+    void hairHighlight(
+      Offset from,
+      Offset control,
+      Offset to, {
+      double width = 1.3,
+    }) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(from.dx, from.dy)
+          ..quadraticBezierTo(control.dx, control.dy, to.dx, to.dy),
+        Paint()
+          ..color = hairLight.withAlpha(175)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width * s
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    switch (style) {
+      case 1:
+        // Neat side-part: smooth crown and a swept fringe.
+        final crown = Path()
+          ..moveTo(hx - 18.0 * s, hy - 1.0 * s)
+          ..cubicTo(
+            hx - 20.5 * s,
+            hy - 12.0 * s,
+            hx - 10.0 * s,
+            hy - 20.5 * s,
+            hx,
+            hy - 20.0 * s,
+          )
+          ..cubicTo(
+            hx + 11.0 * s,
+            hy - 21.0 * s,
+            hx + 21.0 * s,
+            hy - 12.0 * s,
+            hx + 18.0 * s,
+            hy - 1.5 * s,
+          )
+          ..lineTo(hx + 15.5 * s, hy + 2.0 * s)
+          ..lineTo(hx + 14.5 * s, hy + 6.5 * s)
+          ..lineTo(hx + 12.0 * s, hy + 1.5 * s)
           ..quadraticBezierTo(
-            hx + side * 17.5 * s,
-            hy + 4.0 * s,
-            hx + side * 15.5 * s,
-            hy + 8.5 * s,
+            hx + 10.0 * s,
+            hy - 4.0 * s,
+            hx + 4.0 * s,
+            hy - 5.5 * s,
           )
           ..quadraticBezierTo(
-            hx + side * 14.5 * s,
-            hy + 3.0 * s,
-            hx + side * 14.0 * s,
+            hx - 2.0 * s,
+            hy - 7.0 * s,
+            hx - 8.0 * s,
+            hy - 2.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 12.0 * s,
+            hy + 1.0 * s,
+            hx - 15.0 * s,
+            hy + 5.5 * s,
+          )
+          ..lineTo(hx - 16.0 * s, hy + 1.0 * s)
+          ..close();
+        fillHair(crown);
+        hairHighlight(
+          Offset(hx - 8.0 * s, hy - 14.0 * s),
+          Offset(hx + 2.0 * s, hy - 17.0 * s),
+          Offset(hx + 12.0 * s, hy - 10.0 * s),
+          width: 1.6,
+        );
+        hairHighlight(
+          Offset(hx - 4.0 * s, hy - 9.0 * s),
+          Offset(hx + 4.0 * s, hy - 10.0 * s),
+          Offset(hx + 10.0 * s, hy - 5.0 * s),
+          width: 1.1,
+        );
+        break;
+      case 2:
+        // Bob: straight-ish bangs and side locks to the jaw.
+        final crown = Path()
+          ..moveTo(hx - 18.5 * s, hy - 1.0 * s)
+          ..cubicTo(
+            hx - 21.0 * s,
+            hy - 12.0 * s,
+            hx - 10.0 * s,
+            hy - 21.0 * s,
+            hx,
+            hy - 20.5 * s,
+          )
+          ..cubicTo(
+            hx + 11.0 * s,
+            hy - 21.0 * s,
+            hx + 21.0 * s,
+            hy - 12.0 * s,
+            hx + 18.5 * s,
             hy - 1.0 * s,
           )
+          ..lineTo(hx + 17.0 * s, hy + 12.0 * s)
+          ..quadraticBezierTo(
+            hx + 14.0 * s,
+            hy + 14.0 * s,
+            hx + 12.5 * s,
+            hy + 10.0 * s,
+          )
+          ..lineTo(hx + 12.0 * s, hy + 1.0 * s)
+          ..quadraticBezierTo(
+            hx + 10.0 * s,
+            hy - 3.0 * s,
+            hx + 7.0 * s,
+            hy - 1.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 6.0 * s,
+            hy - 4.0 * s,
+            hx + 3.0 * s,
+            hy - 1.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 1.0 * s,
+            hy - 4.0 * s,
+            hx - 2.0 * s,
+            hy - 1.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 4.0 * s,
+            hy - 4.0 * s,
+            hx - 7.0 * s,
+            hy - 1.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 9.0 * s,
+            hy - 3.0 * s,
+            hx - 12.0 * s,
+            hy + 1.0 * s,
+          )
+          ..lineTo(hx - 12.5 * s, hy + 10.0 * s)
+          ..quadraticBezierTo(
+            hx - 14.0 * s,
+            hy + 14.0 * s,
+            hx - 17.0 * s,
+            hy + 12.0 * s,
+          )
           ..close();
-        fillHair(sideburn);
-      }
-
-      // Small stray tufts on the crown.
-      final tufts = Path()
-        ..moveTo(hx - 8.0 * s, hy - 18.0 * s)
-        ..quadraticBezierTo(
-          hx - 10.5 * s,
-          hy - 21.0 * s,
-          hx - 11.0 * s,
-          hy - 22.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx - 7.0 * s,
-          hy - 20.0 * s,
-          hx - 3.5 * s,
-          hy - 19.5 * s,
-        )
-        ..close()
-        ..moveTo(hx + 1.0 * s, hy - 19.5 * s)
-        ..quadraticBezierTo(
-          hx + 3.0 * s,
-          hy - 22.0 * s,
-          hx + 5.5 * s,
-          hy - 23.5 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 5.5 * s,
-          hy - 20.0 * s,
-          hx + 8.0 * s,
-          hy - 18.5 * s,
-        )
-        ..close()
-        ..moveTo(hx + 9.5 * s, hy - 17.0 * s)
-        ..quadraticBezierTo(
-          hx + 12.5 * s,
-          hy - 19.0 * s,
-          hx + 14.5 * s,
-          hy - 19.0 * s,
-        )
-        ..quadraticBezierTo(
-          hx + 13.0 * s,
-          hy - 16.0 * s,
-          hx + 13.5 * s,
-          hy - 13.5 * s,
-        )
-        ..close();
-      fillHair(tufts);
-
-      // Glossy highlights that follow the hair flow.
-      hairHighlight(
-        Offset(hx - 9.0 * s, hy - 14.0 * s),
-        Offset(hx - 1.0 * s, hy - 18.0 * s),
-        Offset(hx + 9.0 * s, hy - 14.0 * s),
-        width: 1.5,
-      );
-      hairHighlight(
-        Offset(hx + 3.0 * s, hy - 9.0 * s),
-        Offset(hx + 4.5 * s, hy - 6.0 * s),
-        Offset(hx + 4.0 * s, hy - 2.0 * s),
-        width: 0.9,
-      );
-      hairHighlight(
-        Offset(hx + 10.0 * s, hy - 8.0 * s),
-        Offset(hx + 11.5 * s, hy - 4.0 * s),
-        Offset(hx + 11.0 * s, hy - 1.0 * s),
-        width: 0.9,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(hx - 12.0 * s, hy - 8.0 * s)
+        fillHair(crown);
+        hairHighlight(
+          Offset(hx - 10.0 * s, hy - 13.0 * s),
+          Offset(hx, hy - 17.0 * s),
+          Offset(hx + 10.0 * s, hy - 12.0 * s),
+          width: 1.6,
+        );
+        // Hair clip.
+        canvas.save();
+        canvas.translate(hx + 12.5 * s, hy - 4.0 * s);
+        canvas.rotate(-0.35);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset.zero,
+              width: 4.2 * s,
+              height: 1.8 * s,
+            ),
+            Radius.circular(0.9 * s),
+          ),
+          Paint()..color = accent,
+        );
+        canvas.restore();
+        break;
+      case 3:
+        // Bun: center-parted bangs and side strands.
+        final crown = Path()
+          ..moveTo(hx - 18.0 * s, hy - 1.0 * s)
+          ..cubicTo(
+            hx - 20.5 * s,
+            hy - 12.0 * s,
+            hx - 10.0 * s,
+            hy - 20.5 * s,
+            hx,
+            hy - 20.0 * s,
+          )
+          ..cubicTo(
+            hx + 11.0 * s,
+            hy - 21.0 * s,
+            hx + 21.0 * s,
+            hy - 12.0 * s,
+            hx + 18.0 * s,
+            hy - 1.5 * s,
+          )
+          ..lineTo(hx + 15.5 * s, hy + 2.0 * s)
+          ..lineTo(hx + 14.5 * s, hy + 7.0 * s)
+          ..lineTo(hx + 12.0 * s, hy + 1.5 * s)
+          ..quadraticBezierTo(
+            hx + 8.0 * s,
+            hy - 5.0 * s,
+            hx + 1.0 * s,
+            hy - 7.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 3.0 * s,
+            hy - 3.0 * s,
+            hx + 1.5 * s,
+            hy + 0.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 2.0 * s,
+            hy - 4.0 * s,
+            hx - 1.0 * s,
+            hy - 7.0 * s,
+          )
           ..quadraticBezierTo(
             hx - 8.0 * s,
-            hy - 11.0 * s,
-            hx - 4.0 * s,
-            hy - 11.0 * s,
-          ),
-        Paint()
-          ..color = hairDark.withAlpha(150)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0 * s
-          ..strokeCap = StrokeCap.round,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(hx + 7.0 * s, hy - 10.0 * s)
+            hy - 5.0 * s,
+            hx - 12.0 * s,
+            hy + 1.5 * s,
+          )
+          ..lineTo(hx - 14.5 * s, hy + 7.0 * s)
+          ..lineTo(hx - 15.5 * s, hy + 2.0 * s)
+          ..close();
+        fillHair(crown);
+        hairHighlight(
+          Offset(hx - 9.0 * s, hy - 14.0 * s),
+          Offset(hx - 2.0 * s, hy - 17.0 * s),
+          Offset(hx + 6.0 * s, hy - 14.0 * s),
+          width: 1.5,
+        );
+        // Small earrings.
+        for (final side in const [-1.0, 1.0]) {
+          canvas.drawCircle(
+            Offset(hx + side * 17.0 * s, hy + 7.2 * s),
+            1.1 * s,
+            Paint()..color = accent,
+          );
+        }
+        break;
+      case 4:
+        // Long hair: center-parted fringe and long side locks.
+        final crown = Path()
+          ..moveTo(hx - 18.5 * s, hy - 1.0 * s)
+          ..cubicTo(
+            hx - 21.0 * s,
+            hy - 12.0 * s,
+            hx - 10.0 * s,
+            hy - 21.0 * s,
+            hx,
+            hy - 20.5 * s,
+          )
+          ..cubicTo(
+            hx + 11.0 * s,
+            hy - 21.0 * s,
+            hx + 21.0 * s,
+            hy - 12.0 * s,
+            hx + 18.5 * s,
+            hy - 1.0 * s,
+          )
+          ..lineTo(hx + 17.0 * s, hy + 16.0 * s)
+          ..quadraticBezierTo(
+            hx + 14.0 * s,
+            hy + 19.0 * s,
+            hx + 12.5 * s,
+            hy + 14.0 * s,
+          )
+          ..lineTo(hx + 12.0 * s, hy + 1.0 * s)
+          ..quadraticBezierTo(
+            hx + 8.0 * s,
+            hy - 5.0 * s,
+            hx + 1.0 * s,
+            hy - 7.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 3.0 * s,
+            hy - 3.0 * s,
+            hx + 1.5 * s,
+            hy + 0.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 2.0 * s,
+            hy - 4.0 * s,
+            hx - 1.0 * s,
+            hy - 7.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 8.0 * s,
+            hy - 5.0 * s,
+            hx - 12.0 * s,
+            hy + 1.0 * s,
+          )
+          ..lineTo(hx - 12.5 * s, hy + 14.0 * s)
+          ..quadraticBezierTo(
+            hx - 14.0 * s,
+            hy + 19.0 * s,
+            hx - 17.0 * s,
+            hy + 16.0 * s,
+          )
+          ..close();
+        fillHair(crown);
+        hairHighlight(
+          Offset(hx - 10.0 * s, hy - 13.0 * s),
+          Offset(hx, hy - 17.0 * s),
+          Offset(hx + 10.0 * s, hy - 12.0 * s),
+          width: 1.6,
+        );
+        hairHighlight(
+          Offset(hx - 15.0 * s, hy + 2.0 * s),
+          Offset(hx - 15.5 * s, hy + 9.0 * s),
+          Offset(hx - 14.0 * s, hy + 15.0 * s),
+          width: 1.0,
+        );
+        hairHighlight(
+          Offset(hx + 15.0 * s, hy + 2.0 * s),
+          Offset(hx + 15.5 * s, hy + 9.0 * s),
+          Offset(hx + 14.0 * s, hy + 15.0 * s),
+          width: 1.0,
+        );
+        break;
+      default:
+        // Messy spiky hair: layered crown, feathered bangs and stray tufts.
+        final crown = Path()
+          ..moveTo(hx - 18.0 * s, hy - 2.0 * s)
+          ..cubicTo(
+            hx - 20.5 * s,
+            hy - 13.0 * s,
+            hx - 9.0 * s,
+            hy - 21.5 * s,
+            hx + 1.0 * s,
+            hy - 20.0 * s,
+          )
+          ..cubicTo(
+            hx + 12.0 * s,
+            hy - 21.5 * s,
+            hx + 20.5 * s,
+            hy - 13.0 * s,
+            hx + 18.0 * s,
+            hy - 2.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 12.0 * s,
+            hy - 8.0 * s,
+            hx + 6.0 * s,
+            hy - 7.0 * s,
+          )
+          ..quadraticBezierTo(hx, hy - 6.5 * s, hx - 6.0 * s, hy - 7.5 * s)
+          ..quadraticBezierTo(
+            hx - 12.0 * s,
+            hy - 8.0 * s,
+            hx - 18.0 * s,
+            hy - 2.0 * s,
+          )
+          ..close();
+        fillHair(crown);
+
+        // Feathered fringe locks with small gaps that show the forehead.
+        final lockA = Path()
+          ..moveTo(hx + 11.0 * s, hy - 9.0 * s)
+          ..quadraticBezierTo(
+            hx + 14.5 * s,
+            hy - 3.0 * s,
+            hx + 13.0 * s,
+            hy + 1.0 * s,
+          )
           ..quadraticBezierTo(
             hx + 9.5 * s,
+            hy - 4.0 * s,
+            hx + 6.0 * s,
+            hy - 7.0 * s,
+          )
+          ..close();
+        fillHair(lockA);
+        final lockB = Path()
+          ..moveTo(hx + 5.5 * s, hy - 10.0 * s)
+          ..quadraticBezierTo(
+            hx + 8.0 * s,
+            hy - 4.0 * s,
+            hx + 6.5 * s,
+            hy + 2.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 3.0 * s,
+            hy - 4.0 * s,
+            hx + 1.0 * s,
+            hy - 7.5 * s,
+          )
+          ..close();
+        fillHair(lockB);
+        final lockC = Path()
+          ..moveTo(hx + 0.5 * s, hy - 10.5 * s)
+          ..quadraticBezierTo(
+            hx + 2.5 * s,
+            hy - 4.0 * s,
+            hx + 1.0 * s,
+            hy + 3.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 2.5 * s,
+            hy - 4.0 * s,
+            hx - 4.5 * s,
+            hy - 7.5 * s,
+          )
+          ..close();
+        fillHair(lockC);
+        final lockD = Path()
+          ..moveTo(hx - 5.0 * s, hy - 10.0 * s)
+          ..quadraticBezierTo(
+            hx - 4.0 * s,
+            hy - 4.0 * s,
+            hx - 5.5 * s,
+            hy + 1.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 8.0 * s,
+            hy - 4.0 * s,
+            hx - 9.5 * s,
+            hy - 6.5 * s,
+          )
+          ..close();
+        fillHair(lockD);
+        final lockE = Path()
+          ..moveTo(hx - 10.0 * s, hy - 9.0 * s)
+          ..quadraticBezierTo(
+            hx - 12.0 * s,
+            hy - 3.0 * s,
+            hx - 13.5 * s,
+            hy + 2.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 14.5 * s,
+            hy - 4.0 * s,
+            hx - 14.5 * s,
             hy - 6.0 * s,
-            hx + 9.5 * s,
-            hy - 2.0 * s,
-          ),
-        Paint()
-          ..color = hairDark.withAlpha(150)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0 * s
-          ..strokeCap = StrokeCap.round,
-      );
-      break;
-  }
+          )
+          ..close();
+        fillHair(lockE);
 
-  // Eyebrows sit softly over the fringe so the expression reads clearly.
-  final browY = eyeY - 5.4 * s;
-  for (final side in const [-1.0, 1.0]) {
-    final ex = hx + faceShift + side * 7.1 * s;
-    final browPaint = Paint()
-      ..color = hairDark.withAlpha(225)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = (style == 2 || style == 4 ? 1.05 : 1.25) * s
-      ..strokeCap = StrokeCap.round;
-    // Gentle upward arch, shorter toward the outer corners.
-    canvas.drawPath(
-      Path()
-        ..moveTo(ex - 3.0 * s, browY + 0.7 * s)
-        ..quadraticBezierTo(ex, browY - 1.2 * s, ex + 3.0 * s, browY),
-      browPaint,
-    );
-  }
+        // Sideburn locks in front of the ears.
+        for (final side in const [-1.0, 1.0]) {
+          final sideburn = Path()
+            ..moveTo(hx + side * 17.0 * s, hy - 2.0 * s)
+            ..quadraticBezierTo(
+              hx + side * 17.5 * s,
+              hy + 4.0 * s,
+              hx + side * 15.5 * s,
+              hy + 8.5 * s,
+            )
+            ..quadraticBezierTo(
+              hx + side * 14.5 * s,
+              hy + 3.0 * s,
+              hx + side * 14.0 * s,
+              hy - 1.0 * s,
+            )
+            ..close();
+          fillHair(sideburn);
+        }
 
-  // Glasses for the neat side-part variant.
-  if (style == 1) {
-    final lensPaint = Paint()..color = const Color(0xFFBFE3F2).withAlpha(35);
-    final framePaint = Paint()
-      ..color = inkSoft
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0 * s;
+        // Small stray tufts on the crown.
+        final tufts = Path()
+          ..moveTo(hx - 8.0 * s, hy - 18.0 * s)
+          ..quadraticBezierTo(
+            hx - 10.5 * s,
+            hy - 21.0 * s,
+            hx - 11.0 * s,
+            hy - 22.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx - 7.0 * s,
+            hy - 20.0 * s,
+            hx - 3.5 * s,
+            hy - 19.5 * s,
+          )
+          ..close()
+          ..moveTo(hx + 1.0 * s, hy - 19.5 * s)
+          ..quadraticBezierTo(
+            hx + 3.0 * s,
+            hy - 22.0 * s,
+            hx + 5.5 * s,
+            hy - 23.5 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 5.5 * s,
+            hy - 20.0 * s,
+            hx + 8.0 * s,
+            hy - 18.5 * s,
+          )
+          ..close()
+          ..moveTo(hx + 9.5 * s, hy - 17.0 * s)
+          ..quadraticBezierTo(
+            hx + 12.5 * s,
+            hy - 19.0 * s,
+            hx + 14.5 * s,
+            hy - 19.0 * s,
+          )
+          ..quadraticBezierTo(
+            hx + 13.0 * s,
+            hy - 16.0 * s,
+            hx + 13.5 * s,
+            hy - 13.5 * s,
+          )
+          ..close();
+        fillHair(tufts);
+
+        // Glossy highlights that follow the hair flow.
+        hairHighlight(
+          Offset(hx - 9.0 * s, hy - 14.0 * s),
+          Offset(hx - 1.0 * s, hy - 18.0 * s),
+          Offset(hx + 9.0 * s, hy - 14.0 * s),
+          width: 1.5,
+        );
+        hairHighlight(
+          Offset(hx + 3.0 * s, hy - 9.0 * s),
+          Offset(hx + 4.5 * s, hy - 6.0 * s),
+          Offset(hx + 4.0 * s, hy - 2.0 * s),
+          width: 0.9,
+        );
+        hairHighlight(
+          Offset(hx + 10.0 * s, hy - 8.0 * s),
+          Offset(hx + 11.5 * s, hy - 4.0 * s),
+          Offset(hx + 11.0 * s, hy - 1.0 * s),
+          width: 0.9,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(hx - 12.0 * s, hy - 8.0 * s)
+            ..quadraticBezierTo(
+              hx - 8.0 * s,
+              hy - 11.0 * s,
+              hx - 4.0 * s,
+              hy - 11.0 * s,
+            ),
+          Paint()
+            ..color = hairDark.withAlpha(150)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0 * s
+            ..strokeCap = StrokeCap.round,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(hx + 7.0 * s, hy - 10.0 * s)
+            ..quadraticBezierTo(
+              hx + 9.5 * s,
+              hy - 6.0 * s,
+              hx + 9.5 * s,
+              hy - 2.0 * s,
+            ),
+          Paint()
+            ..color = hairDark.withAlpha(150)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0 * s
+            ..strokeCap = StrokeCap.round,
+        );
+        break;
+    }
+
+    // Eyebrows sit softly over the fringe so the expression reads clearly.
+    final browY = eyeY - 5.4 * s;
     for (final side in const [-1.0, 1.0]) {
-      final lens = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(hx + faceShift + side * 7.1 * s, eyeY),
-          width: 9.0 * s,
-          height: 8.6 * s,
-        ),
-        Radius.circular(2.6 * s),
+      final ex = hx + faceShift + side * 7.1 * s;
+      final browPaint = Paint()
+        ..color = hairDark.withAlpha(225)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (style == 2 || style == 4 ? 1.05 : 1.25) * s
+        ..strokeCap = StrokeCap.round;
+      // Gentle upward arch, shorter toward the outer corners.
+      canvas.drawPath(
+        Path()
+          ..moveTo(ex - 3.0 * s, browY + 0.7 * s)
+          ..quadraticBezierTo(ex, browY - 1.2 * s, ex + 3.0 * s, browY),
+        browPaint,
       );
-      canvas.drawRRect(lens, lensPaint);
-      canvas.drawRRect(lens, framePaint);
-      // Temple arm to the ear.
+    }
+
+    // Glasses for the neat side-part variant.
+    if (style == 1) {
+      final lensPaint = Paint()..color = const Color(0xFFBFE3F2).withAlpha(35);
+      final framePaint = Paint()
+        ..color = inkSoft
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0 * s;
+      for (final side in const [-1.0, 1.0]) {
+        final lens = RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(hx + faceShift + side * 7.1 * s, eyeY),
+            width: 9.0 * s,
+            height: 8.6 * s,
+          ),
+          Radius.circular(2.6 * s),
+        );
+        canvas.drawRRect(lens, lensPaint);
+        canvas.drawRRect(lens, framePaint);
+        // Temple arm to the ear.
+        canvas.drawLine(
+          Offset(hx + faceShift + side * 11.6 * s, eyeY - 0.8 * s),
+          Offset(hx + side * 17.0 * s, eyeY - 0.2 * s),
+          framePaint,
+        );
+      }
       canvas.drawLine(
-        Offset(hx + faceShift + side * 11.6 * s, eyeY - 0.8 * s),
-        Offset(hx + side * 17.0 * s, eyeY - 0.2 * s),
+        Offset(hx + faceShift - 2.6 * s, eyeY - 0.4 * s),
+        Offset(hx + faceShift + 2.6 * s, eyeY - 0.4 * s),
         framePaint,
       );
     }
-    canvas.drawLine(
-      Offset(hx + faceShift - 2.6 * s, eyeY - 0.4 * s),
-      Offset(hx + faceShift + 2.6 * s, eyeY - 0.4 * s),
-      framePaint,
-    );
-  }
   }
 
   canvas.restore();

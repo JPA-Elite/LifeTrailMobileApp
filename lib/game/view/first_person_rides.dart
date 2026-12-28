@@ -105,17 +105,23 @@ void _paintRideCabin(Canvas canvas, _Frame f, RideViewData ride) {
   final h = f.screen.height;
   if (w <= 0 || h <= 0) return;
   final isBus = passengerCabinIsBus(ride.kind);
+  final isAmbulance = ride.kind == VehicleKind.ambulance;
   final body = switch (ride.kind) {
     VehicleKind.bus => const Color(0xFFF5BF18),
     VehicleKind.publicBus => const Color(0xFF3D7EDB),
     VehicleKind.minibus => const Color(0xFFE06666),
     VehicleKind.van => const Color(0xFF7FD8C8),
+    VehicleKind.ambulance => const Color(0xFFF2F4F7),
     _ => isBus ? const Color(0xFFF5BF18) : const Color(0xFF7FD8C8),
   };
-  final bodyDark = Color.lerp(body, const Color(0xFF1F1A17), 0.48)!;
-  final bodyLight = Color.lerp(body, Colors.white, 0.32)!;
+  final bodyDark = Color.lerp(
+    body,
+    const Color(0xFF1F1A17),
+    isAmbulance ? 0.34 : 0.48,
+  )!;
+  final bodyLight = Color.lerp(body, Colors.white, 0.38)!;
   const ink = Color(0xFF261F1B);
-  const cream = Color(0xFFEFE8D6);
+  final cream = isAmbulance ? const Color(0xFFE4EEF3) : const Color(0xFFEFE8D6);
   const seatMain = Color(0xFF5C4632);
   const seatDark = Color(0xFF3E2E20);
   final speedRatio = (ride.speed / 150.0).clamp(0.0, 1.3).toDouble();
@@ -413,12 +419,12 @@ void _paintRideCabin(Canvas canvas, _Frame f, RideViewData ride) {
         canvas.save();
         canvas.translate(p.dx, p.dy);
         canvas.scale(scale, scale);
-        final jacket = isBus
-            ? const Color(0xFF3C5A4A)
-            : const Color(0xFF3F5468);
-        final capColor = isBus
-            ? const Color(0xFF1F2A3D)
-            : const Color(0xFF33475C);
+        final jacket = isAmbulance
+            ? const Color(0xFFEAF3F7)
+            : (isBus ? const Color(0xFF3C5A4A) : const Color(0xFF3F5468));
+        final capColor = isAmbulance
+            ? const Color(0xFF2D5B86)
+            : (isBus ? const Color(0xFF1F2A3D) : const Color(0xFF33475C));
         // Shoulders and torso in the uniform jacket.
         canvas.drawPath(
           Path()
@@ -705,6 +711,50 @@ void _paintRideCabin(Canvas canvas, _Frame f, RideViewData ride) {
   }
 
   canvas.restore();
+
+  // ---- Ambulance emergency lighting and medical badge --------------------
+  if (isAmbulance) {
+    final pulse = (math.sin(f.time * 9.0) + 1) * 0.5;
+    final tint = pulse > 0.5
+        ? const Color(0xFFFF3D3D)
+        : const Color(0xFF3D7BFF);
+    canvas.drawRect(
+      full,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, -0.85),
+          radius: 1.05,
+          colors: [
+            tint.withValues(alpha: 0.16 + 0.12 * pulse),
+            Colors.transparent,
+          ],
+        ).createShader(full),
+    );
+    final badge = view.point(frontDist - 8.0, centerRight + 13.0, dashUp + 1.5);
+    if (badge != null) {
+      final r = math.max(10.0, h * 0.028);
+      final red = Paint()..color = const Color(0xFFD83A3A);
+      canvas.drawCircle(badge, r, Paint()..color = const Color(0xF2FFFFFF));
+      canvas.drawCircle(
+        badge,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.4, r * 0.14)
+          ..color = const Color(0xFFD83A3A),
+      );
+      final arm = r * 0.62;
+      final thick = r * 0.34;
+      canvas.drawRect(
+        Rect.fromCenter(center: badge, width: arm * 2, height: thick),
+        red,
+      );
+      canvas.drawRect(
+        Rect.fromCenter(center: badge, width: thick, height: arm * 2),
+        red,
+      );
+    }
+  }
 
   // ---- Door warning while the passenger door is open --------------------
   if (ride.doorOpen > 0.05) {

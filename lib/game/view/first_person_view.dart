@@ -57,15 +57,26 @@ class FirstPersonView {
     RideViewData? ride,
     TownWorld? town,
     InteriorWorld? interior,
+    double collapse = 0,
   }) {
     if (screen.width <= 0 || screen.height <= 0) return;
     final focal =
         math.max(screen.width, screen.height) * 0.62 * zoom.clamp(0.7, 2.2);
+    final c = collapse.clamp(0.0, 1.0);
     if (interior != null) {
-      final cam = _walkCam(player, yaw, pitch, focal, screen);
+      final cam = _walkCam(
+        player,
+        yaw,
+        pitch + 0.10 * c,
+        focal,
+        screen,
+        eyeZ: _eyeZ - 55.0 * c,
+      );
       final f = _frameFor(cam, screen, time, period, weather);
+      _beginCollapseView(canvas, screen, c);
       _renderInterior(canvas, f, interior);
-      if (umbrella > 0.001) {
+      _endCollapseView(canvas, c);
+      if (umbrella > 0.001 && c < 0.05) {
         _paintFirstPersonUmbrellaTip(
           canvas,
           screen,
@@ -73,6 +84,7 @@ class FirstPersonView {
           open: umbrella,
         );
       }
+      if (c > 0.001) _paintCollapseEyelids(canvas, screen, c);
       return;
     }
     if (town != null && ride != null) {
@@ -110,10 +122,19 @@ class FirstPersonView {
       return;
     }
     if (town != null) {
-      final cam = _walkCam(player, yaw, pitch, focal, screen);
+      final cam = _walkCam(
+        player,
+        yaw,
+        pitch + 0.10 * c,
+        focal,
+        screen,
+        eyeZ: _eyeZ - 55.0 * c,
+      );
       final f = _frameFor(cam, screen, time, period, weather);
+      _beginCollapseView(canvas, screen, c);
       _renderTown(canvas, f, town);
-      if (umbrella > 0.001) {
+      _endCollapseView(canvas, c);
+      if (umbrella > 0.001 && c < 0.05) {
         _paintFirstPersonUmbrellaTip(
           canvas,
           screen,
@@ -123,9 +144,10 @@ class FirstPersonView {
       }
       // Arms stay hidden during normal first-person play; only a hail
       // raises the right arm into view.
-      if (hail > 0.001) {
+      if (hail > 0.001 && c < 0.05) {
         _paintFirstPersonHailArm(canvas, screen, time: time, hail: hail);
       }
+      if (c > 0.001) _paintCollapseEyelids(canvas, screen, c);
     }
   }
 
@@ -134,8 +156,9 @@ class FirstPersonView {
     double yaw,
     double pitch,
     double focal,
-    Size screen,
-  ) => _Cam(
+    Size screen, {
+    double eyeZ = _eyeZ,
+  }) => _Cam(
     x: eye.x,
     y: eye.y,
     yaw: yaw,
@@ -143,7 +166,7 @@ class FirstPersonView {
     focal: focal,
     cx: screen.width / 2,
     horizon: screen.height / 2,
-    eyeZ: _eyeZ,
+    eyeZ: eyeZ,
   );
 
   _Frame _frameFor(
@@ -379,6 +402,59 @@ void _pushEyeOut(Vector2 eye, List<_CamBlocker> blockers) {
 
 /// Eye height of the player, in world units (the player is 82 tall).
 const double _eyeZ = 62;
+
+/// Starts the first-person collapse view: fills the frame black so tilted
+/// corners stay dark, then rolls and slightly zooms the whole scene.
+void _beginCollapseView(Canvas canvas, Size screen, double collapse) {
+  if (collapse <= 0.001) return;
+  final w = screen.width;
+  final h = screen.height;
+  canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = Colors.black);
+  canvas.save();
+  final cx = w / 2;
+  final cy = h / 2;
+  canvas.translate(cx, cy);
+  canvas.rotate(0.55 * collapse);
+  canvas.scale(1.0 + 0.22 * collapse);
+  canvas.translate(-cx, -cy);
+}
+
+/// Restores the canvas after [_beginCollapseView].
+void _endCollapseView(Canvas canvas, double collapse) {
+  if (collapse <= 0.001) return;
+  canvas.restore();
+}
+
+/// Softening eyelids that close partway as the player sinks to the ground.
+void _paintCollapseEyelids(Canvas canvas, Size screen, double collapse) {
+  if (collapse <= 0.001) return;
+  final w = screen.width;
+  final h = screen.height;
+  if (w <= 0 || h <= 0) return;
+  final c = Curves.easeInOutCubic.transform(collapse.clamp(0.0, 1.0));
+  final top = h * (0.02 + 0.24 * c);
+  final bottom = h * (0.03 + 0.27 * c);
+  final topRect = Rect.fromLTWH(0, 0, w, top);
+  canvas.drawRect(
+    topRect,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.black, Colors.transparent],
+      ).createShader(topRect),
+  );
+  final bottomRect = Rect.fromLTWH(0, h - bottom, w, bottom);
+  canvas.drawRect(
+    bottomRect,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [Colors.black, Colors.transparent],
+      ).createShader(bottomRect),
+  );
+}
 
 /// Height of the outer room walls inside a building.
 const double _roomWallHeight = 150;

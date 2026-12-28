@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flame/game.dart';
 import 'package:flutter/foundation.dart';
@@ -66,6 +67,21 @@ class _TouchDown {
   _TouchDown(this.pos, this.timeMs, {this.joystick = false});
 }
 
+enum _EmergencyStage {
+  none,
+  collapse,
+  insideHelp,
+  energyHelp,
+  happinessHelp,
+  ambulanceArrives,
+  fading,
+  riding,
+  arriving,
+  waking,
+}
+
+enum _EmergencyKind { health, energy, happiness }
+
 class GameScreen extends ConsumerStatefulWidget {
   const GameScreen({super.key});
 
@@ -104,6 +120,19 @@ class _GameScreenState extends ConsumerState<GameScreen>
   /// morning, then fades back. While [_sleeping] the overlay blocks input.
   bool _sleeping = false;
   double _sleepFade = 0.0;
+
+  /// 0-stat emergency cutscene. Health: collapse, NPC help (indoors),
+  /// ambulance arrival, scripted Hospital ride and waking in the Hospital.
+  /// Energy or happiness: collapse, a nearby person helps on the spot
+  /// (food and water, or a kind talk), then the player stands back up.
+  bool _emergency = false;
+  double _emergencyDim = 0.0;
+  _EmergencyStage _emergencyStage = _EmergencyStage.none;
+  String _emergencyCaption = '';
+  double _emergencyHelpProgress = 0.0;
+  int _lastObservedHealth = 100;
+  int _lastObservedEnergy = 100;
+  int _lastObservedHappiness = 100;
 
   /// Raw two-finger tracking for pinch zoom, scoped to the GameWidget.
   /// Taps on buttons/HUD/dialogs hit-test above the game, so they never
@@ -326,8 +355,129 @@ class _GameScreenState extends ConsumerState<GameScreen>
     );
   }
 
-  /// View switch tucked under the HUD cards on the left.
-  Widget _leftControls(LifeGame? game) => _viewToggleButton(game);
+  /// View switch and the temporary test buttons under the HUD cards.
+  Widget _leftControls(LifeGame? game) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _viewToggleButton(game),
+      const SizedBox(height: 6),
+      _statTestButton(
+        key: const ValueKey('emergency_test_button'),
+        label: 'Temporary test button. Drop health to zero.',
+        text: 'TEST 0 HP',
+        icon: Icons.medical_services_rounded,
+        color: const Color(0xCC9E2B2B),
+        onTap: _triggerTestEmergency,
+      ),
+      const SizedBox(height: 4),
+      _statTestButton(
+        key: const ValueKey('energy_test_button'),
+        label: 'Temporary test button. Drop energy to zero.',
+        text: 'TEST 0 ENERGY',
+        icon: Icons.battery_0_bar_rounded,
+        color: const Color(0xCC9A6A1C),
+        onTap: _triggerTestEnergy,
+      ),
+      const SizedBox(height: 4),
+      _statTestButton(
+        key: const ValueKey('happiness_test_button'),
+        label: 'Temporary test button. Drop happiness to zero.',
+        text: 'TEST 0 HAPPY',
+        icon: Icons.sentiment_dissatisfied_rounded,
+        color: const Color(0xCC4C4A9E),
+        onTap: _triggerTestHappiness,
+      ),
+    ],
+  );
+
+  /// TEMPORARY: tiny pill used by the 0-stat test buttons. Remove after tests.
+  Widget _statTestButton({
+    required Key key,
+    required String label,
+    required String text,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0x55FFFFFF)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: Colors.white, size: 13),
+                const SizedBox(width: 5),
+                Text(
+                  text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _triggerTestEmergency() {
+    final gs = ref.read(gameStateProvider);
+    if (gs.player.health > 0) {
+      gs.changeHealth(-gs.player.health);
+    } else {
+      _startEmergencyForZeroStats();
+    }
+  }
+
+  void _triggerTestEnergy() {
+    final gs = ref.read(gameStateProvider);
+    if (gs.player.energy > 0) {
+      gs.changeEnergy(-gs.player.energy);
+    } else {
+      _startEmergencyForZeroStats();
+    }
+  }
+
+  void _triggerTestHappiness() {
+    final gs = ref.read(gameStateProvider);
+    if (gs.player.happiness > 0) {
+      gs.addHappiness(-gs.player.happiness);
+    } else {
+      _startEmergencyForZeroStats();
+    }
+  }
+
+  /// Starts the matching cutscene for the first stat that is at zero.
+  void _startEmergencyForZeroStats() {
+    if (!mounted) return;
+    final gs = ref.read(gameStateProvider);
+    final kind = gs.player.health <= 0
+        ? _EmergencyKind.health
+        : gs.player.energy <= 0
+        ? _EmergencyKind.energy
+        : gs.player.happiness <= 0
+        ? _EmergencyKind.happiness
+        : null;
+    if (kind != null) unawaited(_startEmergency(kind));
+  }
 
   /// View switch tucked under the HUD cards: a clear, labelled pill showing
   /// the current view and how to swap. The 48px tap target and plain wording
@@ -427,6 +577,33 @@ class _GameScreenState extends ConsumerState<GameScreen>
       ref.read(gameStateProvider),
       () => _game?.saveWorldState(),
     );
+    // Watch for health, energy or happiness reaching zero from any source
+    // (rain, crashes, walking, or the temporary test buttons) and start the
+    // matching cutscene once. GameState is a ChangeNotifierProvider, so `prev`
+    // and `next` are the same mutated object; keep our own previous values.
+    _lastObservedHealth = ref.read(gameStateProvider).player.health;
+    _lastObservedEnergy = ref.read(gameStateProvider).player.energy;
+    _lastObservedHappiness = ref.read(gameStateProvider).player.happiness;
+    ref.listenManual<GameState>(gameStateProvider, (prev, next) {
+      final health = next.player.health;
+      final energy = next.player.energy;
+      final happiness = next.player.happiness;
+      final beforeHealth = _lastObservedHealth;
+      final beforeEnergy = _lastObservedEnergy;
+      final beforeHappiness = _lastObservedHappiness;
+      _lastObservedHealth = health;
+      _lastObservedEnergy = energy;
+      _lastObservedHappiness = happiness;
+      final zeroed =
+          (health <= 0 && beforeHealth > 0) ||
+          (energy <= 0 && beforeEnergy > 0) ||
+          (happiness <= 0 && beforeHappiness > 0);
+      if (zeroed) {
+        Future.microtask(() {
+          if (mounted) _startEmergencyForZeroStats();
+        });
+      }
+    });
     // Register schedule-sync listener once (not inside build).
     ref.listenManual<GameState>(gameStateProvider, (prev, next) {
       if (prev?.time.minutes != next.time.minutes ||
@@ -560,6 +737,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
         // Trigger a rebuild in case the first frame rendered
         // while the game was still loading.
         if (mounted) setState(() {});
+        if (gs.player.health <= 0 ||
+            gs.player.energy <= 0 ||
+            gs.player.happiness <= 0) {
+          Future.microtask(() {
+            if (mounted) _startEmergencyForZeroStats();
+          });
+        }
         // First-person view: tell the player how to look around and how to
         // switch to the top-down map.
         _flashMessage(
@@ -1106,6 +1290,250 @@ class _GameScreenState extends ConsumerState<GameScreen>
     );
   }
 
+  /// 0-stat emergency sequence.
+  ///
+  /// Health: outside, the player collapses, an ambulance arrives while the
+  /// screen fades, then the passenger-style ambulance cabin carries them to
+  /// the Hospital. Indoors, nearby NPCs carry the player outside first, then
+  /// the same ambulance sequence plays. The player wakes in the Hospital with
+  /// some health restored so the emergency cannot loop.
+  ///
+  /// Energy: a nearby person comes to the player, gives them water and food
+  /// until their energy returns. Happiness: a nearby person sits on the floor
+  /// beside them and encourages them. Both end with the player standing up.
+  /// The stat is restored to 40 so the cutscene cannot loop.
+  Future<void> _startEmergency(_EmergencyKind kind) async {
+    if (_emergency || _sleeping || !mounted) return;
+    final game = _game;
+    if (game == null || !game.isReady) return;
+    final gs = ref.read(gameStateProvider);
+    if (kind == _EmergencyKind.health && gs.player.health > 0) return;
+    if (kind == _EmergencyKind.energy && gs.player.energy > 0) return;
+    if (kind == _EmergencyKind.happiness && gs.player.happiness > 0) return;
+    final roofedInside = game.isInsideBuilding && game.isShelteredFromRain;
+    final hasHelpers = kind == _EmergencyKind.health && roofedInside;
+    if (game.playerUmbrella) _setUmbrella(false);
+    _messageTimer?.cancel();
+    game.setEmergencyMode(true);
+    HapticFeedback.heavyImpact();
+    setState(() {
+      _emergency = true;
+      _emergencyDim = 0.0;
+      _emergencyStage = hasHelpers
+          ? _EmergencyStage.insideHelp
+          : _EmergencyStage.collapse;
+      _emergencyCaption = switch (kind) {
+        _EmergencyKind.health =>
+          hasHelpers
+              ? 'You feel faint... people nearby rush to help you.'
+              : 'You collapse... everything goes dark.',
+        _EmergencyKind.energy =>
+          'You are exhausted... your legs give way.',
+        _EmergencyKind.happiness =>
+          'Your heart feels heavy... you sink to the floor.',
+      };
+      _message = '';
+      _dialogue = null;
+      _dialogueNpcId = null;
+      _locationSheet = null;
+    });
+
+    // Let the slow collapse play out while the screen gently dims.
+    await Future.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    setState(() => _emergencyDim = 0.32);
+    await Future.delayed(const Duration(milliseconds: 2600));
+    if (!mounted) return;
+
+    if (kind != _EmergencyKind.health) {
+      await _runHelpScene(kind, game);
+      return;
+    }
+
+    if (hasHelpers) {
+      // NPCs carry the player out to the door while the screen dims further.
+      setState(() {
+        _emergencyCaption = 'They carry you outside and call for help.';
+        _emergencyDim = 0.82;
+      });
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      await game.exitLocation();
+      if (!mounted) return;
+      setState(() {
+        _emergencyStage = _EmergencyStage.ambulanceArrives;
+        _emergencyCaption =
+            'Outside, they stay with you. An ambulance is on its way.';
+        _emergencyDim = 0.45;
+      });
+      await Future.delayed(const Duration(milliseconds: 2600));
+    } else {
+      setState(() {
+        _emergencyStage = _EmergencyStage.ambulanceArrives;
+        _emergencyCaption = 'An ambulance arrives. Paramedics rush to you.';
+      });
+      await Future.delayed(const Duration(milliseconds: 2600));
+    }
+    if (!mounted) return;
+
+    // Fade to black before the ambulance cabin scene starts.
+    setState(() {
+      _emergencyStage = _EmergencyStage.fading;
+      _emergencyDim = 1.0;
+      _emergencyCaption = '';
+    });
+    await Future.delayed(const Duration(milliseconds: 1100));
+    if (!mounted) return;
+
+    // Open-air interiors (park, beach...) also step outside before riding.
+    if (game.isInsideBuilding) {
+      await game.exitLocation();
+      if (!mounted) return;
+      setState(() => _locationSheet = null);
+    }
+
+    final pickup = game.player?.position.clone() ?? Vector2(1560, 1595);
+    final started = game.startEmergencyRide(pickup);
+    setState(() {
+      if (started) {
+        _emergencyStage = _EmergencyStage.riding;
+        _emergencyDim = 0.0;
+        _emergencyCaption = 'On the way to the Hospital...';
+      }
+    });
+    if (started) {
+      var waited = 0;
+      while (mounted && !game.isEmergencyRideFinished && waited < 9000) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        waited += 100;
+      }
+      if (!mounted) return;
+      await Future.delayed(const Duration(milliseconds: 700));
+    } else {
+      // No road route available: still complete the transition naturally.
+      setState(() {
+        _emergencyStage = _EmergencyStage.fading;
+        _emergencyDim = 1.0;
+        _emergencyCaption = '';
+      });
+      await Future.delayed(const Duration(milliseconds: 1200));
+    }
+    if (!mounted) return;
+
+    // Arrive and fade into the Hospital.
+    setState(() {
+      _emergencyStage = _EmergencyStage.arriving;
+      _emergencyDim = 1.0;
+      _emergencyCaption = 'Arriving at the Hospital...';
+    });
+    await Future.delayed(const Duration(milliseconds: 950));
+    if (!mounted) return;
+    game.stopEmergencyRide();
+    game.setEmergencyMode(false);
+    await game.enterLocation('hospital');
+    if (!mounted) return;
+    final latest = ref.read(gameStateProvider);
+    if (latest.player.health <= 0) {
+      latest.changeHealth(40);
+    }
+    setState(() {
+      _emergencyStage = _EmergencyStage.waking;
+      _emergencyDim = 0.0;
+      _emergencyCaption =
+          'You wake up in the Hospital. The doctor says you need rest.';
+    });
+    await Future.delayed(const Duration(milliseconds: 1700));
+    if (!mounted) return;
+    setState(() {
+      _emergency = false;
+      _emergencyStage = _EmergencyStage.none;
+      _emergencyDim = 0.0;
+      _emergencyCaption = '';
+    });
+    _flashMessage(
+      'You wake up in the Hospital. You arrived by ambulance. Health restored to 40.',
+      seconds: 6,
+    );
+    unawaited(_autoSave.saveNow());
+  }
+
+  /// Energy or happiness hit zero: someone nearby comes to help where the
+  /// player collapsed, then the player slowly stands back up with that stat
+  /// restored to 40 so the cutscene cannot loop.
+  Future<void> _runHelpScene(_EmergencyKind kind, LifeGame game) async {
+    final energy = kind == _EmergencyKind.energy;
+    setState(() {
+      _emergencyStage = energy
+          ? _EmergencyStage.energyHelp
+          : _EmergencyStage.happinessHelp;
+      _emergencyDim = 0.55;
+      _emergencyHelpProgress = 0.0;
+      _emergencyCaption = energy
+          ? 'Someone hurries over to you...'
+          : 'Someone sits down next to you...';
+    });
+    const durationMs = 6200;
+    const stepMs = 100;
+    var elapsed = 0;
+    while (mounted && elapsed < durationMs) {
+      await Future.delayed(const Duration(milliseconds: stepMs));
+      elapsed += stepMs;
+      if (!mounted) return;
+      final p = (elapsed / durationMs).clamp(0.0, 1.0);
+      final caption = energy
+          ? (p < 0.26
+                ? 'Someone hurries over to you...'
+                : p < 0.52
+                ? '"Here, drink some water. Slowly."'
+                : p < 0.76
+                ? '"Now eat a little. You need your strength."'
+                : 'Warmth returns. Your energy slowly comes back.')
+          : (p < 0.26
+                ? 'Someone sits down on the floor beside you.'
+                : p < 0.52
+                ? '"It\'s okay. Take your time. I\'m right here."'
+                : p < 0.76
+                ? '"You are not alone. One small step is enough."'
+                : 'You breathe slowly. The heavy feeling starts to lift.');
+      setState(() {
+        _emergencyHelpProgress = p;
+        _emergencyCaption = caption;
+      });
+    }
+    if (!mounted) return;
+    final latest = ref.read(gameStateProvider);
+    if (energy) {
+      if (latest.player.energy <= 0) latest.changeEnergy(40);
+    } else if (latest.player.happiness <= 0) {
+      latest.addHappiness(40);
+    }
+    game.startEmergencyStandUp();
+    setState(() {
+      _emergencyStage = _EmergencyStage.waking;
+      _emergencyDim = 0.0;
+      _emergencyHelpProgress = 0.0;
+      _emergencyCaption = energy
+          ? 'You feel stronger. You slowly get back on your feet.'
+          : 'You feel a little lighter. You slowly stand up.';
+    });
+    await Future.delayed(const Duration(milliseconds: 1700));
+    if (!mounted) return;
+    game.setEmergencyMode(false);
+    setState(() {
+      _emergency = false;
+      _emergencyStage = _EmergencyStage.none;
+      _emergencyDim = 0.0;
+      _emergencyCaption = '';
+    });
+    _flashMessage(
+      energy
+          ? 'A kind stranger helped you eat and drink. Energy restored to 40.'
+          : 'Someone sat with you and lifted your spirits. Mood restored to 40.',
+      seconds: 6,
+    );
+    unawaited(_autoSave.saveNow());
+  }
+
   /// A hailing vehicle has stopped and the driver is ready for a booking.
   /// Opens the destination/fare sheet, then releases the vehicle if the
   /// player backs out without confirming a paid trip.
@@ -1354,40 +1782,42 @@ class _GameScreenState extends ConsumerState<GameScreen>
             // as the three cards. Hidden inside buildings: the room is small
             // enough to read at a glance, and the HUD stays out of the way.
             // (The full map is still one tap away via Phone > Map.)
-            GameHud(
-              onExit: _exitToMenu,
-              weather: _weather,
-              belowLeft: _leftControls(game),
-              belowRight: (game != null && !game.isInsideBuilding)
-                  ? GestureDetector(
-                      onTap: _openTownMap,
-                      child: MiniMap(
-                        position: game.playerMapPosition,
-                        scene: game.miniMapScene,
-                        heading: game.playerMapHeading,
-                        rideGuide: game.rideMapGuide,
-                      ),
-                    )
-                  : null,
-            ),
-            ActionButtons(
-              interactLabel: _nearest?.interactLabel,
-              isSeat: _nearest?.isSeat ?? false,
-              onInteract: _sitOrInteract,
-              onPhone: () => _openPhone(),
-              running: _running,
-              onRunChanged: (v) => setState(() => _running = v),
-              onHail: (game != null && game.showHailButton)
-                  ? () => game.hailVehicle()
-                  : null,
-              hailReady: _hailReady,
-              hailActive: game?.isHailing ?? false,
-              onStopRide: (game != null && game.ridePhase == RidePhase.riding)
-                  ? () => game.requestStopRide()
-                  : null,
-              stopRequested: game?.stopRideRequested ?? false,
-            ),
-            if (rainPrompt != null)
+            if (!_emergency)
+              GameHud(
+                onExit: _exitToMenu,
+                weather: _weather,
+                belowLeft: _leftControls(game),
+                belowRight: (game != null && !game.isInsideBuilding)
+                    ? GestureDetector(
+                        onTap: _openTownMap,
+                        child: MiniMap(
+                          position: game.playerMapPosition,
+                          scene: game.miniMapScene,
+                          heading: game.playerMapHeading,
+                          rideGuide: game.rideMapGuide,
+                        ),
+                      )
+                    : null,
+              ),
+            if (!_emergency)
+              ActionButtons(
+                interactLabel: _nearest?.interactLabel,
+                isSeat: _nearest?.isSeat ?? false,
+                onInteract: _sitOrInteract,
+                onPhone: () => _openPhone(),
+                running: _running,
+                onRunChanged: (v) => setState(() => _running = v),
+                onHail: (game != null && game.showHailButton)
+                    ? () => game.hailVehicle()
+                    : null,
+                hailReady: _hailReady,
+                hailActive: game?.isHailing ?? false,
+                onStopRide: (game != null && game.ridePhase == RidePhase.riding)
+                    ? () => game.requestStopRide()
+                    : null,
+                stopRequested: game?.stopRideRequested ?? false,
+              ),
+            if (!_emergency && rainPrompt != null)
               Positioned(
                 left: 0,
                 right: 0,
@@ -1400,7 +1830,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   ),
                 ),
               ),
-            if (_message.isNotEmpty)
+            if (!_emergency && _message.isNotEmpty)
               Positioned(
                 top: 136,
                 left: 0,
@@ -1477,7 +1907,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             // Balanced status chip: centered at the bottom so it never
             // overlaps the joystick (bottom-left) or action buttons
             // (bottom-right), and the screen feels symmetric.
-            if (gs.isExhausted)
+            if (!_emergency && gs.isExhausted)
               Positioned(
                 left: 0,
                 right: 0,
@@ -1516,6 +1946,17 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         ),
                       ),
                     ),
+                  ),
+                ),
+              ),
+            if (_emergency)
+              Positioned.fill(
+                child: AbsorbPointer(
+                  child: _EmergencyOverlay(
+                    stage: _emergencyStage,
+                    dim: _emergencyDim,
+                    caption: _emergencyCaption,
+                    progress: _emergencyHelpProgress,
                   ),
                 ),
               ),
@@ -2976,4 +3417,1265 @@ class _CafeGameState extends ConsumerState<CafeGameScreen> {
       ),
     );
   }
+}
+
+/// Full-screen cinematic layer for the 0-health emergency sequence.
+class _EmergencyOverlay extends StatefulWidget {
+  final _EmergencyStage stage;
+  final double dim;
+  final String caption;
+  final double progress;
+
+  const _EmergencyOverlay({
+    required this.stage,
+    required this.dim,
+    required this.caption,
+    this.progress = 0,
+  });
+
+  @override
+  State<_EmergencyOverlay> createState() => _EmergencyOverlayState();
+}
+
+class _EmergencyOverlayState extends State<_EmergencyOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  bool get _showScene =>
+      widget.stage == _EmergencyStage.insideHelp ||
+      widget.stage == _EmergencyStage.energyHelp ||
+      widget.stage == _EmergencyStage.happinessHelp ||
+      widget.stage == _EmergencyStage.ambulanceArrives;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      key: const ValueKey('emergency_overlay'),
+      fit: StackFit.expand,
+      children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: widget.dim.clamp(0.0, 1.0)),
+          duration: const Duration(milliseconds: 700),
+          curve: Curves.easeInOut,
+          builder: (_, value, _) =>
+              ColoredBox(color: Colors.black.withValues(alpha: value)),
+        ),
+        if (widget.stage == _EmergencyStage.riding)
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                colors: [Color(0x00000000), Color(0x66000000)],
+                stops: [0.55, 1.0],
+              ),
+            ),
+          ),
+        if (_showScene)
+          Positioned.fill(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(widget.stage),
+              tween: Tween<double>(begin: 0.0, end: 1.0),
+              duration: const Duration(milliseconds: 2200),
+              curve: Curves.easeInOutCubic,
+              builder: (context, arrival, _) => AnimatedBuilder(
+                animation: _pulse,
+                builder: (_, _) => CustomPaint(
+                  painter: _EmergencyScenePainter(
+                    stage: widget.stage,
+                    arrival: arrival,
+                    pulse: _pulse.value,
+                    progress: widget.progress,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        Positioned(
+          left: 24,
+          right: 24,
+          bottom: widget.stage == _EmergencyStage.riding ? 22 : 34,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 500),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                child: widget.caption.isEmpty
+                    ? const SizedBox(
+                        key: ValueKey('no_caption'),
+                        width: 0,
+                        height: 0,
+                      )
+                    : _captionCard(),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _captionCard() {
+    final icon = switch (widget.stage) {
+      _EmergencyStage.insideHelp => Icons.volunteer_activism_rounded,
+      _EmergencyStage.energyHelp => Icons.restaurant_rounded,
+      _EmergencyStage.happinessHelp => Icons.volunteer_activism_rounded,
+      _EmergencyStage.collapse => Icons.favorite_rounded,
+      _EmergencyStage.riding => Icons.local_hospital_rounded,
+      _EmergencyStage.arriving => Icons.local_hospital_rounded,
+      _EmergencyStage.waking => Icons.medical_services_rounded,
+      _ => Icons.emergency_rounded,
+    };
+    return Container(
+      key: ValueKey('emergency_caption_${widget.stage.name}_${widget.caption}'),
+      constraints: const BoxConstraints(maxWidth: 560),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xE61C242C),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x55FFFFFF)),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black54,
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: const Color(0xFFFF8A80), size: 17),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              widget.caption,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Paints the stylised ambulance arrival and NPC helper cutscene art.
+class _EmergencyScenePainter extends CustomPainter {
+  final _EmergencyStage stage;
+  final double arrival;
+  final double pulse;
+  final double progress;
+
+  const _EmergencyScenePainter({
+    required this.stage,
+    required this.arrival,
+    required this.pulse,
+    this.progress = 0,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final s = math
+        .min(size.width / 800.0, size.height / 360.0)
+        .clamp(0.55, 1.35)
+        .toDouble();
+    if (stage == _EmergencyStage.insideHelp) {
+      _paintHelpers(canvas, size, s);
+    } else if (stage == _EmergencyStage.energyHelp) {
+      _paintEnergyHelp(canvas, size, s);
+    } else if (stage == _EmergencyStage.happinessHelp) {
+      _paintHappinessHelp(canvas, size, s);
+    } else if (stage == _EmergencyStage.ambulanceArrives) {
+      _paintAmbulance(canvas, size, s);
+    }
+  }
+
+  /// Soft 0..1 window that ramps up at [a], holds until [b], and ramps down.
+  static double _band(double p, double a, double b, double ramp) {
+    if (p <= a || p >= b) return 0;
+    final rise = ((p - a) / ramp).clamp(0.0, 1.0);
+    final fall = ((b - p) / ramp).clamp(0.0, 1.0);
+    return math.min(rise, fall).toDouble();
+  }
+
+  /// Small rounded speech bubble with centred text, in scene units.
+  void _paintBubble(Canvas canvas, Offset center, String text) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: Color(0xFF2B211B),
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          height: 1.2,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 150);
+    final w = tp.width + 18;
+    final h = tp.height + 12;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: center, width: w, height: h),
+      const Radius.circular(9),
+    );
+    final tail = Path()
+      ..moveTo(center.dx - 6, center.dy + h / 2 - 1)
+      ..lineTo(center.dx, center.dy + h / 2 + 8)
+      ..lineTo(center.dx + 6, center.dy + h / 2 - 1)
+      ..close();
+    canvas.drawPath(tail, Paint()..color = const Color(0xFFFDF6EC));
+    canvas.drawRRect(rect, Paint()..color = const Color(0xFFFDF6EC));
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = const Color(0xFF6B5B4C),
+    );
+    tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  /// Small recovery meter above the fallen player.
+  void _paintMeter(
+    Canvas canvas,
+    Offset center,
+    double fill, {
+    required Color color,
+    required bool heart,
+  }) {
+    final w = 64.0;
+    const h = 13.0;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: center, width: w, height: h),
+      const Radius.circular(7),
+    );
+    canvas.drawRRect(rect, Paint()..color = const Color(0xAA1C242C));
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = const Color(0x66FFFFFF),
+    );
+    final f = fill.clamp(0.0, 1.0).toDouble();
+    if (f > 0.01) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            center.dx - w / 2 + 2,
+            center.dy - h / 2 + 2,
+            (w - 4) * f,
+            h - 4,
+          ),
+          const Radius.circular(4.5),
+        ),
+        Paint()..color = color,
+      );
+    }
+    // Icon on the left end of the meter.
+    final ic = Offset(center.dx - w / 2 - 11, center.dy);
+    if (heart) {
+      canvas.drawPath(_heartPath(ic, 5.5), Paint()..color = color);
+    } else {
+      final bolt = Path()
+        ..moveTo(ic.dx + 1.5, ic.dy - 7)
+        ..lineTo(ic.dx - 3.5, ic.dy + 0.5)
+        ..lineTo(ic.dx - 0.2, ic.dy + 0.5)
+        ..lineTo(ic.dx - 1.5, ic.dy + 7)
+        ..lineTo(ic.dx + 3.5, ic.dy - 0.8)
+        ..lineTo(ic.dx + 0.2, ic.dy - 0.8)
+        ..close();
+      canvas.drawPath(bolt, Paint()..color = color);
+    }
+  }
+
+  static Path _heartPath(Offset c, double r) {
+    final p = Path();
+    p.moveTo(c.dx, c.dy + r * 0.9);
+    p.cubicTo(
+      c.dx - r * 1.6,
+      c.dy - r * 0.2,
+      c.dx - r * 0.7,
+      c.dy - r * 1.3,
+      c.dx,
+      c.dy - r * 0.45,
+    );
+    p.cubicTo(
+      c.dx + r * 0.7,
+      c.dy - r * 1.3,
+      c.dx + r * 1.6,
+      c.dy - r * 0.2,
+      c.dx,
+      c.dy + r * 0.9,
+    );
+    p.close();
+    return p;
+  }
+
+  /// Energy help: a stranger hurries over, kneels, gives water and food, and
+  /// the fallen player's energy slowly returns.
+  void _paintEnergyHelp(Canvas canvas, Size size, double s) {
+    final p = progress.clamp(0.0, 1.0).toDouble();
+    final ground = size.height * 0.82;
+    final spot = Offset(size.width * 0.44, size.height * 0.60);
+    canvas.drawCircle(
+      spot,
+      205 * s,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFD28A).withValues(alpha: 0.16 + 0.24 * p),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromCircle(center: spot, radius: 205 * s)),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, ground + 3 * s, size.width, 2 * s),
+      Paint()..color = const Color(0x33FFFFFF),
+    );
+
+    canvas.save();
+    canvas.translate(size.width * 0.42, ground);
+    canvas.scale(s, s);
+
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(4, 3), width: 200, height: 24),
+      Paint()..color = const Color(0x55000000),
+    );
+
+    final breath = math.sin(pulse * math.pi * 2) * 1.2;
+    final handUp = _band(p, 0.32, 0.76, 0.05);
+
+    // --- Fallen player on the left ---
+    final legPaint = Paint()
+      ..color = const Color(0xFF2B3245)
+      ..strokeWidth = 8
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(-40, -13), const Offset(-82, -9), legPaint);
+    canvas.drawLine(const Offset(-40, -8), const Offset(-80, -1), legPaint);
+    final shoe = Paint()..color = const Color(0xFF1F2430);
+    canvas.drawCircle(const Offset(-86, -9), 5, shoe);
+    canvas.drawCircle(const Offset(-84, -1), 5, shoe);
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        -44,
+        -30 - breath,
+        8,
+        -5 - breath,
+        const Radius.circular(12),
+      ),
+      Paint()..color = const Color(0xFF3E6B8C),
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        -30,
+        -27 - breath,
+        -8,
+        -8 - breath,
+        const Radius.circular(6),
+      ),
+      Paint()..color = const Color(0xFFE9DFC9),
+    );
+    // Resting arm on the ground, lifting to the mouth for each bite or sip.
+    final shoulder = Offset(-6, -24 - breath);
+    final restHand = Offset(-24, -9);
+    final mouthHand = Offset(6, -24);
+    final hand = Offset.lerp(restHand, mouthHand, handUp)!;
+    final elbow = Offset(
+      (shoulder.dx + hand.dx) / 2 - 4,
+      math.min(shoulder.dy, hand.dy) - 9 - 6 * handUp,
+    );
+    final sleeve = Paint()
+      ..color = const Color(0xFF3E6B8C)
+      ..strokeWidth = 6.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final sleevePath = Path()
+      ..moveTo(shoulder.dx, shoulder.dy)
+      ..quadraticBezierTo(elbow.dx, elbow.dy, hand.dx, hand.dy);
+    canvas.drawPath(sleevePath, sleeve);
+    canvas.drawCircle(hand, 3.6, Paint()..color = const Color(0xFFD6A276));
+    // Head resting on the ground, face turned up.
+    final head = Offset(24, -14 - breath * 0.5);
+    canvas.drawCircle(head, 12, Paint()..color = const Color(0xFFD6A276));
+    canvas.drawArc(
+      Rect.fromCircle(center: head, radius: 12),
+      math.pi * 0.95,
+      math.pi * 1.1,
+      true,
+      Paint()..color = const Color(0xFF2A211C),
+    );
+    // Eye opens a little as energy returns.
+    final awake = ((p - 0.66) / 0.16).clamp(0.0, 1.0);
+    if (awake < 0.5) {
+      canvas.drawLine(
+        Offset(head.dx + 3, head.dy - 2),
+        Offset(head.dx + 8, head.dy - 2),
+        Paint()
+          ..color = const Color(0xFF3A2A20)
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round,
+      );
+    } else {
+      canvas.drawCircle(
+        Offset(head.dx + 5.5, head.dy - 3),
+        1.8,
+        Paint()..color = const Color(0xFF3A2A20),
+      );
+    }
+    // Small relief smile once energy is back.
+    if (p > 0.82) {
+      canvas.drawArc(
+        Rect.fromCenter(center: Offset(head.dx + 5, head.dy + 2), width: 9, height: 6),
+        0.15,
+        math.pi - 0.3,
+        false,
+        Paint()
+          ..color = const Color(0xFF3A2A20)
+          ..strokeWidth = 1.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // --- Helper walks in from the right, then kneels ---
+    final approach = Curves.easeOutCubic.transform(
+      (p / 0.24).clamp(0.0, 1.0),
+    );
+    final arrived = approach >= 0.999;
+    final hx = 250 - (250 - 60) * approach;
+    canvas.save();
+    canvas.translate(hx, 0);
+    final helperLeg = Paint()
+      ..color = const Color(0xFF2B3245)
+      ..strokeWidth = 8
+      ..strokeCap = StrokeCap.round;
+    if (!arrived) {
+      final stride = math.sin(p * 70) * 9;
+      canvas.drawLine(Offset(-5, -42), Offset(-7 - stride, -1), helperLeg);
+      canvas.drawLine(Offset(5, -42), Offset(7 + stride, -1), helperLeg);
+    } else {
+      // Kneeling: front knee near the player, back leg folded under.
+      canvas.drawLine(const Offset(0, -42), const Offset(-18, -11), helperLeg);
+      canvas.drawLine(const Offset(-18, -11), const Offset(-31, -2), helperLeg);
+      canvas.drawLine(const Offset(0, -42), const Offset(10, -14), helperLeg);
+      canvas.drawLine(const Offset(10, -14), const Offset(4, -1), helperLeg);
+      canvas.drawCircle(
+        const Offset(-34, -2),
+        5,
+        Paint()..color = const Color(0xFF1F2430),
+      );
+    }
+    // Torso and head.
+    final bob = arrived ? math.sin(pulse * math.pi * 2) * 1.0 : 0.0;
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        -14,
+        -88 + bob,
+        14,
+        -40 + bob,
+        const Radius.circular(10),
+      ),
+      Paint()..color = const Color(0xFF3C7A62),
+    );
+    final helperHead = Offset(0, -102 + bob);
+    canvas.drawCircle(helperHead, 12, Paint()..color = const Color(0xFFD6A276));
+    canvas.drawArc(
+      Rect.fromCircle(center: helperHead, radius: 12),
+      math.pi * 0.9,
+      math.pi * 1.2,
+      true,
+      Paint()..color = const Color(0xFF2A211C),
+    );
+    // Eye looking down at the player.
+    canvas.drawCircle(
+      Offset(helperHead.dx - 4.5, helperHead.dy - 1),
+      1.8,
+      Paint()..color = const Color(0xFF3A2A20),
+    );
+    // Back arm resting on the knee.
+    final armPaint = Paint()
+      ..color = const Color(0xFF3C7A62)
+      ..strokeWidth = 6.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(
+      Offset(8, -82 + bob),
+      Offset(6, -46 + bob),
+      armPaint,
+    );
+    canvas.drawCircle(
+      Offset(6, -45 + bob),
+      3.4,
+      Paint()..color = const Color(0xFFD6A276),
+    );
+
+    // Front arm: water in the first half, food in the second half.
+    final helperShoulder = Offset(-8, -82 + bob);
+    final waterW = _band(p, 0.24, 0.52, 0.05);
+    final foodW = _band(p, 0.52, 0.76, 0.05);
+    final restW = ((p - 0.76) / 0.08).clamp(0.0, 1.0);
+    Offset armHand = Offset(-18, -52 + bob);
+    if (waterW > 0 || foodW > 0) {
+      final pour = foodW > 0
+          ? 1.0
+          : _band(p, 0.38, 0.5, 0.05);
+      final waterHand = Offset.lerp(
+        Offset(-22, -58 + bob),
+        Offset(-40, -32 + bob),
+        pour,
+      )!;
+      final foodHand = Offset(-38, -34 + bob);
+      armHand = Offset.lerp(
+        Offset.lerp(waterHand, foodHand, foodW > 0 ? 1.0 : 0.0)!,
+        const Offset(-36, -24),
+        restW,
+      )!;
+      if (waterW > 0 && foodW <= 0) armHand = waterHand;
+      final armElbow = Offset(
+        (helperShoulder.dx + armHand.dx) / 2 - 2,
+        math.min(helperShoulder.dy, armHand.dy) + 4,
+      );
+      final arm = Path()
+        ..moveTo(helperShoulder.dx, helperShoulder.dy)
+        ..quadraticBezierTo(armElbow.dx, armElbow.dy, armHand.dx, armHand.dy);
+      canvas.drawPath(arm, armPaint);
+      canvas.drawCircle(armHand, 3.6, Paint()..color = const Color(0xFFD6A276));
+      if (waterW > 0 && foodW <= 0) {
+        // Water bottle tilting toward the player's mouth.
+        canvas.save();
+        canvas.translate(armHand.dx, armHand.dy);
+        canvas.rotate(-0.5 - 0.8 * pour);
+        canvas.drawRRect(
+          RRect.fromLTRBR(-5, -18, 5, 4, const Radius.circular(3)),
+          Paint()..color = const Color(0xFFBFE6F5),
+        );
+        canvas.drawRect(
+          const Rect.fromLTWH(-5, -7, 10, 5),
+          Paint()..color = const Color(0xFF4E9BC4),
+        );
+        canvas.drawRect(
+          const Rect.fromLTWH(-3.5, -21, 7, 4),
+          Paint()..color = const Color(0xFF2E6F91),
+        );
+        canvas.restore();
+        if (pour > 0.35) {
+          final drop = (pulse + pour) % 1.0;
+          for (var i = 0; i < 2; i++) {
+            final t = (drop + i * 0.5) % 1.0;
+            canvas.drawCircle(
+              Offset(-48 - 6 * t, -24 + 9 * t),
+              1.6 - 0.5 * t,
+              Paint()..color = const Color(0xFF7FC8E8).withValues(alpha: 1 - t),
+            );
+          }
+        }
+      } else {
+        // Sandwich that shrinks as the player eats it.
+        final eaten = ((p - 0.52) / 0.24).clamp(0.0, 1.0);
+        final w = 18 * (1 - 0.55 * eaten);
+        canvas.drawRRect(
+          RRect.fromLTRBR(-w / 2, -6, w / 2, 6, const Radius.circular(4)),
+          Paint()..color = const Color(0xFFE0B36A),
+        );
+        canvas.drawRect(
+          Rect.fromLTRB(-w / 2 + 1, -1.6, w / 2 - 1, 1.6),
+          Paint()..color = const Color(0xFF7FB069),
+        );
+        canvas.drawRect(
+          Rect.fromLTRB(-w / 2 + 2, -3.4, w / 2 - 2, -1.2),
+          Paint()..color = const Color(0xFFD2685A),
+        );
+        if (eaten > 0.1 && eaten < 0.95) {
+          canvas.drawCircle(
+            Offset(-w / 2 - 4, 10),
+            1.5,
+            Paint()..color = const Color(0xFFD9B37A).withValues(alpha: 0.8),
+          );
+        }
+      }
+    } else if (arrived) {
+      // Hand rests gently on the player's arm once they are recovering.
+      final restHand = Offset(-36, -22 - math.sin(pulse * math.pi * 2) * 1.5);
+      final arm = Path()
+        ..moveTo(helperShoulder.dx, helperShoulder.dy)
+        ..quadraticBezierTo(-24, -46, restHand.dx, restHand.dy);
+      canvas.drawPath(arm, armPaint);
+      canvas.drawCircle(restHand, 3.6, Paint()..color = const Color(0xFFD6A276));
+    } else {
+      // Swinging arm while walking in.
+      final swing = math.sin(p * 70) * 8;
+      canvas.drawLine(
+        helperShoulder,
+        Offset(-8 + swing, -52 + bob),
+        armPaint,
+      );
+    }
+    canvas.restore();
+
+    // Speech bubble from the helper.
+    if (arrived) {
+      if (p >= 0.28 && p < 0.52) {
+        _paintBubble(canvas, Offset(hx - 4, -144), 'Drink some water,\nslowly.');
+      } else if (p >= 0.52 && p < 0.76) {
+        _paintBubble(
+          canvas,
+          Offset(hx - 4, -144),
+          'Eat a little.\nYou\'ll be okay.',
+        );
+      }
+    }
+
+    // Recovery meter above the player.
+    final meterA = ((p - 0.18) / 0.1).clamp(0.0, 1.0);
+    if (meterA > 0.01) {
+      canvas.save();
+      canvas.translate(0, 0);
+      _paintMeter(
+        canvas,
+        const Offset(-6, -76),
+        p,
+        color: Color.fromRGBO(
+          255,
+          190 - (25 * p).round(),
+          80,
+          meterA,
+        ),
+        heart: false,
+      );
+      canvas.restore();
+    }
+
+    // Warm sparkles rise as strength returns.
+    if (p > 0.66) {
+      final k = ((p - 0.66) / 0.34).clamp(0.0, 1.0);
+      for (var i = 0; i < 6; i++) {
+        final t = (pulse + i * 0.17) % 1.0;
+        final x = -58 + i * 23 + math.sin((pulse + i) * 6) * 5;
+        final y = -34 - t * 54;
+        canvas.drawCircle(
+          Offset(x, y),
+          2.2 * (1 - t * 0.6),
+          Paint()
+            ..color = const Color(
+              0xFFFFD76A,
+            ).withValues(alpha: 0.8 * k * (1 - t)),
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  /// Happiness help: someone sits on the floor beside the player and gently
+  /// encourages them until their mood starts to lift.
+  void _paintHappinessHelp(Canvas canvas, Size size, double s) {
+    final p = progress.clamp(0.0, 1.0).toDouble();
+    final ground = size.height * 0.82;
+    final spot = Offset(size.width * 0.44, size.height * 0.60);
+    canvas.drawCircle(
+      spot,
+      205 * s,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFC7B8).withValues(alpha: 0.16 + 0.22 * p),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromCircle(center: spot, radius: 205 * s)),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, ground + 3 * s, size.width, 2 * s),
+      Paint()..color = const Color(0x33FFFFFF),
+    );
+
+    canvas.save();
+    canvas.translate(size.width * 0.42, ground);
+    canvas.scale(s, s);
+
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(4, 3), width: 170, height: 24),
+      Paint()..color = const Color(0x55000000),
+    );
+
+    final breath = math.sin(pulse * math.pi * 2) * 1.1;
+    final lift = Curves.easeOutCubic.transform(
+      ((p - 0.34) / 0.56).clamp(0.0, 1.0),
+    );
+
+    // --- Player sitting on the floor, left ---
+    const px = -28.0;
+    final legPaint = Paint()
+      ..color = const Color(0xFF2B3245)
+      ..strokeWidth = 8
+      ..strokeCap = StrokeCap.round;
+    // Knees drawn up, feet on the floor.
+    canvas.drawLine(Offset(px, -8), Offset(px + 24, -27), legPaint);
+    canvas.drawLine(Offset(px + 24, -27), Offset(px + 24, -1), legPaint);
+    canvas.drawLine(Offset(px - 6, -8), Offset(px + 17, -25), legPaint);
+    canvas.drawLine(Offset(px + 17, -25), Offset(px + 17, -1), legPaint);
+    final shoe = Paint()..color = const Color(0xFF1F2430);
+    canvas.drawCircle(Offset(px + 25, -1), 5, shoe);
+    canvas.drawCircle(Offset(px + 18, -1), 5, shoe);
+    // Slumped torso (blue jacket) and cream hoodie panel.
+    final torsoLean = 0.10 * (1 - lift);
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        px - 13,
+        -60 + breath + 4 * (1 - lift),
+        px + 13,
+        -8,
+        const Radius.circular(11),
+      ),
+      Paint()..color = const Color(0xFF3E6B8C),
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        px - 5,
+        -54 + breath + 4 * (1 - lift),
+        px + 7,
+        -26,
+        const Radius.circular(6),
+      ),
+      Paint()..color = const Color(0xFFE9DFC9),
+    );
+    // Arms hugging the knees.
+    final armPaint = Paint()
+      ..color = const Color(0xFF3E6B8C)
+      ..strokeWidth = 6.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(
+      Offset(px - 4, -50 + breath),
+      Offset(px + 20, -30),
+      armPaint,
+    );
+    canvas.drawCircle(
+      Offset(px + 21, -29),
+      3.5,
+      Paint()..color = const Color(0xFFD6A276),
+    );
+    // Head starts bowed, then lifts toward the helper.
+    final head = Offset(
+      px + 8 + 9 * lift + torsoLean * 10,
+      -67 + 14 * (1 - lift) + breath * 0.6,
+    );
+    canvas.drawCircle(head, 12, Paint()..color = const Color(0xFFD6A276));
+    canvas.drawArc(
+      Rect.fromCircle(center: head, radius: 12),
+      math.pi * 0.9,
+      math.pi * 1.25,
+      true,
+      Paint()..color = const Color(0xFF2A211C),
+    );
+    // Downcast eyes become a small smile as the mood lifts.
+    if (lift < 0.45) {
+      canvas.drawLine(
+        Offset(head.dx + 2, head.dy - 2),
+        Offset(head.dx + 7, head.dy - 1),
+        Paint()
+          ..color = const Color(0xFF3A2A20)
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round,
+      );
+    } else {
+      canvas.drawCircle(
+        Offset(head.dx + 4.5, head.dy - 2.5),
+        1.8,
+        Paint()..color = const Color(0xFF3A2A20),
+      );
+    }
+    if (lift > 0.5) {
+      final smile = (lift - 0.5) / 0.5;
+      canvas.drawArc(
+        Rect.fromCenter(
+          center: Offset(head.dx + 3, head.dy + 3),
+          width: 9,
+          height: 6 * smile + 1,
+        ),
+        0.15,
+        math.pi - 0.3,
+        false,
+        Paint()
+          ..color = const Color(0xFF3A2A20)
+          ..strokeWidth = 1.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // --- Helper sitting on the floor beside the player, right ---
+    const hx = 52.0;
+    final nod = math.sin(pulse * math.pi * 2) * 1.6 * _band(p, 0.46, 0.74, 0.05);
+    final helperLeg = Paint()
+      ..color = const Color(0xFF4A3B2B)
+      ..strokeWidth = 8
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(hx, -8), const Offset(hx - 24, -27), helperLeg);
+    canvas.drawLine(const Offset(hx - 24, -27), const Offset(hx - 24, -1), helperLeg);
+    canvas.drawLine(const Offset(hx + 6, -8), const Offset(hx - 17, -25), helperLeg);
+    canvas.drawLine(const Offset(hx - 17, -25), const Offset(hx - 17, -1), helperLeg);
+    canvas.drawCircle(const Offset(hx - 25, -1), 5, shoe);
+    canvas.drawCircle(const Offset(hx - 18, -1), 5, shoe);
+    // Warm orange top.
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        hx - 13,
+        -62 + breath * 0.8 + nod * 0.4,
+        hx + 13,
+        -8,
+        const Radius.circular(11),
+      ),
+      Paint()..color = const Color(0xFFC77B4A),
+    );
+    // Head with a gentle nod while talking.
+    final helperHead = Offset(hx - 6, -76 + nod + breath * 0.5);
+    canvas.drawCircle(helperHead, 12, Paint()..color = const Color(0xFFD6A276));
+    canvas.drawArc(
+      Rect.fromCircle(center: helperHead, radius: 12),
+      math.pi * 0.85,
+      math.pi * 1.2,
+      true,
+      Paint()..color = const Color(0xFF2A211C),
+    );
+    canvas.drawCircle(
+      Offset(helperHead.dx - 4, helperHead.dy - 1),
+      1.8,
+      Paint()..color = const Color(0xFF3A2A20),
+    );
+    // Small reassuring smile.
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(helperHead.dx - 3, helperHead.dy + 3), width: 8, height: 5),
+      0.2,
+      math.pi - 0.4,
+      false,
+      Paint()
+        ..color = const Color(0xFF3A2A20)
+        ..strokeWidth = 1.4
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round,
+    );
+    // Back arm rests on the helper's own knee.
+    final helperArm = Paint()
+      ..color = const Color(0xFFC77B4A)
+      ..strokeWidth = 6.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(
+      Offset(hx + 6, -52 + nod * 0.3),
+      Offset(hx - 2, -30),
+      helperArm,
+    );
+    // Front arm: pats the player's shoulder, then makes open, encouraging
+    // gestures, then rests on the helper's own chest.
+    final patW = _band(p, 0.24, 0.47, 0.05);
+    final openW = _band(p, 0.48, 0.73, 0.05);
+    final chestW = ((p - 0.73) / 0.08).clamp(0.0, 1.0);
+    final gestureBob = math.sin(pulse * math.pi * 2) * 3 * openW;
+    final restHand = Offset(hx - 18, -32);
+    final patHand = Offset(-8, -42 - math.sin(pulse * math.pi * 2) * 2);
+    final openHand = Offset(hx - 26, -58 + gestureBob);
+    final chestHand = Offset(hx - 4, -48);
+    var hand = Offset.lerp(restHand, patHand, patW)!;
+    hand = Offset.lerp(hand, openHand, openW)!;
+    hand = Offset.lerp(hand, chestHand, chestW)!;
+    final shoulder = Offset(hx - 8, -54 + nod * 0.3);
+    final elbow = Offset(
+      (shoulder.dx + hand.dx) / 2 - 2,
+      math.min(shoulder.dy, hand.dy) + 8,
+    );
+    final arm = Path()
+      ..moveTo(shoulder.dx, shoulder.dy)
+      ..quadraticBezierTo(elbow.dx, elbow.dy, hand.dx, hand.dy);
+    canvas.drawPath(arm, helperArm);
+    canvas.drawCircle(hand, 3.8, Paint()..color = const Color(0xFFD6A276));
+
+    // Speech bubbles.
+    if (p >= 0.28 && p < 0.50) {
+      _paintBubble(canvas, const Offset(hx - 6, -122), 'It\'s okay.\nTake your time.');
+    } else if (p >= 0.50 && p < 0.74) {
+      _paintBubble(
+        canvas,
+        const Offset(hx - 6, -122),
+        'You\'re not alone.\nI\'m right here.',
+      );
+    } else if (p >= 0.74 && p < 0.94) {
+      _paintBubble(
+        canvas,
+        const Offset(hx - 6, -122),
+        'Small steps count.\nYou\'ve got this.',
+      );
+    }
+
+    // Mood meter above the player.
+    final meterA = ((p - 0.18) / 0.1).clamp(0.0, 1.0);
+    if (meterA > 0.01) {
+      _paintMeter(
+        canvas,
+        const Offset(-16, -88),
+        p,
+        color: const Color(0xFFFF7E9D).withValues(alpha: 1.0),
+        heart: true,
+      );
+    }
+
+    // Little hearts float up as the mood lifts.
+    if (p > 0.55) {
+      final k = ((p - 0.55) / 0.45).clamp(0.0, 1.0);
+      for (var i = 0; i < 5; i++) {
+        final t = (pulse + i * 0.2) % 1.0;
+        final x = -44 + i * 27 + math.sin((pulse + i) * 5) * 5;
+        final y = -64 - t * 50;
+        canvas.drawPath(
+          _heartPath(Offset(x, y), 5.2 * (1 - t * 0.5)),
+          Paint()
+            ..color = const Color(
+              0xFFFF8FA8,
+            ).withValues(alpha: 0.85 * k * (1 - t)),
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  void _paintAmbulance(Canvas canvas, Size size, double s) {
+    final ground = size.height * 0.82;
+    final startX = size.width + 180 * s;
+    final endX = size.width * 0.66;
+    final cx = startX + (endX - startX) * arrival;
+
+    canvas.drawRect(
+      Rect.fromLTWH(0, ground + 3 * s, size.width, 2 * s),
+      Paint()..color = const Color(0x33FFFFFF),
+    );
+
+    final lightCenter = Offset(cx - 8 * s, ground - 128 * s);
+    final pulseRed = pulse > 0.5;
+    final lightColor = pulseRed
+        ? const Color(0xFFFF4040)
+        : const Color(0xFF4B8DFF);
+    final glow = Paint()
+      ..shader = RadialGradient(
+        colors: [lightColor.withValues(alpha: 0.65), Colors.transparent],
+      ).createShader(Rect.fromCircle(center: lightCenter, radius: 110 * s));
+    canvas.drawCircle(lightCenter, 110 * s, glow);
+
+    canvas.save();
+    canvas.translate(cx, ground);
+    canvas.scale(s, s);
+
+    // Ground shadow.
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(0, 6), width: 320, height: 30),
+      Paint()..color = const Color(0x66000000),
+    );
+
+    // Rear body box and cab.
+    final bodyRect = RRect.fromLTRBR(
+      -130,
+      -112,
+      92,
+      -30,
+      const Radius.circular(12),
+    );
+    canvas.drawRRect(bodyRect, Paint()..color = const Color(0xFFF4F6F8));
+    final cab = Path()
+      ..moveTo(78, -30)
+      ..lineTo(78, -86)
+      ..quadraticBezierTo(80, -97, 94, -100)
+      ..lineTo(126, -100)
+      ..quadraticBezierTo(141, -98, 145, -80)
+      ..lineTo(150, -36)
+      ..quadraticBezierTo(150, -30, 140, -30)
+      ..close();
+    canvas.drawPath(cab, Paint()..color = const Color(0xFFF4F6F8));
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..color = const Color(0xFF9AA8B2);
+    canvas.drawRRect(bodyRect, outline);
+    canvas.drawPath(cab, outline);
+
+    // Red stripe, red cross badge and window glass.
+    canvas.drawRect(
+      Rect.fromLTRB(-128, -68, 147, -54),
+      Paint()..color = const Color(0xFFD83A3A),
+    );
+    const crossCenter = Offset(-62, -88);
+    canvas.drawCircle(
+      crossCenter,
+      19,
+      Paint()..color = const Color(0xFFE23B3B),
+    );
+    final white = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.square;
+    canvas.drawLine(
+      crossCenter - const Offset(9, 0),
+      crossCenter + const Offset(9, 0),
+      white,
+    );
+    canvas.drawLine(
+      crossCenter - const Offset(0, 9),
+      crossCenter + const Offset(0, 9),
+      white,
+    );
+    final glass = Paint()..color = const Color(0xFF516B82);
+    canvas.drawRRect(
+      RRect.fromLTRBR(92, -92, 132, -60, const Radius.circular(8)),
+      glass,
+    );
+    canvas.drawRRect(
+      RRect.fromLTRBR(-110, -104, -84, -78, const Radius.circular(5)),
+      glass,
+    );
+    // Rear door seam and handles.
+    canvas.drawLine(
+      const Offset(-18, -108),
+      const Offset(-18, -34),
+      Paint()
+        ..color = const Color(0xFFB9C4CC)
+        ..strokeWidth = 2,
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(-34, -72, 10, 3),
+      Paint()..color = const Color(0xFF70808C),
+    );
+
+    // Wheels.
+    for (final wx in const [-74.0, 104.0]) {
+      canvas.drawCircle(
+        Offset(wx, -22),
+        22,
+        Paint()..color = const Color(0xFF1F2226),
+      );
+      canvas.drawCircle(
+        Offset(wx, -22),
+        10,
+        Paint()..color = const Color(0xFF9AA3AA),
+      );
+    }
+
+    // Headlight and tail light.
+    canvas.drawCircle(
+      const Offset(145, -48),
+      9,
+      Paint()..color = const Color(0xFFFFE082),
+    );
+    canvas.drawCircle(
+      const Offset(-128, -50),
+      6,
+      Paint()..color = const Color(0xFFFF5252),
+    );
+
+    // Roof light bar with alternating red/blue beacon.
+    canvas.drawRRect(
+      RRect.fromLTRBR(-36, -128, 36, -114, const Radius.circular(6)),
+      Paint()..color = const Color(0xFF2B3036),
+    );
+    canvas.drawCircle(
+      const Offset(-16, -121),
+      6.5,
+      Paint()
+        ..color = const Color(
+          0xFFFF3D3D,
+        ).withValues(alpha: pulseRed ? 1.0 : 0.35),
+    );
+    canvas.drawCircle(
+      const Offset(16, -121),
+      6.5,
+      Paint()
+        ..color = const Color(
+          0xFF3D7BFF,
+        ).withValues(alpha: pulseRed ? 0.35 : 1.0),
+    );
+
+    canvas.restore();
+  }
+
+  void _paintHelpers(Canvas canvas, Size size, double s) {
+    final ground = size.height * 0.82;
+
+    // Warm spotlight behind the helpers.
+    final spot = Offset(size.width * 0.44, size.height * 0.62);
+    canvas.drawCircle(
+      spot,
+      190 * s,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFD9A0).withValues(alpha: 0.28),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromCircle(center: spot, radius: 190 * s)),
+    );
+
+    // Exit door on the right: the helpers are carrying the player toward it.
+    final doorRect = RRect.fromRectAndRadius(
+      Rect.fromLTRB(
+        size.width * 0.72,
+        size.height * 0.25,
+        size.width * 0.93,
+        ground + 4 * s,
+      ),
+      Radius.circular(10 * s),
+    );
+    canvas.drawRRect(doorRect, Paint()..color = const Color(0x331E2933));
+    canvas.drawRRect(
+      doorRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4 * s
+        ..color = const Color(0xBBFFE4A3),
+    );
+    final signRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        size.width * 0.775,
+        size.height * 0.17,
+        size.width * 0.10,
+        21 * s,
+      ),
+      Radius.circular(5 * s),
+    );
+    canvas.drawRRect(signRect, Paint()..color = const Color(0xFF2E8B57));
+    final sign = TextPainter(
+      text: TextSpan(
+        text: 'EXIT',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 13 * s,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1.2,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    sign.paint(
+      canvas,
+      Offset(
+        size.width * 0.825 - sign.width / 2,
+        size.height * 0.17 + (21 * s - sign.height) / 2,
+      ),
+    );
+
+    final bob = math.sin(pulse * math.pi * 2) * 2.2 * s;
+    final groupX = size.width * 0.42 - 34 * s + 42 * s * arrival;
+    final baseY = ground + bob;
+
+    void drawHelper(double dx, Color shirt, {required bool leftSide}) {
+      final x = groupX + dx;
+      final legPaint = Paint()
+        ..color = const Color(0xFF2B3245)
+        ..strokeWidth = 7 * s
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        Offset(x - 5 * s, baseY - 45 * s),
+        Offset(x - 8 * s, baseY),
+        legPaint,
+      );
+      canvas.drawLine(
+        Offset(x + 5 * s, baseY - 45 * s),
+        Offset(x + 8 * s, baseY),
+        legPaint,
+      );
+      canvas.drawRRect(
+        RRect.fromLTRBR(
+          x - 13 * s,
+          baseY - 98 * s,
+          x + 13 * s,
+          baseY - 43 * s,
+          Radius.circular(8 * s),
+        ),
+        Paint()..color = shirt,
+      );
+      // Arm reaches toward the carried player.
+      final shoulder = Offset(x + (leftSide ? 4 : -4) * s, baseY - 88 * s);
+      final hand = Offset(x + (leftSide ? 34 : -34) * s, baseY - 69 * s);
+      canvas.drawLine(
+        shoulder,
+        hand,
+        Paint()
+          ..color = shirt
+          ..strokeWidth = 6.5 * s
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawCircle(hand, 4 * s, Paint()..color = const Color(0xFFD6A276));
+      // Head and hair.
+      final head = Offset(x, baseY - 112 * s);
+      canvas.drawCircle(head, 11 * s, Paint()..color = const Color(0xFFD6A276));
+      canvas.drawArc(
+        Rect.fromCircle(center: head, radius: 11 * s),
+        math.pi,
+        math.pi,
+        true,
+        Paint()..color = const Color(0xFF2A211C),
+      );
+    }
+
+    // Carry the player horizontally between the two helpers.
+    final bodyY = baseY - 70 * s;
+    canvas.drawRRect(
+      RRect.fromLTRBR(
+        groupX - 32 * s,
+        bodyY - 10 * s,
+        groupX + 28 * s,
+        bodyY + 10 * s,
+        Radius.circular(10 * s),
+      ),
+      Paint()..color = const Color(0xFF3E6B8C),
+    );
+    // Legs trailing to the left.
+    canvas.drawLine(
+      Offset(groupX - 30 * s, bodyY + 3 * s),
+      Offset(groupX - 48 * s, bodyY + 11 * s),
+      Paint()
+        ..color = const Color(0xFF2B3245)
+        ..strokeWidth = 7 * s
+        ..strokeCap = StrokeCap.round,
+    );
+    // Player head on the right side.
+    final pHead = Offset(groupX + 37 * s, bodyY - 1 * s);
+    canvas.drawCircle(pHead, 11 * s, Paint()..color = const Color(0xFFD6A276));
+    canvas.drawArc(
+      Rect.fromCircle(center: pHead, radius: 11 * s),
+      math.pi,
+      math.pi,
+      true,
+      Paint()..color = const Color(0xFF2A211C),
+    );
+
+    drawHelper(-58 * s, const Color(0xFF3C7A62), leftSide: true);
+    drawHelper(58 * s, const Color(0xFF9B5E6D), leftSide: false);
+  }
+
+  @override
+  bool shouldRepaint(covariant _EmergencyScenePainter oldDelegate) =>
+      oldDelegate.stage != stage ||
+      oldDelegate.arrival != arrival ||
+      oldDelegate.pulse != pulse ||
+      oldDelegate.progress != progress;
 }
