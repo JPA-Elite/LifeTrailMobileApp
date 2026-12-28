@@ -1149,23 +1149,31 @@ void _addGateArch(
       }
   }
 
-  // Emblem medallion hanging under the arch top.
+  // Emblem medallion on the arch. The flat and timber beams sit just above
+  // the eye, so their emblem is mounted on the beam face instead of hanging
+  // below it: nothing hangs at head height in the gateway where the player
+  // walks, so the camera cannot pass through and clip the emblem away.
   final medZ = switch (theme.arch) {
-    GateArch.flat => baseZ - 4,
-    GateArch.timber => baseZ - 6,
+    GateArch.flat => baseZ + 8,
+    GateArch.timber => baseZ + 8.5,
     GateArch.arch => baseZ + 12,
     GateArch.gothic => baseZ + 20,
+  };
+  final medR = switch (theme.arch) {
+    GateArch.flat || GateArch.timber => 7.5,
+    _ => 11.0,
   };
   if (medZ > 30) {
     final center = pt(0, medZ, 6);
     final depth = f.objectDepth ?? f.cam.depthOf(center.$1, center.$2);
+    final k = medR / 11.0;
     _addDisc3D(
       items,
       f,
       center: center,
       ux: local.rx,
       uy: local.ry,
-      radius: 11,
+      radius: medR,
       color: theme.accent,
       segments: 18,
       bias: 0.24,
@@ -1179,7 +1187,7 @@ void _addGateArch(
       center: pt(0, medZ, 0.5),
       ux: local.rx,
       uy: local.ry,
-      radius: 7,
+      radius: 7 * k,
       color: _tone(theme.accent, 0.2),
       segments: 14,
       bias: 0.28,
@@ -1190,11 +1198,11 @@ void _addGateArch(
       items,
       f,
       [
-        pt(-4, medZ, 7),
-        pt(0, medZ + 4.5, 7),
-        pt(4, medZ, 7),
-        pt(0, medZ - 4.5, 7),
-        pt(-4, medZ, 7),
+        pt(-4 * k, medZ, 7),
+        pt(0, medZ + 4.5 * k, 7),
+        pt(4 * k, medZ, 7),
+        pt(0, medZ - 4.5 * k, 7),
+        pt(-4 * k, medZ, 7),
       ],
       color: _tone(theme.accent, -0.42),
       widthWorld: 2.0,

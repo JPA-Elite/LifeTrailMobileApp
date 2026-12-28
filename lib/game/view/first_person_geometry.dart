@@ -646,6 +646,19 @@ void _addOrientedBox(
       bias: 0.02 + depthBias,
     );
   }
+  // Underside of a box that hangs above the eye (gate arch beams, gable
+  // blocks, awnings). Without it the side faces fail the camera side test
+  // while passing beneath and the whole structure vanishes overhead.
+  if (drawSides && f.cam.eyeZ < z0 - 0.5) {
+    final bottom = Color.lerp(_shaded(color, 1.0), Colors.black, 0.22)!;
+    _addWorldPoly(
+      items,
+      f,
+      [l.p(s0, t0, z0), l.p(s0, t1, z0), l.p(s1, t1, z0), l.p(s1, t0, z0)],
+      bottom,
+      bias: 0.02 + depthBias,
+    );
+  }
 }
 
 /// Convenience wrapper for axis-aligned rectangular blocks (steps, crates,

@@ -14,6 +14,11 @@ const Set<String> _openLotIds = {
 
 bool _isOpenLot(String id) => _openLotIds.contains(id);
 
+/// Footprint of the church's 3D front tower. Its front face stands
+/// [churchTowerDepth] units in front of the church wall.
+const double churchTowerHalfWidth = 46.0;
+const double churchTowerDepth = 24.0;
+
 enum _RoofStyle { gableX, hip, flat }
 
 class _BuildingSpec {
@@ -2340,9 +2345,9 @@ void _addChurchTower(
   final L = face.length;
   final base = _faceBase(face, L / 2);
   final l = _Local(base.$1, base.$2, face.nx, face.ny);
-  const halfW = 46.0;
+  const halfW = churchTowerHalfWidth;
   const s0 = -26.0;
-  const s1 = 24.0;
+  const s1 = churchTowerDepth;
   const top = 292.0;
   final front = <_Panel>[];
   _addDoorPanels(

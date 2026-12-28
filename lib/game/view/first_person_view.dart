@@ -74,6 +74,165 @@ class FirstPersonView {
       _renderTown(canvas, f, town);
     }
   }
+
+  /// Closest the first-person eye may come to a wall, gate pillar, tower or
+  /// room boundary. Kept just above [_Cam.near] so the structure in front of
+  /// the player is never clipped away or skipped by the camera side test.
+  static const double cameraClearance = 16;
+
+  /// Eye position for the first-person camera at [player], pushed out of the
+  /// nearby structures that can reach within camera clearance of the body:
+  /// the church tower that stands proud of its wall, gate pillars, building
+  /// walls when the body is squeezed, and the room boundary across the exit
+  /// doorway. The body keeps its own feet collision; only the view moves.
+  Vector2 eyePosition(
+    Vector2 player, {
+    TownWorld? town,
+    InteriorWorld? interior,
+  }) {
+    final eye = player.clone();
+    final blockers = interior != null
+        ? _interiorCameraBlockers(interior)
+        : town != null
+        ? _townCameraBlockers(town)
+        : const <_CamBlocker>[];
+    _pushEyeOut(eye, blockers);
+    return eye;
+  }
+}
+
+/// A structure footprint the first-person eye keeps away from. The eye must
+/// stay at least [clearance] from [rect]; pushes use a rounded-corner outline,
+/// so sliding past a corner is smooth and the camera never snaps.
+class _CamBlocker {
+  const _CamBlocker(
+    this.rect, [
+    this.clearance = FirstPersonView.cameraClearance,
+  ]);
+
+  final Rect rect;
+  final double clearance;
+}
+
+List<_CamBlocker> _townCameraBlockers(TownWorld town) {
+  final out = <_CamBlocker>[];
+  for (final b in town.buildings) {
+    final loc = b.location;
+    out.add(_CamBlocker(Rect.fromLTWH(loc.x, loc.y, loc.w, loc.h)));
+    if (loc.id == 'church') {
+      // The 3D front tower stands proud of the church wall. Its blocker
+      // starts on the line where the feet stop (18 in front of the wall) and
+      // its clearance reaches camera clearance in front of the tower face:
+      // the eye stays on the street side of the tower and never slips inside
+      // the tower volume or around its front corners.
+      const standoff = 18.0;
+      final wall = loc.y + loc.h;
+      final cx = loc.x + loc.w / 2;
+      out.add(
+        _CamBlocker(
+          Rect.fromLTRB(
+            cx - churchTowerHalfWidth,
+            wall,
+            cx + churchTowerHalfWidth,
+            wall + standoff,
+          ),
+          FirstPersonView.cameraClearance + churchTowerDepth - standoff,
+        ),
+      );
+    }
+  }
+  for (final gate in town.gates) {
+    out.addAll(_gatePillarBlockers(gate));
+  }
+  return out;
+}
+
+List<_CamBlocker> _gatePillarBlockers(EntranceGate gate) {
+  const offset = EntranceGate.openHalf + EntranceGate.pillarW / 2 + 1;
+  const half = EntranceGate.pillarW / 2;
+  return [
+    for (final side in const [-1.0, 1.0])
+      if (gate.doorOnLeft)
+        _CamBlocker(
+          Rect.fromLTRB(
+            gate.doorX - half,
+            gate.gateY + side * offset - half,
+            gate.doorX + half,
+            gate.gateY + side * offset + half,
+          ),
+        )
+      else
+        _CamBlocker(
+          Rect.fromLTRB(
+            gate.doorX + side * offset - half,
+            gate.gateY - half,
+            gate.doorX + side * offset + half,
+            gate.gateY + half,
+          ),
+        ),
+  ];
+}
+
+List<_CamBlocker> _interiorCameraBlockers(InteriorWorld room) {
+  final layout = room.layout;
+  final w = layout.width;
+  final h = layout.height;
+  const thick = InteriorWorld.wallThickness;
+  return [
+    _CamBlocker(Rect.fromLTWH(0, 0, w, thick)),
+    _CamBlocker(Rect.fromLTWH(0, 0, thick, h)),
+    _CamBlocker(Rect.fromLTWH(w - thick, 0, thick, h)),
+    // The doorway is an opening for the body, but for the camera the wall
+    // plane still runs across it: keep the eye on the room side so the
+    // doorway frame and the view outside are never clipped.
+    _CamBlocker(Rect.fromLTWH(0, h - thick, w, thick)),
+    for (final wall in layout.walls)
+      _CamBlocker(Rect.fromLTWH(wall.x, wall.y, wall.w, wall.h)),
+  ];
+}
+
+void _pushEyeOut(Vector2 eye, List<_CamBlocker> blockers) {
+  for (var pass = 0; pass < 6; pass++) {
+    var moved = false;
+    for (final b in blockers) {
+      final r = b.rect;
+      final c = b.clearance;
+      final qx = eye.x.clamp(r.left, r.right);
+      final qy = eye.y.clamp(r.top, r.bottom);
+      final dx = eye.x - qx;
+      final dy = eye.y - qy;
+      if (dx == 0 && dy == 0) {
+        // Inside the footprint: leave through the nearest edge.
+        final dl = eye.x - r.left;
+        final dr = r.right - eye.x;
+        final dt = eye.y - r.top;
+        final db = r.bottom - eye.y;
+        final m = math.min(math.min(dl, dr), math.min(dt, db));
+        if (m == dl) {
+          eye.x = r.left - c;
+        } else if (m == dr) {
+          eye.x = r.right + c;
+        } else if (m == dt) {
+          eye.y = r.top - c;
+        } else {
+          eye.y = r.bottom + c;
+        }
+        moved = true;
+        continue;
+      }
+      // Outside: distance to the closest point on the footprint, with
+      // rounded clearance around the corners.
+      final d2 = dx * dx + dy * dy;
+      if (d2 < c * c) {
+        final d = math.sqrt(d2);
+        final k = c / d;
+        eye.x = qx + dx * k;
+        eye.y = qy + dy * k;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
 }
 
 /// Eye height of the player, in world units (the player is 82 tall).

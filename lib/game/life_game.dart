@@ -878,6 +878,7 @@ class LifeGame extends FlameGame {
   void render(Canvas canvas) {
     final hero = player;
     final world = _activeWorld;
+    Vector2? viewPos;
     if (firstPerson && hero != null && world != null && isLoaded) {
       // Draw the scene from the player's eyes in screen space, then keep the
       // on-screen controls (the joystick lives on the camera viewport).
@@ -885,10 +886,18 @@ class LifeGame extends FlameGame {
       final zoom = _defaultZoom > 0 && camera.viewfinder.zoom > 0
           ? camera.viewfinder.zoom / _defaultZoom
           : 1.0;
+      // The first-person eye keeps clear of walls, gate pillars, the church
+      // tower and the room boundary. The body keeps its own feet collision.
+      final eye = _firstPersonView.eyePosition(
+        hero.position,
+        town: world is TownWorld ? town : null,
+        interior: world is InteriorWorld ? world : null,
+      );
+      viewPos = eye;
       _firstPersonView.render(
         canvas,
         screen: Size(canvasSize.x, canvasSize.y),
-        player: hero.position,
+        player: eye,
         yaw: viewYaw,
         pitch: viewPitch,
         time: _elapsed,
@@ -932,8 +941,8 @@ class LifeGame extends FlameGame {
           focal: focal,
           cx: size.width / 2,
           cy: size.height / 2,
-          camX: hero.position.x,
-          camY: hero.position.y,
+          camX: (viewPos ?? hero.position).x,
+          camY: (viewPos ?? hero.position).y,
         );
       }
       weather.paint(canvas, size, _elapsed, view: view);
