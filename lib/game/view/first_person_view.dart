@@ -24,6 +24,9 @@ part 'first_person_props.dart';
 part 'first_person_vehicles.dart';
 part 'first_person_interior.dart';
 
+/// Which side of the outer town border the player collided with.
+enum WorldBorderSide { north, south, west, east }
+
 /// First-person renderer: draws the active scene from the player's eyes
 /// instead of the top-down map.
 ///
@@ -67,12 +70,67 @@ class FirstPersonView {
       time: time,
       period: period,
       weather: weather,
+      borderRipples: _borderRipples,
     );
     if (interior != null) {
       _renderInterior(canvas, f, interior);
     } else if (town != null) {
       _renderTown(canvas, f, town);
     }
+  }
+
+  /// Water ripples shown where the player pushed against the invisible
+  /// outer border. Empty while the player is away from the border, so the
+  /// barrier stays completely invisible until a real collision happens.
+  final List<_BorderRipple> _borderRipples = [];
+
+  /// Last frame time the player touched the border, used to tell a first
+  /// touch from a held push.
+  double _lastBorderTouchTime = double.negativeInfinity;
+  double _lastBorderRippleTime = double.negativeInfinity;
+  int _borderRippleSerial = 0;
+
+  /// Minimum gap between ripple waves while the player keeps pushing, so a
+  /// held stick makes gentle repeats instead of a pile of overlapping rings.
+  static const double _rippleTriggerInterval = 0.65;
+  static const int _maxBorderRipples = 6;
+
+  /// Reports a real collision with the invisible town border. [side] is the
+  /// border hit and [along] is the player's coordinate along it (map x for
+  /// north/south, map y for west/east). The ripple centers exactly there.
+  void borderContact({
+    required double time,
+    required WorldBorderSide side,
+    required double along,
+  }) {
+    final pushing = time - _lastBorderTouchTime < 0.16;
+    _lastBorderTouchTime = time;
+    if (time - _lastBorderRippleTime < _rippleTriggerInterval) return;
+    _lastBorderRippleTime = time;
+    // A held push gives smaller follow-up ripples than the first contact.
+    final strength = pushing ? 0.52 : 1.0;
+    _borderRipples.add(
+      _BorderRipple(
+        side: side,
+        along: along,
+        start: time,
+        // Follow-up ripples fade a little sooner so two held-push waves never
+        // pile into a crowd of rings.
+        duration: pushing ? _borderRippleDuration * 0.75 : _borderRippleDuration,
+        strength: strength,
+        seed: _borderRippleSerial++,
+      ),
+    );
+    while (_borderRipples.length > _maxBorderRipples) {
+      _borderRipples.removeAt(0);
+    }
+  }
+
+  /// Drops any ripple still fading, for example when changing scenes.
+  void clearBorderRipples() {
+    _borderRipples.clear();
+    _lastBorderTouchTime = double.negativeInfinity;
+    _lastBorderRippleTime = double.negativeInfinity;
   }
 
   /// Closest the first-person eye may come to a wall, gate pillar, tower or
@@ -331,6 +389,7 @@ class _Frame {
     required this.time,
     required this.period,
     this.weather = TownWeather.sunny,
+    this.borderRipples = const [],
   }) {
     final (top, horizon, fog) = _skyColors(period, weather);
     skyTop = top;
@@ -343,6 +402,7 @@ class _Frame {
   final double time;
   final DayPeriod period;
   final TownWeather weather;
+  final List<_BorderRipple> borderRipples;
   late final Color skyTop;
   late final Color skyHorizon;
   late final Color fog;
@@ -640,6 +700,104 @@ class _PolyItem implements _Item {
       );
     }
     canvas.restore();
+  }
+}
+
+/// One contact-triggered water ripple on the invisible outer border. It is
+/// created only when the player actually collides with the border, lives for
+/// [_borderRippleDuration] seconds, then disappears completely.
+class _BorderRipple {
+  const _BorderRipple({
+    required this.side,
+    required this.along,
+    required this.start,
+    required this.duration,
+    required this.strength,
+    required this.seed,
+  });
+
+  final WorldBorderSide side;
+  final double along;
+  final double start;
+  final double duration;
+  final double strength;
+  final int seed;
+}
+
+/// One screen-space ring or highlight arc of a ripple.
+class _RippleStroke {
+  const _RippleStroke(this.path, this.color, this.width);
+  final Path path;
+  final Color color;
+  final double width;
+}
+
+/// A water ripple on the barrier plane: a faint translucent membrane disc, a
+/// short contact glint and expanding rings with refraction and highlights.
+/// Sorts with the rest of the scene and fades before the item is removed.
+class _BorderRippleItem implements _Item {
+  _BorderRippleItem({
+    required this.depth,
+    required this.bodyPath,
+    required this.bodyBounds,
+    required this.bodyTop,
+    required this.bodyMid,
+    required this.bodyBottom,
+    required this.glowPath,
+    required this.glowColor,
+    required this.strokes,
+  });
+
+  @override
+  final double depth;
+  final Path? bodyPath;
+  final Rect? bodyBounds;
+  final Color bodyTop;
+  final Color bodyMid;
+  final Color bodyBottom;
+  final Path? glowPath;
+  final Color glowColor;
+  final List<_RippleStroke> strokes;
+
+  @override
+  void paint(Canvas canvas) {
+    final body = bodyPath;
+    final bounds = bodyBounds;
+    if (body != null &&
+        bounds != null &&
+        (bodyTop.a > 0.005 || bodyMid.a > 0.005 || bodyBottom.a > 0.005)) {
+      canvas.drawPath(
+        body,
+        _fillPaint
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [bodyTop, bodyMid, bodyBottom],
+            stops: const [0.0, 0.52, 1.0],
+          ).createShader(bounds)
+          ..color = Colors.white,
+      );
+      _fillPaint.shader = null;
+    }
+    final glow = glowPath;
+    if (glow != null && glowColor.a > 0.01) {
+      canvas.drawPath(
+        glow,
+        _fillPaint
+          ..shader = null
+          ..color = glowColor,
+      );
+    }
+    for (final s in strokes) {
+      if (s.color.a <= 0.01) continue;
+      canvas.drawPath(
+        s.path,
+        _strokePaint
+          ..shader = null
+          ..strokeWidth = s.width
+          ..color = s.color,
+      );
+    }
   }
 }
 
@@ -2129,6 +2287,282 @@ void _addMarker(List<_Item> items, _Frame f, double wx, double wy, double wz) {
 }
 
 // ---------------------------------------------------------------------------
+// Contact-triggered border water ripples
+// ---------------------------------------------------------------------------
+
+/// Height of the ripple center on the border plane, just below eye height.
+const double _rippleCenterZ = 54;
+
+/// Furthest radius one ripple ring reaches before it fades out.
+const double _rippleMaxRadius = 50;
+
+/// How long a single ripple lives, in seconds.
+const double _borderRippleDuration = 1.45;
+
+/// Height below which the border plane meets the ground.
+const double _rippleGroundZ = 1.5;
+
+/// How far outside the map the invisible border plane stands. The body stops
+/// at the map clamp, inside this plane, so the ripple always sits in front of
+/// the camera where it can be seen.
+const double _borderRippleOffset = 40;
+
+/// A point on the outer border plane: [along] runs along the border and [z]
+/// is height above the ground.
+(double, double, double) _borderPlanePoint(
+  WorldBorderSide side,
+  double along,
+  double z,
+) {
+  const off = _borderRippleOffset;
+  return switch (side) {
+    WorldBorderSide.north => (along, -off, z),
+    WorldBorderSide.south => (along, kWorldHeight + off, z),
+    WorldBorderSide.west => (-off, along, z),
+    WorldBorderSide.east => (kWorldWidth + off, along, z),
+  };
+}
+
+/// Draws every ripple that is still fading. Nothing is drawn when the list is
+/// empty, so the barrier is invisible except right after a real collision.
+void _addWorldBorderRipples(List<_Item> items, _Frame f) {
+  for (final ripple in f.borderRipples) {
+    final age = f.time - ripple.start;
+    if (age < 0 || age >= ripple.duration) continue;
+    _addBorderRipple(items, f, ripple, age);
+  }
+}
+
+void _addBorderRipple(
+  List<_Item> items,
+  _Frame f,
+  _BorderRipple ripple,
+  double age,
+) {
+  final cam = f.cam;
+  final t = (age / ripple.duration).clamp(0.0, 1.0).toDouble();
+  final wc = _borderPlanePoint(ripple.side, ripple.along, _rippleCenterZ);
+  if (!_inView(
+    f,
+    wc.$1,
+    wc.$2,
+    _rippleMaxRadius + 24,
+    maxDistance: 700,
+  )) {
+    return;
+  }
+  final centerCam = cam.toCam(wc.$1, wc.$2, wc.$3);
+  if (centerCam.hdep <= _Cam.near || !centerCam.hdep.isFinite) return;
+  final depth = centerCam.hdep;
+  final scale = cam.focal / math.max(depth, 30.0);
+  final appear = (age / 0.07).clamp(0.0, 1.0).toDouble();
+  final fade = math.pow(1.0 - t, 1.8).toDouble();
+  final strength = ripple.strength * appear * fade;
+  if (strength <= 0.01) return;
+  // Slightly softer at night so the ripples do not glow in the dark.
+  final light = f.windowsLit ? 0.82 : 1.0;
+  final highlightBase = f.fogged(const Color(0xFFF0FEFF), depth);
+  final ringBase = f.fogged(const Color(0xFFB9F1FF), depth);
+  final deepBase = f.fogged(const Color(0xFF2C8FC8), depth);
+  final centerScreen = centerCam.dep >= _Cam.near
+      ? cam.project(centerCam)
+      : null;
+
+  Path? bodyPath;
+  Rect? bodyBounds;
+  final strokes = <_RippleStroke>[];
+  // Trailing rings are drawn first, so the leading wave stays crisp on top.
+  // Follow-up ripples from a held push keep only two rings, to stay subtle.
+  const delays = [0.0, 0.14, 0.28];
+  const scales = [1.0, 0.93, 0.86];
+  const alphas = [1.0, 0.55, 0.36];
+  final ringCount = ripple.strength < 0.8 ? 2 : delays.length;
+  for (var i = ringCount - 1; i >= 0; i--) {
+    final delay = delays[i];
+    if (t <= delay) continue;
+    final rp = ((t - delay) / (1 - delay)).clamp(0.0, 1.0).toDouble();
+    final expand = 1 - math.pow(1 - rp, 2.4).toDouble();
+    final radius = _rippleMaxRadius * scales[i] * (0.06 + 0.94 * expand);
+    final ringAlpha =
+        ripple.strength *
+        appear *
+        math.pow(1 - rp, 1.6).toDouble() *
+        alphas[i] *
+        light;
+    if (ringAlpha <= 0.012) continue;
+    final phase = ripple.seed * 2.399 + i * 1.7;
+    final pts = _sampleRippleRing(
+      cam,
+      ripple.side,
+      ripple.along,
+      radius,
+      0.035 + i * 0.008,
+      phase,
+    );
+    if (pts == null) continue;
+    final width = ((0.36 - i * 0.05) * scale).clamp(1.1, 4.2).toDouble();
+    final ringPath = _ripplePath(pts, close: true);
+    final shiftLen = (radius * scale * 0.012).clamp(0.8, 3.0).toDouble();
+    final refractPath = _ripplePath(
+      pts,
+      shift: Offset(shiftLen, shiftLen * 0.7),
+      close: true,
+    );
+    // Darker offset rim: a cheap refraction body behind the bright ring.
+    strokes.add(
+      _RippleStroke(
+        refractPath,
+        _withAlpha(deepBase, 0.26 * ringAlpha),
+        width * 1.15,
+      ),
+    );
+    strokes.add(
+      _RippleStroke(ringPath, _withAlpha(ringBase, 0.62 * ringAlpha), width),
+    );
+    if (centerScreen != null) {
+      final radiusPx = radius * scale;
+      // Bright top rim and a short upper-left glint.
+      final topPts = [
+        for (final p in pts)
+          p != null && p.dy < centerScreen.dy - radiusPx * 0.12 ? p : null,
+      ];
+      final topPath = _ripplePath(topPts);
+      strokes.add(
+        _RippleStroke(
+          topPath,
+          _withAlpha(highlightBase, 0.78 * ringAlpha),
+          width * 0.62,
+        ),
+      );
+      final glintPts = [
+        for (final p in pts)
+          p != null &&
+                  p.dx < centerScreen.dx &&
+                  p.dy < centerScreen.dy - radiusPx * 0.35
+              ? p
+              : null,
+      ];
+      final glintPath = _ripplePath(glintPts);
+      strokes.add(
+        _RippleStroke(
+          glintPath,
+          _withAlpha(Colors.white, 0.92 * ringAlpha),
+          width * 0.5,
+        ),
+      );
+    }
+    if (i == 0 && bodyPath == null) {
+      bodyPath = _closedRipplePath(pts);
+      if (bodyPath != null) bodyBounds = bodyPath.getBounds();
+    }
+  }
+  // Faint membrane disc: the leading wave briefly shows the water surface.
+  final bodyFade =
+      ripple.strength * appear * math.pow(1 - t, 2.2).toDouble() * light;
+  // Short contact glint hugging the exact collision point.
+  Path? glowPath;
+  var glowColor = Colors.transparent;
+  final glowT = (t / 0.35).clamp(0.0, 1.0).toDouble();
+  final glowAlpha =
+      ripple.strength * appear * math.pow(1 - glowT, 2.2).toDouble() * 0.3;
+  if (glowAlpha > 0.01) {
+    final glowPts = _sampleRippleRing(
+      cam,
+      ripple.side,
+      ripple.along,
+      _rippleMaxRadius * (0.1 + 0.22 * glowT),
+      0.0,
+      0.0,
+    );
+    if (glowPts != null) glowPath = _closedRipplePath(glowPts);
+    glowColor = _withAlpha(highlightBase, glowAlpha * light);
+  }
+  items.add(
+    _BorderRippleItem(
+      depth: depth - 0.02,
+      bodyPath: bodyPath,
+      bodyBounds: bodyBounds,
+      bodyTop: _withAlpha(highlightBase, 0.075 * bodyFade),
+      bodyMid: _withAlpha(ringBase, 0.05 * bodyFade),
+      bodyBottom: _withAlpha(deepBase, 0.065 * bodyFade),
+      glowPath: glowPath,
+      glowColor: glowColor,
+      strokes: strokes,
+    ),
+  );
+}
+
+/// Samples a circle on the border plane around the collision point and
+/// projects it to screen space. Points below the ground or behind the camera
+/// become null, so paths break there instead of crossing the view.
+List<Offset?>? _sampleRippleRing(
+  _Cam cam,
+  WorldBorderSide side,
+  double along,
+  double radius,
+  double wobble,
+  double phase,
+) {
+  const steps = 44;
+  final out = List<Offset?>.filled(steps, null);
+  var visible = 0;
+  for (var i = 0; i < steps; i++) {
+    final angle = i * 2 * math.pi / steps;
+    final rr =
+        radius *
+        (1 +
+            wobble *
+                (math.sin(2 * angle + phase) * 0.6 +
+                    math.sin(3 * angle - phase * 1.7) * 0.4));
+    final z = _rippleCenterZ + rr * math.sin(angle);
+    if (z < _rippleGroundZ) continue;
+    final w = _borderPlanePoint(side, along + rr * math.cos(angle), z);
+    final c = cam.toCam(w.$1, w.$2, w.$3);
+    if (c.dep < _Cam.near) continue;
+    final p = cam.project(c);
+    if (!p.dx.isFinite || !p.dy.isFinite) continue;
+    out[i] = p;
+    visible++;
+  }
+  return visible == 0 ? null : out;
+}
+
+/// Builds a stroked path from sampled ring points, lifting the pen where a
+/// point is not visible so the line never jumps across the screen. A full
+/// ring is closed so the first and last samples meet without a seam.
+Path _ripplePath(
+  List<Offset?> pts, {
+  Offset shift = Offset.zero,
+  bool close = false,
+}) {
+  final path = Path();
+  var penDown = false;
+  var allVisible = true;
+  for (final p in pts) {
+    if (p == null) {
+      penDown = false;
+      allVisible = false;
+      continue;
+    }
+    final q = p + shift;
+    if (penDown) {
+      path.lineTo(q.dx, q.dy);
+    } else {
+      path.moveTo(q.dx, q.dy);
+      penDown = true;
+    }
+  }
+  if (close && allVisible && penDown) path.close();
+  return path;
+}
+
+/// Closed filled path for the membrane disc; null when any point is hidden.
+Path? _closedRipplePath(List<Offset?> pts) {
+  if (pts.any((p) => p == null)) return null;
+  return Path()..addPolygon([for (final p in pts) p!], true);
+}
+
+// ---------------------------------------------------------------------------
 // Town
 // ---------------------------------------------------------------------------
 
@@ -2208,6 +2642,8 @@ void _renderTown(Canvas canvas, _Frame f, TownWorld town) {
   for (final s in town.signals) {
     _addSignal(items, f, s);
   }
+
+  _addWorldBorderRipples(items, f);
 
   _paintItems(canvas, groundItems);
   _paintItems(canvas, items);

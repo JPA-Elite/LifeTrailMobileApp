@@ -421,6 +421,9 @@ class LifeGame extends FlameGame {
   }
 
   void _applyCameraBounds(LifeWorld target) {
+    // Ripples belong to the scene that was touched; drop stale ones when
+    // the view switches between the town and a room.
+    _firstPersonView.clearBorderRipples();
     _cameraWorldSize = target.worldSize.clone();
     // Bounds are enforced manually in [_clampCamera] using the *visible*
     // world size. Flame's `considerViewport` mode measures the raw
@@ -547,6 +550,42 @@ class LifeGame extends FlameGame {
     if (points > 0) onExertion(points);
   }
 
+  /// Starts a border ripple when the attempted move actually crosses the
+  /// invisible town border. [attempted] is the player's position after this
+  /// frame's movement, before the scene clamp stops it.
+  void _reportBorderContact(
+    Vector2 attempted,
+    double minX,
+    double maxX,
+    double minY,
+    double maxY,
+  ) {
+    final overX = attempted.x < minX
+        ? minX - attempted.x
+        : (attempted.x > maxX ? attempted.x - maxX : 0.0);
+    final overY = attempted.y < minY
+        ? minY - attempted.y
+        : (attempted.y > maxY ? attempted.y - maxY : 0.0);
+    if (overX <= 0.0001 && overY <= 0.0001) return;
+    if (overX >= overY) {
+      _firstPersonView.borderContact(
+        time: _elapsed,
+        side: attempted.x < minX
+            ? WorldBorderSide.west
+            : WorldBorderSide.east,
+        along: attempted.y.clamp(minY, maxY).toDouble(),
+      );
+    } else {
+      _firstPersonView.borderContact(
+        time: _elapsed,
+        side: attempted.y < minY
+            ? WorldBorderSide.north
+            : WorldBorderSide.south,
+        along: attempted.x.clamp(minX, maxX).toDouble(),
+      );
+    }
+  }
+
   void _detectVehicleCrash(PlayerComponent hero, TownWorld town) {
     if (_crashCooldown > 0) return;
     final hit = town.movingVehicleOverlapping(
@@ -664,9 +703,20 @@ class LifeGame extends FlameGame {
 
     // Keep the figure inside the current scene.
     final bounds = world.worldSize;
+    final minX = 42.0;
+    final maxX = bounds.x - 42;
+    final minY = hero.size.y;
+    final maxY = bounds.y - 26;
     void clampToScene() {
-      hero.position.x = hero.position.x.clamp(42.0, bounds.x - 42);
-      hero.position.y = hero.position.y.clamp(hero.size.y, bounds.y - 26);
+      hero.position.x = hero.position.x.clamp(minX, maxX).toDouble();
+      hero.position.y = hero.position.y.clamp(minY, maxY).toDouble();
+    }
+
+    // A real collision with the invisible outer border of the town starts a
+    // water ripple at that exact point. The clamp below stays active every
+    // frame, whether or not any ripple is showing.
+    if (firstPerson && world is TownWorld) {
+      _reportBorderContact(hero.position, minX, maxX, minY, maxY);
     }
 
     clampToScene();
