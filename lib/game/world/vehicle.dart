@@ -109,6 +109,10 @@ Vector2 _laneSizeFor(VehicleKind kind) {
   return Vector2(length * _sizeScale, width * _sizeScale);
 }
 
+/// Lane box size of [kind] in world units (front along +x before rotation).
+/// The seated cabin view uses it to find the real front, rear and side walls.
+Vector2 vehicleLaneSize(VehicleKind kind) => _laneSizeFor(kind);
+
 Vector2 _verticalSizeFor(VehicleKind kind) {
   final s = _laneSizeFor(kind);
   return Vector2(s.y, s.x);

@@ -61,73 +61,76 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('first-person hailing arm', () {
-    test('no arm is drawn by default; only the right arm shows on a hail', () async {
-      final town = TownWorld(onNearestChanged: (_) {}, random: Random(3));
-      final view = FirstPersonView();
-      const top = 1000.0;
-      final laneY = laneCenterY(top, 1);
-      final player = Vector2(1600, laneY - 40);
-      final yaw = pi / 2;
+    test(
+      'no arm is drawn by default; only the right arm shows on a hail',
+      () async {
+        final town = TownWorld(onNearestChanged: (_) {}, random: Random(3));
+        final view = FirstPersonView();
+        const top = 1000.0;
+        final laneY = laneCenterY(top, 1);
+        final player = Vector2(1600, laneY - 40);
+        final yaw = pi / 2;
 
-      // Warm up lazy asset decoding until two base renders are identical,
-      // so the comparisons below see a settled town.
-      var hidden = await _renderPixels(view, town, player: player, yaw: yaw);
-      for (var i = 0; i < 20; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        final next = await _renderPixels(
+        // Warm up lazy asset decoding until two base renders are identical,
+        // so the comparisons below see a settled town.
+        var hidden = await _renderPixels(view, town, player: player, yaw: yaw);
+        for (var i = 0; i < 20; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          final next = await _renderPixels(
+            view,
+            town,
+            player: player,
+            yaw: yaw,
+          );
+          final stable = _samePixels(hidden, next);
+          hidden = next;
+          if (stable) break;
+        }
+        final nearlyZero = await _renderPixels(
           view,
           town,
           player: player,
           yaw: yaw,
+          hail: 0.0009,
         );
-        final stable = _samePixels(hidden, next);
-        hidden = next;
-        if (stable) break;
-      }
-      final nearlyZero = await _renderPixels(
-        view,
-        town,
-        player: player,
-        yaw: yaw,
-        hail: 0.0009,
-      );
-      expect(
-        nearlyZero,
-        hidden,
-        reason: 'no arm pixels may appear while not hailing',
-      );
+        expect(
+          nearlyZero,
+          hidden,
+          reason: 'no arm pixels may appear while not hailing',
+        );
 
-      final raised = await _renderPixels(
-        view,
-        town,
-        player: player,
-        yaw: yaw,
-        hail: 1,
-      );
-      var changed = 0;
-      var minX = _screen.width.toInt();
-      var maxX = 0;
-      var minY = _screen.height.toInt();
-      for (var y = 0; y < _screen.height.toInt(); y++) {
-        for (var x = 0; x < _screen.width.toInt(); x++) {
-          final i = (y * _screen.width.toInt() + x) * 4;
-          if (hidden[i] != raised[i] ||
-              hidden[i + 1] != raised[i + 1] ||
-              hidden[i + 2] != raised[i + 2]) {
-            changed++;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
+        final raised = await _renderPixels(
+          view,
+          town,
+          player: player,
+          yaw: yaw,
+          hail: 1,
+        );
+        var changed = 0;
+        var minX = _screen.width.toInt();
+        var maxX = 0;
+        var minY = _screen.height.toInt();
+        for (var y = 0; y < _screen.height.toInt(); y++) {
+          for (var x = 0; x < _screen.width.toInt(); x++) {
+            final i = (y * _screen.width.toInt() + x) * 4;
+            if (hidden[i] != raised[i] ||
+                hidden[i + 1] != raised[i + 1] ||
+                hidden[i + 2] != raised[i + 2]) {
+              changed++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+            }
           }
         }
-      }
-      expect(changed, greaterThan(1500), reason: 'the raised arm must draw');
-      // Everything that changed is on the right side of the view: the left
-      // arm never appears and the centre of the view stays clear.
-      expect(minX, greaterThan((_screen.width * 0.6).toInt()));
-      // The hand reaches the upper half of the screen.
-      expect(minY, lessThan((_screen.height * 0.5).toInt()));
-    });
+        expect(changed, greaterThan(1500), reason: 'the raised arm must draw');
+        // Everything that changed is on the right side of the view: the left
+        // arm never appears and the centre of the view stays clear.
+        expect(minX, greaterThan((_screen.width * 0.6).toInt()));
+        // The hand reaches the upper half of the screen.
+        expect(minY, lessThan((_screen.height * 0.5).toInt()));
+      },
+    );
   });
 
   group('passenger seat geometry', () {
@@ -217,8 +220,6 @@ void main() {
       );
       town.vehicles.add(bus);
       final view = FirstPersonView();
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
       final ride = RideViewData(
         kind: bus.kind,
         color: bus.color,
@@ -235,24 +236,30 @@ void main() {
         eyeHeight: bus.passengerEyeHeight,
         vehicle: bus,
       );
-      view.render(
-        canvas,
-        screen: _screen,
-        player: bus.passengerSeatPoint,
-        yaw: bus.travelYaw,
-        pitch: 0,
-        time: 1.5,
-        period: DayPeriod.afternoon,
-        weather: TownWeather.rain,
-        ride: ride,
-        town: town,
-      );
-      final image = await recorder.endRecording().toImage(
-        _screen.width.toInt(),
-        _screen.height.toInt(),
-      );
-      expect(image.width, _screen.width.toInt());
-      image.dispose();
+      // Forward, side and turned-around views all render the seated cabin
+      // cleanly (the passenger can look around inside the vehicle).
+      for (final offset in const [0.0, pi / 2, -pi / 2, pi]) {
+        final r = ui.PictureRecorder();
+        final c = Canvas(r);
+        view.render(
+          c,
+          screen: _screen,
+          player: bus.passengerSeatPoint,
+          yaw: bus.travelYaw + offset,
+          pitch: offset == pi ? 0.4 : 0,
+          time: 1.5,
+          period: DayPeriod.afternoon,
+          weather: TownWeather.rain,
+          ride: ride,
+          town: town,
+        );
+        final image = await r.endRecording().toImage(
+          _screen.width.toInt(),
+          _screen.height.toInt(),
+        );
+        expect(image.width, _screen.width.toInt());
+        image.dispose();
+      }
     });
   });
 }

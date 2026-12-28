@@ -815,6 +815,126 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     });
 
+    testWidgets('seated first-person drag turns the head inside the cabin', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800 * 3, 360 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      var wallet = 500;
+      final game = LifeGame(
+        onNearestChanged: (_) {},
+        onEnterLocation: (_) {},
+        onOpenLocationMenu: (_) {},
+        onLeftLocation: (_) {},
+        onTalkTo: (_) {},
+        onMessage: (_) {},
+        walletBalance: () => wallet,
+        chargeFare: (fare) {
+          if (wallet < fare) return false;
+          wallet -= fare;
+          return true;
+        },
+        random: Random(3),
+      );
+      await tester.pumpWidget(GameWidget(game: game));
+      for (var i = 0; i < 60 && !game.isReady; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.isReady, isTrue);
+      final town = game.town!;
+      town.vehicles.clear();
+      town.crossVehicles.clear();
+      final top = kHighwayTops[0];
+      final laneY = laneCenterY(top, 1);
+      final bus = _bus(town, x: 1380);
+      town.vehicles.add(bus);
+      town.add(bus);
+      final hero = game.player!;
+      hero.position = Vector2(1600, laneY - 56);
+      hero.previousPosition.setFrom(hero.position);
+      await tester.pump(const Duration(milliseconds: 16));
+
+      game.hailVehicle();
+      for (var i = 0; i < 900 && game.ridePhase != RidePhase.booking; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.ridePhase, RidePhase.booking);
+      final dest = game.rideOffer!.destinations.firstWhere(
+        (d) => d.id == 'pizzahut',
+      );
+      expect(game.confirmRide(dest.id).ok, isTrue);
+      expect(game.ridePhase, RidePhase.riding);
+      expect(game.firstPerson, isTrue);
+
+      Future<void> pumpFrames(int frames) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      final viewYawBefore = game.viewYaw;
+      expect(game.rideLookYaw, 0);
+      expect(game.rideLookPitch, 0);
+
+      // Drag right: the passenger's head turns right from the seat, while
+      // the on-foot view direction stays unchanged for after the ride.
+      game.panBy(const Offset(100, 0));
+      await pumpFrames(40);
+      expect(game.rideLookYaw, greaterThan(0.5));
+      expect(game.viewYaw, closeTo(viewYawBefore, 0.001));
+      expect(game.ridePhase, RidePhase.riding);
+
+      // A large drag left turns the head all the way around to the rear
+      // window, past a half turn from straight ahead.
+      game.panBy(const Offset(-620, 0));
+      await pumpFrames(45);
+      expect(game.rideLookYaw, lessThan(-2.9));
+      expect(game.viewYaw, closeTo(viewYawBefore, 0.001));
+      expect(game.ridePhase, RidePhase.riding);
+
+      // Looking down and up stays inside the natural seated limits.
+      game.panBy(const Offset(0, 2000));
+      await pumpFrames(45);
+      expect(game.rideLookPitch, closeTo(LifeGame.maxRidePitchDown, 0.02));
+      game.panBy(const Offset(0, -4000));
+      await pumpFrames(50);
+      expect(game.rideLookPitch, closeTo(-LifeGame.maxRidePitchUp, 0.02));
+      expect(game.ridePhase, RidePhase.riding);
+
+      // Top-down view keeps the maps locked: dragging does not move the
+      // seated head turn while the map view is active.
+      game.toggleFirstPerson();
+      expect(game.firstPerson, isFalse);
+      final heldYaw = game.rideLookYaw;
+      final heldPitch = game.rideLookPitch;
+      game.panBy(const Offset(80, 40));
+      await pumpFrames(3);
+      expect(game.rideLookYaw, closeTo(heldYaw, 0.0001));
+      expect(game.rideLookPitch, closeTo(heldPitch, 0.0001));
+      game.toggleFirstPerson();
+      expect(game.firstPerson, isTrue);
+
+      // Finish the trip: the head turn clears for the next ride and does
+      // not leave a turned view on foot.
+      if (dest.stopAlong <= kWorldWidth) {
+        bus.position.x = dest.stopAlong - bus.dir * 24;
+      }
+      bus.transportStopAt = dest.stopAlong;
+      bus.transportActive = true;
+      bus.transportHolding = false;
+      for (var i = 0; i < 900 && game.ridePhase != RidePhase.idle; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.ridePhase, RidePhase.idle);
+      expect(game.rideLookYaw, 0);
+      expect(game.rideLookPitch, 0);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 16));
+    });
+
     testWidgets('hailing from the centre with traffic ahead still boards', (
       tester,
     ) async {

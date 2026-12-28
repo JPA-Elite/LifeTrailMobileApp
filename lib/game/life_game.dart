@@ -145,6 +145,30 @@ class LifeGame extends FlameGame {
   /// How far the first-person view may tilt up or down (about 66 degrees).
   static const double maxViewPitch = 1.15;
 
+  /// Seated head tilt limits inside a passenger vehicle: the roof and floor
+  /// stop the view sooner than an open-air look up at the sky or down at the
+  /// ground. Positive looks down, negative looks up.
+  static const double maxRidePitchDown = 0.65;
+  static const double maxRidePitchUp = 0.85;
+
+  /// Seated look direction inside a passenger vehicle, relative to the
+  /// vehicle's travel direction. Dragging turns the passenger's head:
+  /// 0 looks straight ahead, +pi/2 looks out the right side, -pi/2 out the
+  /// left, and ±pi looks back over the shoulder. Kept separate from
+  /// [viewYaw] so stepping off the vehicle never leaves a turned view behind.
+  double _rideLookYaw = 0;
+  double _rideLookYawTarget = 0;
+
+  /// Seated look tilt relative to straight ahead (same sign as [viewPitch]).
+  double _rideLookPitch = 0;
+  double _rideLookPitchTarget = 0;
+
+  /// Current head turn (radians, relative to the vehicle) inside a ride.
+  double get rideLookYaw => _rideLookYaw;
+
+  /// Current head tilt (radians) inside a ride.
+  double get rideLookPitch => _rideLookPitch;
+
   /// Latest day period fed by GameScreen; picks the first-person sky.
   DayPeriod dayPeriod = DayPeriod.morning;
 
@@ -941,6 +965,7 @@ class LifeGame extends FlameGame {
     }
     _publishRideGuide(v, dest);
     _snapViewYaw(v.travelYaw);
+    _resetRideLook();
     _followPlayer(instant: true);
     playerMapPosition.value = Vector2(v.position.x, v.position.y);
     playerMapHeading.value = v.travelYaw;
@@ -1079,6 +1104,7 @@ class LifeGame extends FlameGame {
     // Sit facing the way the vehicle travels, so the passenger seat looks
     // over the road ahead in both views from the first frame.
     _snapViewYaw(v.travelYaw);
+    _resetRideLook();
     v.doorRequested = false;
     // The ride camera and the town map both follow the vehicle.
     _followPlayer(instant: true);
@@ -1167,7 +1193,16 @@ class LifeGame extends FlameGame {
     );
   }
 
+  /// Clears any seated head turn when a ride starts or ends.
+  void _resetRideLook() {
+    _rideLookYaw = 0;
+    _rideLookYawTarget = 0;
+    _rideLookPitch = 0;
+    _rideLookPitchTarget = 0;
+  }
+
   void _resetRide() {
+    _resetRideLook();
     rideMapGuide.value = null;
     _hailedVehicle = null;
     _rideOffer = null;
@@ -1339,6 +1374,19 @@ class LifeGame extends FlameGame {
         viewPitch = _pitchTarget;
       } else {
         viewPitch += pitchDiff * (1 - pow(0.5, dt * 14)).toDouble();
+      }
+      // Seated head turn inside a passenger vehicle eases the same way.
+      final rideYawDiff = _rideLookYawTarget - _rideLookYaw;
+      if (rideYawDiff.abs() < 0.0002) {
+        _rideLookYaw = _rideLookYawTarget;
+      } else {
+        _rideLookYaw += rideYawDiff * (1 - pow(0.5, dt * 14)).toDouble();
+      }
+      final ridePitchDiff = _rideLookPitchTarget - _rideLookPitch;
+      if (ridePitchDiff.abs() < 0.0002) {
+        _rideLookPitch = _rideLookPitchTarget;
+      } else {
+        _rideLookPitch += ridePitchDiff * (1 - pow(0.5, dt * 14)).toDouble();
       }
     }
 
@@ -1615,23 +1663,31 @@ class LifeGame extends FlameGame {
   /// look right.
   void panBy(Offset screenDelta) {
     if (!isLoaded) return;
-    // During a passenger ride both maps stay locked to the vehicle.
-    if (_rideViewData() != null) return;
+    final riding = _rideViewData() != null;
     // First-person: the finger turns the view the same way it moves, like
     // the usual touch look. Drag left to look left (yaw falls), drag right
     // to look right (yaw rises); drag up to look up at the sky and drag
     // down to look down toward the ground.
     if (firstPerson) {
-      // Seated in a passenger vehicle the camera is fixed to the seat and
-      // the direction of travel; dragging the screen must not rotate it or
-      // leave a stored look angle that snaps the view after stepping off.
-      if (_rideViewData() != null) return;
+      // Seated in a passenger vehicle: drag turns the passenger's head
+      // inside the cabin, relative to the direction of travel. They can
+      // look out either side or turn all the way around to the rear window.
+      // This uses its own look state, so the on-foot view is untouched.
+      if (riding) {
+        _rideLookYawTarget += screenDelta.dx * 0.006;
+        _rideLookPitchTarget = (_rideLookPitchTarget + screenDelta.dy * 0.0045)
+            .clamp(-maxRidePitchUp, maxRidePitchDown)
+            .toDouble();
+        return;
+      }
       _yawTarget += screenDelta.dx * 0.006;
       _pitchTarget = (_pitchTarget + screenDelta.dy * 0.0045)
           .clamp(-maxViewPitch, maxViewPitch)
           .toDouble();
       return;
     }
+    // In top-down view both maps stay locked to the vehicle during a ride.
+    if (riding) return;
     _snappingBack = false;
     if (_followingPlayer) {
       _followingPlayer = false;
@@ -1735,12 +1791,16 @@ class LifeGame extends FlameGame {
               interior: world is InteriorWorld ? world : null,
             );
       viewPos = eye;
+      // On a ride the camera looks from the seat along the vehicle heading
+      // plus the passenger's head turn, so dragging can look around inside.
+      final lookYaw = ride != null ? ride.headingYaw + _rideLookYaw : viewYaw;
+      final lookPitch = ride != null ? _rideLookPitch : viewPitch;
       _firstPersonView.render(
         canvas,
         screen: Size(canvasSize.x, canvasSize.y),
         player: eye,
-        yaw: viewYaw,
-        pitch: viewPitch,
+        yaw: lookYaw,
+        pitch: lookPitch,
         time: _elapsed,
         period: dayPeriod,
         weather: weather.kind,
@@ -1778,10 +1838,14 @@ class LifeGame extends FlameGame {
         final focal =
             max(size.width, size.height) * 0.62 * zoom.clamp(0.7, 2.2);
         final camPos = viewPos ?? hero.position;
+        final weatherYaw = ride != null
+            ? ride.headingYaw + _rideLookYaw
+            : viewYaw;
+        final weatherPitch = ride != null ? _rideLookPitch : viewPitch;
         view = WeatherView(
           firstPerson: true,
-          yaw: ride?.headingYaw ?? viewYaw,
-          pitch: ride != null ? 0.0 : viewPitch,
+          yaw: weatherYaw,
+          pitch: weatherPitch,
           focal: focal,
           cx: size.width / 2,
           cy: size.height / 2,

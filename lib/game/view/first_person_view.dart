@@ -83,11 +83,13 @@ class FirstPersonView {
                 0.22
           : 0.0;
       final heading = ride.headingYaw;
+      // [yaw] carries the vehicle heading plus any head turn inside the
+      // cabin, so the passenger can look around from the seat.
       final cam = _Cam(
         x: ride.cameraPoint.x + math.cos(heading) * sway,
         y: ride.cameraPoint.y + math.sin(heading) * sway,
-        yaw: heading,
-        pitch: 0,
+        yaw: yaw,
+        pitch: pitch,
         focal: focal,
         cx: screen.width / 2,
         horizon: screen.height / 2,
@@ -179,7 +181,9 @@ class FirstPersonView {
         start: time,
         // Follow-up ripples fade a little sooner so two held-push waves never
         // pile into a crowd of rings.
-        duration: pushing ? _borderRippleDuration * 0.75 : _borderRippleDuration,
+        duration: pushing
+            ? _borderRippleDuration * 0.75
+            : _borderRippleDuration,
         strength: strength,
         seed: _borderRippleSerial++,
       ),
@@ -2409,13 +2413,7 @@ void _addBorderRipple(
   final cam = f.cam;
   final t = (age / ripple.duration).clamp(0.0, 1.0).toDouble();
   final wc = _borderPlanePoint(ripple.side, ripple.along, _rippleCenterZ);
-  if (!_inView(
-    f,
-    wc.$1,
-    wc.$2,
-    _rippleMaxRadius + 24,
-    maxDistance: 700,
-  )) {
+  if (!_inView(f, wc.$1, wc.$2, _rippleMaxRadius + 24, maxDistance: 700)) {
     return;
   }
   final centerCam = cam.toCam(wc.$1, wc.$2, wc.$3);
