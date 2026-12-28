@@ -137,9 +137,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
   VehicleComponent? movingVehicleOverlapping(
     Rect feet, {
     double minSpeed = 24,
+    bool skipRouted = false,
   }) {
     for (final vehicle in [...vehicles, ...crossVehicles]) {
       if (vehicle.speed < minSpeed) continue;
+      if (skipRouted && vehicle.isRouted) continue;
       if (feet.overlaps(vehicle.toRect())) return vehicle;
     }
     return null;
@@ -354,6 +356,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     // Enforce bumper separation after every vehicle has moved.
     _separateTraffic();
+    // Walkers in the path of a routed ride hurry off the road, so the ride
+    // stays smooth and never hits or stops for them.
+    _clearRoadForRoutedVehicles();
 
     final bands = _walkBands;
     // Stand a knocked-down walker back up on the nearest sidewalk as soon
@@ -395,7 +400,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
     }
     for (final walker in pedestrians) {
       if (walker.isHit || walker.isHidden || walker.isSitting) continue;
-      walker.paused = _shouldWaitForTraffic(walker);
+      walker.paused =
+          walker.isClearing && _onRoadAt(walker.position.x, walker.position.y)
+          ? false
+          : _shouldWaitForTraffic(walker);
       // Facing a standing vehicle on the road can dead-lock: the car waits
       // for the walker, the walker waits for the car. Turn the walker
       // toward the nearest pavement instead.
@@ -495,7 +503,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
     // then gets back up on the nearest sidewalk (handled above).
     for (final walker in pedestrians) {
       if (walker.isHit || walker.isHidden || walker.isSitting) continue;
-      final hit = movingVehicleOverlapping(walkerBody.rectAt(walker.position));
+      final hit = movingVehicleOverlapping(
+        walkerBody.rectAt(walker.position),
+        skipRouted: true,
+      );
       if (hit != null) walker.takeHit(hit.dir.toDouble());
     }
   }
@@ -1325,28 +1336,133 @@ class TownWorld extends LifeWorld implements TrafficHost {
   double? gapAhead(VehicleComponent self) {
     final lead = _leaderAhead(self);
     if (lead == null) return null;
-    return (lead.position.x - self.position.x) * self.dir -
-        lead.halfLen -
-        self.halfLen;
+    final dx = lead.position.x - self.position.x;
+    final dy = lead.position.y - self.position.y;
+    final ahead = dx * self.travelX + dy * self.travelY;
+    return ahead - lead.halfLen - self.halfLen;
   }
 
   @override
   double? speedAhead(VehicleComponent self) => _leaderAhead(self)?.speed;
 
+  /// Finds the nearest vehicle ahead in [self]'s own line of travel. This
+  /// includes routed rides, so ordinary traffic keeps its distance from a
+  /// passenger vehicle that is turning or changing roads.
   VehicleComponent? _leaderAhead(VehicleComponent self) {
     VehicleComponent? best;
     var bestDist = double.infinity;
-    for (final v in vehicles) {
+    final fx = self.travelX;
+    final fy = self.travelY;
+    for (final v in [...vehicles, ...crossVehicles]) {
       if (identical(v, self)) continue;
-      if (v.isRouted || self.isRouted) continue;
-      if (v.highwayTop != self.highwayTop || v.dir != self.dir) continue;
-      final d = (v.position.x - self.position.x) * self.dir;
-      if (d > -10 && d < bestDist) {
-        bestDist = d;
+      final dx = v.position.x - self.position.x;
+      final dy = v.position.y - self.position.y;
+      final ahead = dx * fx + dy * fy;
+      if (ahead <= -10) continue;
+      final lateral = (dx * -fy + dy * fx).abs();
+      if (lateral > self.halfWidth + v.halfWidth + 12) continue;
+      // Oncoming traffic in the opposite lane never counts as a leader.
+      if (v.travelX * fx + v.travelY * fy < -0.2) continue;
+      if (ahead < bestDist) {
+        bestDist = ahead;
         best = v;
       }
     }
     return best;
+  }
+
+  @override
+  RouteObstacle? routeObstacleAhead(
+    VehicleComponent self,
+    VehicleRoute route,
+    double progress,
+  ) {
+    if (route.path.length < 2) return null;
+    final frontProgress = (progress + self.halfLen)
+        .clamp(0.0, route.distance)
+        .toDouble();
+    final endProgress = min(route.distance, frontProgress + 280.0);
+    if (endProgress <= frontProgress + 0.5) return null;
+    RouteObstacle? best;
+    const step = 12.0;
+    for (final other in [...vehicles, ...crossVehicles]) {
+      if (identical(other, self)) continue;
+      final reach = self.halfLen + other.halfLen + 360.0;
+      if (other.position.distanceTo(self.position) > reach) continue;
+      final otherHalfW = min(other.size.x, other.size.y) / 2;
+      for (var d = frontProgress; d <= endProgress + 0.001; d += step) {
+        final at = min(d, endProgress);
+        final p = route.pointAtDistance(at);
+        final h = route.headingAtDistance(at);
+        final dx = other.position.x - p.x;
+        final dy = other.position.y - p.y;
+        final ahead = dx * h.x + dy * h.y;
+        final lateral = (dx * -h.y + dy * h.x).abs();
+        if (lateral > self.halfWidth + otherHalfW + 12) continue;
+        if (ahead < -other.halfLen - 12 || ahead > other.halfLen + 12) {
+          continue;
+        }
+        final gap = at - frontProgress;
+        if (best != null && gap >= best.gap) continue;
+        final leadSpeed = max(
+          0.0,
+          other.speed * (other.travelX * h.x + other.travelY * h.y),
+        );
+        best = RouteObstacle(max(0.0, gap), leadSpeed);
+        break;
+      }
+    }
+    return best;
+  }
+
+  /// Any walker standing on the road in the path of a routed vehicle is
+  /// sent to the nearest pavement at a brisk pace. The vehicle does not stop
+  /// for them, and they are never knocked down by it.
+  void _clearRoadForRoutedVehicles() {
+    if (pedestrians.isEmpty) return;
+    for (final v in [...vehicles, ...crossVehicles]) {
+      final route = v.transportRoute;
+      if (route == null || route.path.length < 2 || v.speed < 4) continue;
+      final start = max(0.0, v.routeProgress - v.halfLen - 24.0);
+      final end = min(route.distance, v.routeProgress + 420.0);
+      if (end <= start) continue;
+      for (final walker in pedestrians) {
+        if (walker.isHidden || walker.isHit || walker.isSitting) continue;
+        if (walker.isClearing) continue;
+        if (!_onRoadAt(walker.position.x, walker.position.y)) continue;
+        var inPath = false;
+        for (var d = start; d <= end; d += 14.0) {
+          final p = route.pointAtDistance(min(d, end));
+          final dx = p.x - walker.position.x;
+          final dy = p.y - walker.position.y;
+          if (dx * dx + dy * dy < (v.halfWidth + 30) * (v.halfWidth + 30)) {
+            inPath = true;
+            break;
+          }
+        }
+        if (!inPath) continue;
+        walker.dashTo(_nearestPavementPoint(walker.position));
+      }
+    }
+  }
+
+  /// Closest clear pavement point to [near].
+  Vector2 _nearestPavementPoint(Vector2 near) {
+    Vector2? best;
+    var bestDist = double.infinity;
+    for (final band in _walkBands) {
+      final cx = near.x.clamp(band.left + 8, band.right - 8).toDouble();
+      final cy = near.y.clamp(band.top + 8, band.bottom - 8).toDouble();
+      final p = Vector2(cx, cy);
+      final dx = p.x - near.x;
+      final dy = p.y - near.y;
+      final d = dx * dx + dy * dy;
+      if (d >= bestDist) continue;
+      if (_overlapsSolid(p)) continue;
+      bestDist = d;
+      best = p;
+    }
+    return best ?? _safeWalkPoint(near);
   }
 
   /// Distance from [self]'s front bumper to the player ahead in its lane
@@ -1411,6 +1527,29 @@ class TownWorld extends LifeWorld implements TrafficHost {
                 dir * (front.halfLen + rear.halfLen + minGap);
             if (rear.speed > front.speed) rear.speed = front.speed;
           }
+        }
+      }
+    }
+    // Normal traffic also keeps clear of a routed ride ahead of it.
+    for (final front in [...vehicles, ...crossVehicles]) {
+      if (!front.isRouted) continue;
+      for (final rear in vehicles) {
+        if (rear.isRouted || identical(rear, front)) continue;
+        if (rear.transportHolding) continue;
+        final fx = rear.travelX;
+        final fy = rear.travelY;
+        final dx = front.position.x - rear.position.x;
+        final dy = front.position.y - rear.position.y;
+        final ahead = dx * fx + dy * fy;
+        if (ahead <= -10) continue;
+        final lateral = (dx * -fy + dy * fx).abs();
+        if (lateral > rear.halfWidth + front.halfWidth + 6) continue;
+        final gap = ahead - rear.halfLen - front.halfLen;
+        if (gap < minGap) {
+          final push = minGap - gap;
+          rear.position.x -= fx * push;
+          rear.position.y -= fy * push;
+          if (rear.speed > front.speed) rear.speed = front.speed;
         }
       }
     }

@@ -100,6 +100,12 @@ class Pedestrian extends PositionComponent {
   /// Paused at the curb while a vehicle passes close by.
   bool paused = false;
 
+  /// Seconds left of hurrying off the road for an approaching routed ride.
+  double _hurry = 0;
+
+  /// True while stepping quickly off the road for a routed passenger ride.
+  bool get isClearing => _hurry > 0;
+
   /// Self-talk line shown in a speech bubble for a few seconds.
   String _speech = '';
   double _speechTime = 0;
@@ -137,8 +143,7 @@ class Pedestrian extends PositionComponent {
 
   /// Gentle wind bob for the canopy.
   double get umbrellaSway =>
-      sin(_umbrellaClock * 2.3 + _umbrellaPhase) *
-      (0.35 + _wind * 0.9);
+      sin(_umbrellaClock * 2.3 + _umbrellaPhase) * (0.35 + _wind * 0.9);
 
   /// True while the umbrella is up (used to move the speech bubble clear).
   bool get hasUmbrellaUp => _umbrella > 0.2;
@@ -154,7 +159,10 @@ class Pedestrian extends PositionComponent {
   /// Current ground speed in world units per second. People hurry a little
   /// when rain starts, even with an umbrella up.
   double get currentSpeed =>
-      walkSpeed * (runner ? 1.85 : 1.0) * (_umbrella > 0.5 ? 1.12 : 1.0);
+      walkSpeed *
+      (runner ? 1.85 : 1.0) *
+      (_umbrella > 0.5 ? 1.12 : 1.0) *
+      (_hurry > 0 ? 2.3 : 1.0);
 
   /// Pose of the walk cycle, used by the first-person view to draw this
   /// person as a billboard with the same animation as the top-down sprite.
@@ -218,8 +226,7 @@ class Pedestrian extends PositionComponent {
   double get handshakeAmount =>
       _action == PedestrianAction.handshake ? 1.0 : 0.0;
   double get phoneAmount => _action == PedestrianAction.phone ? 1.0 : 0.0;
-  double get stretchAmount =>
-      _action == PedestrianAction.stretch ? 1.0 : 0.0;
+  double get stretchAmount => _action == PedestrianAction.stretch ? 1.0 : 0.0;
 
   /// Starts a short public action facing [facingX] (+1 right, -1 left).
   void startAction(
@@ -274,6 +281,21 @@ class Pedestrian extends PositionComponent {
     _action = PedestrianAction.none;
     _actionTime = 0;
     paused = false;
+  }
+
+  /// Hurries to [spot] for [seconds], dropping any task that would keep
+  /// the walker on the road. Used when a routed ride approaches.
+  void dashTo(Vector2 spot, {double seconds = 1.4}) {
+    target = spot.clone();
+    _headingToDoor = false;
+    _headingToSeat = false;
+    _sitting = false;
+    _insideLocationId = null;
+    _insideActivity = '';
+    _action = PedestrianAction.none;
+    _actionTime = 0;
+    paused = false;
+    _hurry = max(_hurry, seconds);
   }
 
   /// Sends the walker to a bench seat to sit down.
@@ -367,12 +389,8 @@ class Pedestrian extends PositionComponent {
       // Keep the chosen spot away from the road-facing edges of the band so
       // the walker's feet stay on the pavement while they stand and wait.
       final horizontal = b.width > b.height;
-      final marginX = horizontal
-          ? 16.0
-          : (b.width / 2 - 2).clamp(4.0, 14.0);
-      final marginY = horizontal
-          ? (b.height / 2 - 4).clamp(4.0, 14.0)
-          : 16.0;
+      final marginX = horizontal ? 16.0 : (b.width / 2 - 2).clamp(4.0, 14.0);
+      final marginY = horizontal ? (b.height / 2 - 4).clamp(4.0, 14.0) : 16.0;
       for (var attempt = 0; attempt < 12; attempt++) {
         // First keep close to the crossing line; if that spot is blocked
         // (a street mouth, a bench), fall back to any clear spot on the band.
@@ -382,17 +400,13 @@ class Pedestrian extends PositionComponent {
                 b.left + marginX,
                 b.right - marginX,
               )
-            : b.left +
-                  marginX +
-                  random.nextDouble() * (b.width - 2 * marginX);
+            : b.left + marginX + random.nextDouble() * (b.width - 2 * marginX);
         final y = nearY != null && !wide
             ? (nearY + (random.nextDouble() - 0.5) * 60).clamp(
                 b.top + marginY,
                 b.bottom - marginY,
               )
-            : b.top +
-                  marginY +
-                  random.nextDouble() * (b.height - 2 * marginY);
+            : b.top + marginY + random.nextDouble() * (b.height - 2 * marginY);
         final p = Vector2(x.toDouble(), y.toDouble());
         if (p.distanceTo(position) < 50) continue;
         if (clear(p)) return p;
@@ -400,7 +414,10 @@ class Pedestrian extends PositionComponent {
       return Vector2(b.center.dx, b.center.dy);
     }
 
-    if (allowCross && here >= 0 && bands.length >= 2 && random.nextDouble() < 0.22) {
+    if (allowCross &&
+        here >= 0 &&
+        bands.length >= 2 &&
+        random.nextDouble() < 0.22) {
       // Pairs are [north sidewalk, south sidewalk] per highway and
       // [left sidewalk, right sidewalk] per vertical-street segment.
       final partner = bands[here.isEven ? here + 1 : here - 1];
@@ -441,6 +458,7 @@ class Pedestrian extends PositionComponent {
     _updateUmbrella(dt);
     if (_cooldown > 0) _cooldown = max(0, _cooldown - dt);
     if (_speechTime > 0) _speechTime = max(0, _speechTime - dt);
+    if (_hurry > 0) _hurry = max(0, _hurry - dt);
 
     if (_hitTime > 0) {
       _hitTime = max(0, _hitTime - dt);
@@ -500,6 +518,7 @@ class Pedestrian extends PositionComponent {
     }
 
     final toTarget = target - position;
+    if (_hurry > 0 && toTarget.length <= 10) _hurry = 0;
     final moving = !paused && toTarget.length > 10;
     if (moving) {
       final direction = toTarget.normalized();
@@ -672,19 +691,43 @@ class Pedestrian extends PositionComponent {
 /// Contextual things a townsperson might do inside [buildingId]. Used when
 /// someone decides to visit a building, and shown in their interior line.
 const Map<String, List<String>> _insideActivities = {
-  'repair': ['waiting for a repair', 'browsing tools', 'chatting with the mechanic'],
+  'repair': [
+    'waiting for a repair',
+    'browsing tools',
+    'chatting with the mechanic',
+  ],
   'bookstore': ['browsing books', 'reading a few pages', 'buying a notebook'],
-  'supermarket': ['grocery shopping', 'comparing prices', 'paying at the counter'],
+  'supermarket': [
+    'grocery shopping',
+    'comparing prices',
+    'paying at the counter',
+  ],
   'pizzahut': ['ordering a pizza', 'eating a slice', 'chatting with friends'],
-  'hospital': ['waiting at the clinic', 'visiting a patient', 'buying medicine'],
+  'hospital': [
+    'waiting at the clinic',
+    'visiting a patient',
+    'buying medicine',
+  ],
   'restaurant': ['eating a meal', 'ordering food', 'chatting at a table'],
   'laundry': ['doing laundry', 'waiting for a wash', 'folding clothes'],
-  'school': ['attending class', 'studying in the library', 'chatting in the hall'],
+  'school': [
+    'attending class',
+    'studying in the library',
+    'chatting in the hall',
+  ],
   'church': ['praying', 'sitting quietly', 'lighting a candle'],
   'park': ['strolling in the park', 'sitting on a bench', 'watching the birds'],
   'home': ['visiting', 'resting for a moment', 'chatting'],
-  'plaza': ['strolling around the plaza', 'sitting by the fountain', 'meeting friends'],
-  'workplace': ['ordering coffee', 'sitting at the café', 'working on a laptop'],
+  'plaza': [
+    'strolling around the plaza',
+    'sitting by the fountain',
+    'meeting friends',
+  ],
+  'workplace': [
+    'ordering coffee',
+    'sitting at the café',
+    'working on a laptop',
+  ],
   'bank': ['depositing money', 'waiting in line', 'talking to the teller'],
   'mall': ['shopping', 'browsing shops', 'trying on clothes'],
   'police': ['filing a report', 'asking for help', 'waiting at the desk'],
@@ -701,5 +744,4 @@ List<String> insideActivitiesFor(String buildingId) =>
     const ['looking around', 'waiting a while', 'chatting'];
 
 /// What a visitor says when the player talks to them inside a building.
-String insideMessageFor(String activity) =>
-    'I came in for $activity.';
+String insideMessageFor(String activity) => 'I came in for $activity.';

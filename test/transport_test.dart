@@ -505,6 +505,132 @@ void main() {
     });
   });
 
+  group('smart ride driving', () {
+    test('a routed ride follows a vehicle ahead without overlapping it', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      const top = 380.0;
+      final bus = _bus(town, x: 1600);
+      town.vehicles.add(bus);
+      final offer = town.buildRideOffer(bus)!;
+      final dest = offer.destinations.firstWhere((d) => d.id == 'pizzahut');
+      final route = dest.route!;
+      final car = VehicleComponent(
+        host: town,
+        kind: VehicleKind.car,
+        highwayTop: top,
+        junction: 0,
+        dir: 1,
+        spawn: route.pointAtDistance(340),
+        cruiseSpeed: 60,
+        color: Colors.red,
+      );
+      town.vehicles.add(car);
+      bus.startTransportRoute(route);
+      for (var i = 0; i < 160; i++) {
+        car.update(0.05);
+        bus.update(0.05);
+        final gap =
+            (car.position - bus.position).length - bus.halfLen - car.halfLen;
+        expect(gap, greaterThan(12), reason: 'frame $i');
+      }
+      expect(bus.speed, greaterThan(20));
+      expect(bus.transportHolding, isFalse);
+      // The road clears: the bus speeds back up instead of staying stuck.
+      town.vehicles.remove(car);
+      for (var i = 0; i < 80; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.speed, greaterThan(60));
+      expect(bus.transportHolding, isFalse);
+    });
+
+    testWidgets(
+      'a walker on the highway centre clears off and the ride keeps moving',
+      (tester) async {
+        tester.view.physicalSize = const Size(800 * 3, 360 * 3);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+
+        var wallet = 500;
+        final game = LifeGame(
+          onNearestChanged: (_) {},
+          onEnterLocation: (_) {},
+          onOpenLocationMenu: (_) {},
+          onLeftLocation: (_) {},
+          onTalkTo: (_) {},
+          onMessage: (_) {},
+          walletBalance: () => wallet,
+          chargeFare: (fare) {
+            if (wallet < fare) return false;
+            wallet -= fare;
+            return true;
+          },
+          random: Random(3),
+        );
+        await tester.pumpWidget(GameWidget(game: game));
+        for (var i = 0; i < 60 && !game.isReady; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(game.isReady, isTrue);
+        final town = game.town!;
+        town.vehicles.clear();
+        town.crossVehicles.clear();
+        final top = kHighwayTops[0];
+        final laneY = laneCenterY(top, 1);
+        final bus = _bus(town, x: 1380);
+        town.vehicles.add(bus);
+        town.add(bus);
+        final hero = game.player!;
+        hero.position = Vector2(1600, laneY - 56);
+        hero.previousPosition.setFrom(hero.position);
+        await tester.pump(const Duration(milliseconds: 16));
+
+        game.hailVehicle();
+        for (var i = 0; i < 900 && game.ridePhase != RidePhase.booking; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(game.ridePhase, RidePhase.booking);
+        expect(game.confirmRide('supermarket').ok, isTrue);
+
+        final walker = town.pedestrians.firstWhere(
+          (p) => !p.isHidden && !p.isSitting,
+        );
+        walker.cancelTask();
+        walker.position.setValues(bus.position.x + 260, laneY);
+        walker.previousPosition.setFrom(walker.position);
+        walker.paused = false;
+        final startX = bus.position.x;
+        var hitSeen = false;
+        var stoppedMidRide = false;
+        var clearedOffRoad = false;
+        for (var i = 0; i < 90; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (walker.isHit) hitSeen = true;
+          final feet = Rect.fromLTWH(
+            walker.position.x - 15,
+            walker.position.y - 15,
+            30,
+            30,
+          );
+          expect(feet.overlaps(bus.toRect()), isFalse, reason: 'frame $i');
+          final onRoad =
+              walker.position.y > top &&
+              walker.position.y < top + kHighwayHeight;
+          if (!onRoad) clearedOffRoad = true;
+          if (onRoad && i > 12 && bus.speed < 15) stoppedMidRide = true;
+        }
+        expect(hitSeen, isFalse);
+        expect(stoppedMidRide, isFalse);
+        expect(clearedOffRoad, isTrue);
+        expect(bus.speed, greaterThan(40));
+        expect(bus.position.x, greaterThan(startX + 60));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 16));
+      },
+    );
+  });
+
   group('ride flow', () {
     testWidgets('hail, book, pay once, board, ride and exit', (tester) async {
       tester.view.physicalSize = const Size(800 * 3, 360 * 3);
@@ -551,7 +677,9 @@ void main() {
       hero.position = Vector2(1600, laneY - 56);
       hero.previousPosition.setFrom(hero.position);
       await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
 
+      expect(game.showHailButton, isTrue);
       expect(game.canHail, isTrue);
       game.hailVehicle();
       // The bus starts braking. The player is not inside yet, no sheet is
@@ -578,6 +706,7 @@ void main() {
       expect(game.ridePhase, RidePhase.booking);
       expect(offers, 1);
       expect(game.rideOffer, isNotNull);
+      expect(game.showHailButton, isFalse);
       expect(hero.hidden, isTrue);
       expect(bus.transportHolding, isTrue);
       expect(bus.doorRequested, isFalse);
@@ -920,6 +1049,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
 
       expect(game.hailAvailable, isFalse);
+      expect(game.showHailButton, isFalse);
       game.hailVehicle();
       expect(game.ridePhase, RidePhase.hailing);
       expect(offers, 0);

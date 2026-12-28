@@ -29,6 +29,25 @@ abstract class TrafficHost {
 
   /// Speed of that vehicle ahead (for smooth following).
   double? speedAhead(VehicleComponent self);
+
+  /// Nearest vehicle blocking a routed vehicle's path ahead: bumper gap
+  /// along the route and the leader's speed along the same direction.
+  RouteObstacle? routeObstacleAhead(
+    VehicleComponent self,
+    VehicleRoute route,
+    double progress,
+  );
+}
+
+/// One vehicle blocking a routed passenger ride ahead on its path.
+class RouteObstacle {
+  /// Bumper-to-bumper gap along the route ahead.
+  final double gap;
+
+  /// Speed of the blocking vehicle along the routed vehicle's travel.
+  final double speed;
+
+  const RouteObstacle(this.gap, this.speed);
 }
 
 /// Town-wide signal timing. Each junction runs green → yellow → red on
@@ -403,6 +422,15 @@ class VehicleComponent extends PositionComponent {
     return (vertical ? size.y : size.x) / 2;
   }
 
+  /// Half of the body width across the direction of travel.
+  double get halfWidth {
+    final vertical = travelY.abs() > travelX.abs();
+    return (vertical ? size.x : size.y) / 2;
+  }
+
+  /// Distance driven along the active route so far.
+  double get routeProgress => _routeProgress;
+
   /// Starts a booked ride route. The vehicle follows the route's smooth
   /// world path at cruise speed, slowing into turns and the final stop.
   void startTransportRoute(VehicleRoute route) {
@@ -489,13 +517,29 @@ class VehicleComponent extends PositionComponent {
       target = min(target, max(18.0, min(cruiseSpeed, approach)));
     }
     target = min(target, _turnSpeedFor(route, _routeProgress));
+    // Smart driving: follow or stop behind any vehicle on the path ahead so
+    // a passenger ride never drives through traffic.
+    final obstacle = host.routeObstacleAhead(this, route, _routeProgress);
+    if (obstacle != null) {
+      if (obstacle.gap < 230) {
+        target = min(target, obstacle.speed);
+        if (obstacle.gap < 96) target = 0;
+      }
+    }
     braking = target < speed - 1 || (target <= 0 && speed < 30);
     if (target < speed) {
       speed = max(0.0, speed - _brake * dt);
     } else {
       speed = min(target, speed + _accel * dt);
     }
-    final step = speed * dt;
+    var step = speed * dt;
+    if (obstacle != null) {
+      final maxStep = obstacle.gap - 24;
+      if (step > maxStep) {
+        step = max(0.0, maxStep);
+        if (maxStep <= 0) speed = 0;
+      }
+    }
     if (step <= 0) return;
     final nextProgress = min(route.distance, _routeProgress + step);
     rollDistance += nextProgress - _routeProgress;

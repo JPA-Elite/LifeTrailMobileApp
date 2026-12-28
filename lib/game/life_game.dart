@@ -211,12 +211,14 @@ class LifeGame extends FlameGame {
       _hailCooldown <= 0 &&
       _autoEnterBuildingId == null;
 
-  /// Whether the HAIL button belongs on screen (outside, not on a ride).
+  /// Whether the HAIL button belongs on screen: only while a passenger
+  /// vehicle is near enough to wave down (or the wave is in progress).
   bool get showHailButton =>
       town != null &&
       !isInsideBuilding &&
       !isRiding &&
-      _ridePhase != RidePhase.booking;
+      _ridePhase != RidePhase.booking &&
+      (_hailAvailable || _ridePhase == RidePhase.hailing);
 
   /// Active offer while the booking sheet is open (null otherwise).
   RideOffer? get rideOffer =>

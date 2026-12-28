@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/life_game.dart';
 import 'package:lifetrail/game/world/map_data.dart';
+import 'package:lifetrail/game/world/road_route.dart';
 import 'package:lifetrail/game/world/town_world.dart';
 import 'package:lifetrail/game/world/vehicle.dart';
 
@@ -28,7 +29,8 @@ class _FakeHost implements TrafficHost {
     double? best;
     for (final v in lane) {
       if (identical(v, self)) continue;
-      final gap = (v.position.x - self.position.x) * self.dir -
+      final gap =
+          (v.position.x - self.position.x) * self.dir -
           v.halfLen -
           self.halfLen;
       if (gap > -10 && (best == null || gap < best)) best = gap;
@@ -50,6 +52,13 @@ class _FakeHost implements TrafficHost {
     }
     return best?.speed;
   }
+
+  @override
+  RouteObstacle? routeObstacleAhead(
+    VehicleComponent self,
+    VehicleRoute route,
+    double progress,
+  ) => null;
 }
 
 CrossStreetVehicle _verticalCar(
@@ -177,7 +186,8 @@ void main() {
     for (var i = 0; i < 1200; i++) {
       leader.update(1 / 60);
       follower.update(1 / 60);
-      final gap = leader.position.x -
+      final gap =
+          leader.position.x -
           follower.position.x -
           leader.halfLen -
           follower.halfLen;
@@ -193,10 +203,7 @@ void main() {
     for (final left in kVerticalStreetLefts) {
       expect(
         roads.any(
-          (s) =>
-              s.x == left &&
-              s.w == kCrossStreetWidth &&
-              s.h == kWorldHeight,
+          (s) => s.x == left && s.w == kCrossStreetWidth && s.h == kWorldHeight,
         ),
         isTrue,
         reason: 'missing asphalt for the street at x=$left',
@@ -204,8 +211,7 @@ void main() {
       expect(
         roads.any(
           (s) =>
-              s.x == left + kCrossStreetWidth &&
-              s.w == kVerticalSidewalkWidth,
+              s.x == left + kCrossStreetWidth && s.w == kVerticalSidewalkWidth,
         ),
         isTrue,
         reason: 'missing pavement for the street at x=$left',
@@ -330,7 +336,9 @@ void main() {
       onMessage: (_) {},
     );
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: GameWidget(game: game))),
+      MaterialApp(
+        home: Scaffold(body: GameWidget(game: game)),
+      ),
     );
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -377,7 +385,9 @@ void main() {
       onMessage: (_) {},
     );
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: GameWidget(game: game))),
+      MaterialApp(
+        home: Scaffold(body: GameWidget(game: game)),
+      ),
     );
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));

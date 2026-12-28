@@ -231,67 +231,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     );
   }
 
-  /// View switch and HOME link tucked under the HUD cards on the left.
-  Widget _leftControls(LifeGame? game) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _viewToggleButton(game),
-        if (game?.currentLocationId != 'home') _homeLinkButton(),
-      ],
-    );
-  }
-
-  /// HOME link under the view switch: only the icon and the text, no
-  /// background, so it stays quiet over the game picture.
-  Widget _homeLinkButton() {
-    final shadow = Shadow(
-      color: Colors.black.withValues(alpha: 0.75),
-      blurRadius: 4,
-      offset: const Offset(0, 1),
-    );
-    return Semantics(
-      button: true,
-      label: 'Go home',
-      child: Tooltip(
-        message: 'Go straight home',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: const ValueKey('home-button'),
-            onTap: _goHome,
-            borderRadius: BorderRadius.circular(14),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 10, 12, 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.home_rounded,
-                    color: Colors.white,
-                    size: 20,
-                    shadows: [shadow],
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'HOME',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.6,
-                      shadows: [shadow],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  /// View switch tucked under the HUD cards on the left.
+  Widget _leftControls(LifeGame? game) => _viewToggleButton(game);
 
   /// View switch tucked under the HUD cards: a clear, labelled pill showing
   /// the current view and how to swap. The 48px tap target and plain wording
@@ -965,23 +906,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (result.message != null && result.message!.isNotEmpty) {
       _flashMessage(result.message!, seconds: 4);
     }
-  }
-
-  /// Home button: walk straight inside the home from anywhere.
-  Future<void> _goHome() async {
-    final game = _game;
-    if (game == null || !game.isReady) return;
-    if (game.currentLocationId == 'home') {
-      _flashMessage('You are already home.');
-      return;
-    }
-    _messageTimer?.cancel();
-    _syncState(() {
-      _message = '';
-      _locationSheet = null;
-      _dialogue = null;
-    });
-    await game.enterLocation('home');
   }
 
   /// Opens a town building's full-screen "step inside" scenario. Actions
