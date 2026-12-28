@@ -261,11 +261,18 @@ class _GameScreenState extends ConsumerState<GameScreen> {
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: firstPerson
-                    ? const Color(0xFF2E7D5B)
-                    : const Color(0xFF23405E),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: firstPerson
+                      ? const [Color(0xFF3C9A70), Color(0xFF1F5F45)]
+                      : const [Color(0xFF3B6B96), Color(0xFF1F4260)],
+                ),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white70, width: 1.5),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.32),
+                  width: 1.2,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

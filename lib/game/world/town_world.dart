@@ -54,6 +54,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
   /// Player position fed in by LifeGame each frame (null inside rooms).
   /// Cars treat a player standing on a zebra crossing as a red light.
+  @override
   Vector2? playerPosition;
 
   /// Current rain and wind strength (0..1), fed by LifeGame from the weather
@@ -1009,21 +1010,33 @@ class TownWorld extends LifeWorld implements TrafficHost {
             : kCrossStreetRight + 130;
       }
     }
-    // The stop must stay clearly ahead of the approaching vehicle. If the
-    // nearest safe stop is behind it, take the next safe stop ahead. A stop
-    // past the world edge is allowed: the vehicle's wrap logic brings the
-    // stop around with it instead of losing the pickup behind it.
-    var guard = 0;
-    while ((stopAlong - v.transitPos) * v.dir < 4 && guard++ < 16) {
-      final next = stopAlong + v.dir * 90;
-      stopAlong = isCross
-          ? _nextCrossStop(next, v.dir)
-          : _nextHighwayStop(next, v.dir);
+    // A passenger vehicle already stopped beside the waiting player (for
+    // example at a red light) holds right where it stands. Otherwise the
+    // stop moves past the junction and the player waits for the signal to
+    // change before the vehicle drives back to the stop.
+    final fromAlong = isCross ? from.y : from.x;
+    final alongGap = (fromAlong - v.transitPos) * v.dir;
+    final alreadyStopped =
+        v.speed <= 2.0 && alongGap >= 0 && alongGap <= 360;
+    if (alreadyStopped) {
+      stopAlong = v.transitPos;
+    } else {
+      // The stop must stay clearly ahead of the approaching vehicle. If the
+      // nearest safe stop is behind it, take the next safe stop ahead. A stop
+      // past the world edge is allowed: the vehicle's wrap logic brings the
+      // stop around with it instead of losing the pickup behind it.
+      var guard = 0;
+      while ((stopAlong - v.transitPos) * v.dir < 4 && guard++ < 16) {
+        final next = stopAlong + v.dir * 90;
+        stopAlong = isCross
+            ? _nextCrossStop(next, v.dir)
+            : _nextHighwayStop(next, v.dir);
+      }
     }
     v
       ..transportStopAt = stopAlong
-      ..transportActive = true
-      ..transportHolding = false
+      ..transportActive = !alreadyStopped
+      ..transportHolding = alreadyStopped
       ..doorRequested = false;
     return v;
   }

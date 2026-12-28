@@ -18,6 +18,11 @@ abstract class TrafficHost {
   LightPhase phaseAtJunction(int index);
   bool crossingBlocked(int index);
 
+  /// Where the player is waiting right now, if known. A hailed vehicle held
+  /// at a blocked signal checks this before it opens its door at the stop
+  /// line, so it only picks up a passenger who is close enough.
+  Vector2? get playerPosition;
+
   /// Distance from the vehicle's front bumper to the nearest pedestrian
   /// or player ahead in its lane (null when the lane ahead is clear).
   /// Wanderers stick to sidewalks, so this only fires for genuine
@@ -306,6 +311,19 @@ class VehicleComponent extends PositionComponent {
   /// overridden to y on a north-south street).
   double get transitPos => position.x;
   set transitPos(double value) => position.x = value;
+
+  /// True when the waiting player is within easy walking reach of this
+  /// vehicle along its road. Used when a hailed vehicle is stopped by a
+  /// signal: it can hold right there for the pickup instead of waiting for
+  /// the light to turn green.
+  bool _waitingPlayerNear(Vector2? p) {
+    if (p == null) return false;
+    final dx = p.x - position.x;
+    final dy = p.y - position.y;
+    final along = dx * travelX + dy * travelY;
+    final lateral = (dx * -travelY + dy * travelX).abs();
+    return along >= -80 && along <= 360 && lateral <= 240;
+  }
 
   /// Painted sprite for this vehicle; null until the art decodes, in which
   /// case the procedural drawing is used as a fallback.
@@ -750,6 +768,20 @@ class VehicleComponent extends PositionComponent {
         (!pickingUp && host.crossingBlocked(junction));
     if (blocked && distToLine > -12 && distToLine < 300) {
       target = 0;
+    }
+    // A hailed vehicle stopped by the signal picks up the waiting passenger
+    // right here. It does not wait for the light to change and then drive
+    // on to a stop past the junction.
+    if (pickingUp &&
+        doorRequested &&
+        blocked &&
+        speed <= 1.0 &&
+        distToLine > -12 &&
+        distToLine < 300 &&
+        _waitingPlayerNear(host.playerPosition)) {
+      transportStopAt = transitPos;
+      _arriveAtStop();
+      return;
     }
 
     // 2. Car following: match the leader's speed, full stop when close.
@@ -1488,6 +1520,19 @@ class CrossStreetVehicle extends VehicleComponent {
     if (junction != null && (junctionBlocked?.call(junction) ?? false)) {
       target = 0;
       cap = stopDistance! - 6;
+      // A hailed vehicle held at the crossing boards its passenger right
+      // here instead of waiting for the junction to clear.
+      if (transportActive &&
+          transportStopAt != null &&
+          doorRequested &&
+          speed <= 1.0 &&
+          stopDistance > -12 &&
+          stopDistance < 320 &&
+          _waitingPlayerNear(host.playerPosition)) {
+        transportStopAt = position.y;
+        _arriveAtStop();
+        return;
+      }
     }
 
     final personDistance = playerAhead?.call(this);

@@ -51,19 +51,33 @@ class ActionButtons extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: ElevatedButton.icon(
                   onPressed: onInteract,
-                  icon: Icon(isSeat ? Icons.chair_alt : Icons.touch_app),
+                  icon: Icon(
+                    isSeat ? Icons.chair_alt : Icons.touch_app,
+                    size: 19,
+                  ),
                   label: Text(interactLabel!),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isSeat
                         ? const Color(0xFF2E7D5B)
-                        : Colors.amber.shade700,
+                        : const Color(0xFFE0A100),
                     foregroundColor: Colors.white,
+                    elevation: 0,
+                    shadowColor: Colors.transparent,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.30),
+                        width: 1.2,
+                      ),
                     ),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+                      horizontal: 18,
+                      vertical: 13,
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
                     ),
                   ),
                 ),
@@ -77,8 +91,8 @@ class ActionButtons extends StatelessWidget {
                     label: 'HAIL',
                     active: hailActive || hailReady,
                     activeColor: hailActive || !hailReady
-                        ? Colors.green.shade700
-                        : Colors.amber.shade800,
+                        ? const Color(0xFF2E7D5B)
+                        : const Color(0xFFE6A100),
                     onTap: onHail!,
                   ),
                   const SizedBox(width: 8),
@@ -110,29 +124,59 @@ class ActionButtons extends StatelessWidget {
     Color? activeColor,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
+    final accent = activeColor ?? const Color(0xFF2E7D5B);
+    final gradient = active
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_shade(accent, 0.16), _shade(accent, -0.14)],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xE6214737), Color(0xE612261E)],
+          );
+    return Material(
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
         width: 64,
         height: 64,
         decoration: BoxDecoration(
-          color: active
-              ? (activeColor ?? Colors.green.shade700)
-              : Colors.black.withAlpha(150),
+          gradient: gradient,
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white70),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: active ? 0.50 : 0.22),
+            width: 1.2,
+          ),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: Colors.white, size: 22),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 9),
-            ),
-          ],
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: Colors.white, size: 23),
+              const SizedBox(height: 1),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+Color _shade(Color color, double amount) {
+  final hsl = HSLColor.fromColor(color);
+  return hsl.withLightness((hsl.lightness + amount).clamp(0.0, 1.0)).toColor();
 }

@@ -16,6 +16,9 @@ class _FakeHost implements TrafficHost {
   final List<VehicleComponent> lane = [];
 
   @override
+  Vector2? playerPosition;
+
+  @override
   LightPhase phaseAtJunction(int index) => phase;
 
   @override
@@ -128,6 +131,41 @@ void main() {
     _step(car, 120);
     expect(car.speed, greaterThan(100));
     expect(car.position.x + car.halfLen, greaterThan(stopLineX(1)));
+  });
+
+  test('a hailed bus at a red light picks up the player at the line', () {
+    final host = _FakeHost()..phase = LightPhase.red;
+    const top = 380.0;
+    final laneY = laneCenterY(top, 1);
+    final bus = VehicleComponent(
+      host: host,
+      kind: VehicleKind.bus,
+      highwayTop: top,
+      junction: 0,
+      dir: 1,
+      spawn: Vector2(stopLineX(1) - 86 - 60, laneY),
+      cruiseSpeed: 140,
+      color: Colors.amber,
+    );
+    host.playerPosition = Vector2(stopLineX(1) + 80, laneY - 40);
+    bus
+      ..transportStopAt = stopLineX(1) + 400
+      ..transportActive = true
+      ..doorRequested = true;
+    // It rolls to a stop behind the red light, then holds right there
+    // instead of waiting for green before the pickup can start.
+    for (var i = 0; i < 200 && !bus.transportHolding; i++) {
+      bus.update(0.05);
+    }
+    expect(bus.transportHolding, isTrue);
+    expect(bus.transportActive, isFalse);
+    expect(bus.transportStopAt, closeTo(bus.position.x, 0.01));
+    expect(bus.position.x + bus.halfLen, lessThanOrEqualTo(stopLineX(1) + 1));
+    for (var i = 0; i < 20; i++) {
+      bus.update(0.05);
+    }
+    expect(bus.doorOpen, greaterThan(0.45));
+    expect(bus.position.x, closeTo(bus.transportStopAt!, 0.01));
   });
 
   test('car yields to player on crosswalk even on green', () {

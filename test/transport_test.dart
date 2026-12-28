@@ -182,6 +182,24 @@ void main() {
       expect(bus.speed, greaterThan(0));
     });
 
+    test('a bus stopped at a red light boards the player right there', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      const top = 380.0;
+      final laneY = laneCenterY(top, 1);
+      final bus = _bus(town, x: 2648);
+      // The bus is halted at the stop line by a red signal.
+      bus.speed = 0;
+      town.vehicles.add(bus);
+      final from = Vector2(2850, laneY);
+      town.playerPosition = from;
+      expect(town.beginHail(from), same(bus));
+      // It holds at once instead of waiting for the light to turn green.
+      expect(bus.transportHolding, isTrue);
+      expect(bus.transportActive, isFalse);
+      expect(bus.transportStopAt, closeTo(2648, 0.01));
+      expect(bus.position.x, closeTo(2648, 0.01));
+    });
+
     test(
       'a waiting passenger in the lane never stops the bus reaching its stop',
       () {
@@ -998,6 +1016,68 @@ void main() {
       expect(offers, 1);
       expect(hero.hidden, isTrue);
       expect(bus.transportHolding, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 16));
+    });
+
+    testWidgets('hailing a bus stopped at a red light boards at once', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800 * 3, 360 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      var offers = 0;
+      final game = LifeGame(
+        onNearestChanged: (_) {},
+        onEnterLocation: (_) {},
+        onOpenLocationMenu: (_) {},
+        onLeftLocation: (_) {},
+        onTalkTo: (_) {},
+        onMessage: (_) {},
+        walletBalance: () => 500,
+        onRideOffer: () => offers++,
+        random: Random(3),
+      );
+      await tester.pumpWidget(GameWidget(game: game));
+      for (var i = 0; i < 60 && !game.isReady; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.isReady, isTrue);
+      final town = game.town!;
+      town.vehicles.clear();
+      town.crossVehicles.clear();
+      final top = kHighwayTops[0];
+      final laneY = laneCenterY(top, 1);
+      final bus = _bus(town, x: 2648);
+      // The bus is halted at the stop line by a red signal.
+      bus.speed = 0;
+      town.vehicles.add(bus);
+      town.add(bus);
+      town.traffic.t = 9.0;
+      expect(town.traffic.phaseAt(0), LightPhase.red);
+      final hero = game.player!;
+      hero.position = Vector2(2748, laneY - 60);
+      hero.previousPosition.setFrom(hero.position);
+      await tester.pump(const Duration(milliseconds: 16));
+
+      expect(game.canHail, isTrue);
+      game.hailVehicle();
+      expect(game.ridePhase, RidePhase.boarding);
+      // The sheet opens right away while the light is still red.
+      for (var i = 0; i < 160 && game.ridePhase != RidePhase.booking; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.ridePhase, RidePhase.booking);
+      expect(offers, 1);
+      expect(hero.hidden, isTrue);
+      expect(bus.transportHolding, isTrue);
+      expect(
+        town.traffic.phaseAt(0),
+        LightPhase.red,
+        reason: 'boarding must not wait for the light to turn green',
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 16));

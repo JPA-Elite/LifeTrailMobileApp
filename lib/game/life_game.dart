@@ -1852,6 +1852,15 @@ class LifeGame extends FlameGame {
           camX: camPos.x,
           camY: camPos.y,
         );
+      } else if (hero != null) {
+        // Top-down map: pass the map camera so spring petals stay fixed to
+        // the town ground instead of sliding along with the screen.
+        view = WeatherView(
+          topDown: true,
+          camX: camera.viewfinder.position.x,
+          camY: camera.viewfinder.position.y,
+          topDownZoom: camera.viewfinder.zoom,
+        );
       }
       weather.paint(canvas, size, _elapsed, view: view);
     }

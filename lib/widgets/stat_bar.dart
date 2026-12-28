@@ -16,39 +16,68 @@ class StatBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fraction = max == 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 44,
+          width: 42,
           child: Text(
             label,
             style: const TextStyle(
               fontSize: 10,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
               color: Colors.white,
             ),
           ),
         ),
         SizedBox(
-          width: 80,
+          width: 82,
           height: 8,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: max == 0 ? 0 : (value / max).clamp(0.0, 1.0),
-              backgroundColor: Colors.white24,
-              valueColor: AlwaysStoppedAnimation(color),
+            borderRadius: BorderRadius.circular(999),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                Positioned.fill(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: fraction,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Color.lerp(color, Colors.white, 0.28)!,
+                              color,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        const SizedBox(width: 4),
-        Text(
-          '$value',
-          style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
+        const SizedBox(width: 5),
+        SizedBox(
+          width: 22,
+          child: Text(
+            '$value',
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
           ),
         ),
       ],

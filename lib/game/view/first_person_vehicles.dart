@@ -445,9 +445,11 @@ void _addCarModel(
   const glassLight = Color(0xFF3D556E);
   final halfW = wid / 2;
   final wheelR = math.max(9.5, wid * 0.155);
-  final chassisTop = wheelR * 2 + 0.5;
-  final hoodTop = chassisTop + 5;
-  final cabinTop = chassisTop + 19;
+  // Slightly taller body and cabin so cars read at a natural height beside
+  // the buses, vans and people in the first-person view.
+  final chassisTop = wheelR * 2 + 2.0;
+  final hoodTop = chassisTop + 6.5;
+  final cabinTop = chassisTop + 24.0;
 
   _addVehicleWheels(
     items,

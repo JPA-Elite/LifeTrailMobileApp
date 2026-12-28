@@ -5,6 +5,13 @@ import '../game/weather.dart';
 import '../models/game_time.dart';
 import 'stat_bar.dart';
 
+/// Shared colours for the in-game HUD cards, matched to the deep forest
+/// green and warm gold of the Life Trail theme.
+const Color _hudCardTop = Color(0xE6214737);
+const Color _hudCardBottom = Color(0xE6152E24);
+const Color _hudBorder = Color(0x33FFFFFF);
+const Color _hudGold = Color(0xFFFFD966);
+
 class GameHud extends ConsumerWidget {
   final VoidCallback? onSave;
 
@@ -84,12 +91,20 @@ class GameHud extends ConsumerWidget {
     );
   }
 
-  Widget _cardShell({required Color color, required Widget child}) {
+  /// Modern glass-style card: rounded corners, a soft forest-green gradient
+  /// and a thin light border. Shared by all three HUD cards so they read as
+  /// one matching set.
+  Widget _cardShell({required Widget child}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(8),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [_hudCardTop, _hudCardBottom],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _hudBorder, width: 1),
       ),
       child: child,
     );
@@ -105,7 +120,6 @@ class GameHud extends ConsumerWidget {
       DayPeriod.night => Icons.nights_stay,
     };
     return _cardShell(
-      color: Colors.black.withAlpha(140),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -115,15 +129,17 @@ class GameHud extends ConsumerWidget {
             'Day ${state.time.day} · ${state.time.weekdayLabel} · ${state.time.clockLabel}',
             style: const TextStyle(
               color: Colors.white,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w800,
               fontSize: 11,
+              letterSpacing: 0.2,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+          const SizedBox(height: 2),
           Row(
             children: [
-              Icon(periodIcon, color: const Color(0xFFFFD966), size: 12),
+              Icon(periodIcon, color: _hudGold, size: 12),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
@@ -145,8 +161,8 @@ class GameHud extends ConsumerWidget {
                 child: Text(
                   state.pesoBalance,
                   style: const TextStyle(
-                    color: Color(0xFFFFD966),
-                    fontWeight: FontWeight.bold,
+                    color: _hudGold,
+                    fontWeight: FontWeight.w900,
                     fontSize: 12,
                   ),
                   maxLines: 1,
@@ -182,7 +198,6 @@ class GameHud extends ConsumerWidget {
 
   Widget _vitalsCard(GameState state) {
     return _cardShell(
-      color: Colors.black.withAlpha(140),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
@@ -191,19 +206,21 @@ class GameHud extends ConsumerWidget {
             label: 'HP',
             value: state.player.health,
             max: 100,
-            color: Colors.red,
+            color: const Color(0xFFFF6B6B),
           ),
+          const SizedBox(height: 1),
           StatBar(
             label: 'Energy',
             value: state.player.energy,
             max: 100,
-            color: Colors.green,
+            color: const Color(0xFF5FD68B),
           ),
+          const SizedBox(height: 1),
           StatBar(
             label: 'Happy',
             value: state.player.happiness,
             max: 100,
-            color: Colors.orange,
+            color: const Color(0xFFFFB454),
           ),
         ],
       ),
@@ -212,7 +229,6 @@ class GameHud extends ConsumerWidget {
 
   Widget _skillsCard(GameState state) {
     return _cardShell(
-      color: Colors.black.withAlpha(140),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -226,7 +242,7 @@ class GameHud extends ConsumerWidget {
                   'Edu ${state.player.education} · Int ${state.player.intelligence}',
                   style: const TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
                   maxLines: 1,
@@ -237,7 +253,7 @@ class GameHud extends ConsumerWidget {
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: Colors.white,
+                    color: Colors.white70,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -247,7 +263,7 @@ class GameHud extends ConsumerWidget {
                     'Debt overdue!',
                     style: TextStyle(
                       fontSize: 10,
-                      color: Colors.redAccent,
+                      color: Color(0xFFFF7B72),
                       fontWeight: FontWeight.bold,
                     ),
                     maxLines: 1,
@@ -257,16 +273,28 @@ class GameHud extends ConsumerWidget {
             ),
           ),
           if (onSave != null)
-            InkWell(
-              onTap: onSave,
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(40),
-                  borderRadius: BorderRadius.circular(6),
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: InkWell(
+                onTap: onSave,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0x33FFD966), Color(0x18FFFFFF)],
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0x55FFD966)),
+                  ),
+                  child: const Icon(
+                    Icons.save_rounded,
+                    color: _hudGold,
+                    size: 15,
+                  ),
                 ),
-                child: const Icon(Icons.save, color: Colors.white, size: 14),
               ),
             ),
         ],

@@ -147,6 +147,30 @@ void main() {
     expect(bytes, isNotNull);
   });
 
+  test('spring petals paint in the top view with a map camera', () {
+    final weather = WeatherSystem(random: Random(1))
+      ..setWeather(TownWeather.spring);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 800, 360),
+      Paint()..color = Colors.white,
+    );
+    weather.paint(
+      canvas,
+      const Size(800, 360),
+      4.2,
+      view: const WeatherView(
+        topDown: true,
+        camX: 1600,
+        camY: 430,
+        topDownZoom: 0.625,
+      ),
+    );
+    final image = recorder.endRecording().toImageSync(800, 360);
+    expect(image.toByteData(), isNotNull);
+  });
+
   test('a gate opens for a visiting townsperson and closes again', () {
     final town = TownWorld(onNearestChanged: (_) {}, random: Random(3));
     final gate = town.gates.first;

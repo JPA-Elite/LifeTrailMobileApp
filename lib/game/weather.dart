@@ -19,6 +19,8 @@ class WeatherView {
     this.camX = 0,
     this.camY = 0,
     this.eyeZ = 62,
+    this.topDown = false,
+    this.topDownZoom = 1,
   });
 
   final bool firstPerson;
@@ -30,6 +32,12 @@ class WeatherView {
   final double camX;
   final double camY;
   final double eyeZ;
+
+  /// True for the top-down map: [camX] and [camY] are the map camera
+  /// centre and [topDownZoom] converts world units to screen pixels, so
+  /// particles stay fixed to the town when the camera moves or zooms.
+  final bool topDown;
+  final double topDownZoom;
 }
 
 extension TownWeatherInfo on TownWeather {
@@ -209,6 +217,8 @@ class WeatherSystem {
       case TownWeather.spring:
         if (firstPerson) {
           _paintSpring3D(canvas, size, time, f, view!);
+        } else if (view != null && view.topDown) {
+          _paintSpringTopView(canvas, size, time, f, view);
         } else {
           _paintSpring(canvas, size, time, f);
         }
@@ -994,6 +1004,7 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
     canvas.drawPath(path, beam);
   }
 
+  // Screen-space fallback used when no map camera is supplied.
   // Blossom petals that already settled on the ground.
   for (var i = 0; i < 54; i++) {
     final gx = _h(i, 71) * w;
@@ -1096,6 +1107,191 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
     );
   }
 }
+/// Top-down spring view: the wash and sunbeams stay as screen light, but
+/// every petal lives at a fixed spot on the map. Settled petals lie on the
+/// town ground. Falling petals drop onto their own world landing point,
+/// rest flat for a moment, then fade. Panning or zooming the map moves the
+/// petals with the town instead of dragging them along with the screen.
+void _paintSpringTopView(
+  Canvas canvas,
+  Size size,
+  double time,
+  double f,
+  WeatherView view,
+) {
+  final w = size.width;
+  final h = size.height;
+  final zoom = view.topDownZoom <= 0 ? 1.0 : view.topDownZoom;
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()..color = const Color(0xFFFFD5E4).withValues(alpha: 0.085 * f),
+  );
+
+  // Soft sunbeams from the upper left.
+  final beam = Paint();
+  for (var i = 0; i < 4; i++) {
+    final shimmer = 0.65 + 0.35 * math.sin(time * 0.45 + i * 1.4);
+    final x = w * (-0.05 + i * 0.16);
+    final bw = w * (0.08 + 0.02 * (i % 2));
+    beam.color = const Color(0xFFFFF4E2).withValues(alpha: 0.055 * f * shimmer);
+    final path = Path()
+      ..moveTo(x, -10)
+      ..lineTo(x + bw, -10)
+      ..lineTo(x + bw + w * 0.42, h + 10)
+      ..lineTo(x + w * 0.32, h + 10)
+      ..close();
+    canvas.drawPath(path, beam);
+  }
+
+  // World box around the map camera: one screen plus an edge margin, so
+  // petals blow in from just outside the visible town.
+  final spanX = math.max(440.0, w / zoom + 220.0);
+  final spanY = math.max(360.0, h / zoom + 220.0);
+  Offset toScreen(double wx, double wy) => Offset(
+    (wx - view.camX) * zoom + w / 2,
+    (wy - view.camY) * zoom + h / 2,
+  );
+
+  // Blossom petals that already settled on the town ground.
+  for (var i = 0; i < 110; i++) {
+    final wx = _anchored(_h(i, 71), view.camX, spanX);
+    final wy = _anchored(_h(i, 72), view.camY, spanY);
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 20)) continue;
+    final s = (2.4 + 3.4 * _h(i, 73)) * zoom * 1.4;
+    if (s < 0.6) continue;
+    final color = _petalColors[i % _petalColors.length];
+    final sway = 0.85 + 0.15 * math.sin(time * 0.6 + i);
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    canvas.rotate(_h(i, 74) * math.pi);
+    canvas.scale(1, 0.5);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: s * 1.9, height: s),
+      Paint()..color = color.withValues(alpha: 0.60 * f * sway),
+    );
+    canvas.restore();
+  }
+
+  // Blossom petals that drift down to their own world spot, rest flat on
+  // landing for a moment, then fade as a new petal starts to fall.
+  for (var i = 0; i < 120; i++) {
+    final sx = _h(i, 101);
+    final sy = _h(i, 102);
+    final speed = 0.045 + 0.075 * sy;
+    final phase = _wrap(_h(i, 103) + time * speed, 1.0);
+    final drift = _h(i, 108);
+    final gx = _anchored(
+      sx + time * (0.008 + 0.008 * drift),
+      view.camX,
+      spanX,
+    );
+    final gy = _anchored(sy, view.camY, spanY);
+    final fallH = 90.0 + 170.0 * _h(i, 109);
+    final color = _petalColors[i % _petalColors.length];
+    if (phase >= 0.84) {
+      // Landing on the ground: the petal lies flat and fades away.
+      final tp = ((phase - 0.84) / 0.16).clamp(0.0, 1.0);
+      final p = toScreen(gx, gy);
+      if (!_onScreenP(p, size, margin: 20)) continue;
+      final s = (2.8 + 2.6 * _h(i, 106)) * zoom * 1.4 * 0.95;
+      if (s < 0.6) continue;
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(_h(i, 107) * math.pi);
+      canvas.scale(1, 0.42);
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: s * 1.8, height: s),
+        Paint()..color = color.withValues(alpha: 0.80 * f * (1 - tp * 0.55)),
+      );
+      canvas.restore();
+      continue;
+    }
+    // 0 at the top of the fall, 1 when the petal touches its ground spot.
+    final landing = phase / 0.84;
+    final fall = 1 - landing;
+    final sway =
+        math.sin(time * (0.8 + sy) + _h(i, 104) * math.pi * 2) * 14.0 * fall;
+    final wx = gx + sway;
+    final wy = gy - fallH * fall;
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 30)) continue;
+    final depth = 0.55 + 0.45 * landing;
+    final s = (2.8 + 2.6 * _h(i, 106)) * zoom * 1.4 * depth;
+    if (s < 0.6) continue;
+    final fadeIn = (landing / 0.12).clamp(0.0, 1.0);
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    canvas.rotate(time * (1.2 + 2.0 * sy) + _h(i, 107) * math.pi * 2);
+    final flat =
+        0.45 + 0.55 * math.cos(time * 2.1 + _h(i, 105) * 3.0).abs();
+    canvas.scale(1, flat);
+    final path = Path()
+      ..moveTo(0, s)
+      ..cubicTo(s * 0.92, s * 0.50, s * 0.98, -s * 0.42, s * 0.22, -s)
+      ..lineTo(0, -s * 0.62)
+      ..lineTo(-s * 0.22, -s)
+      ..cubicTo(-s * 0.98, -s * 0.42, -s * 0.92, s * 0.50, 0, s)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()..color = color.withValues(alpha: 0.90 * f * fadeIn),
+    );
+    canvas.drawLine(
+      Offset(0, s * 0.72),
+      Offset(0, -s * 0.5),
+      Paint()
+        ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.28 * f * fadeIn)
+        ..strokeWidth = math.max(0.6, s * 0.10),
+    );
+    canvas.restore();
+  }
+
+  // Warm floating pollen, anchored to the map.
+  for (final m in _motes) {
+    final wx = _anchored(
+      m.x + time * m.drift * 0.04 + math.sin(time * 0.5 + m.phase) * 0.02,
+      view.camX,
+      spanX,
+    );
+    final wy = _anchored(
+      m.y + math.cos(time * 0.4 + m.phase) * 0.02,
+      view.camY,
+      spanY,
+    );
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 20)) continue;
+    final twinkle =
+        0.45 + 0.55 * math.sin(time * (1.1 + m.phase % 1.3) + m.phase);
+    final alpha = (0.25 + 0.5 * twinkle) * m.alpha * f * 0.85;
+    if (alpha <= 0.01) continue;
+    final r = m.size * 1.4 * zoom;
+    const pollen = Color(0xFFFFF6DA);
+    canvas.drawCircle(
+      p,
+      r * 2.6,
+      Paint()..color = pollen.withValues(alpha: alpha * 0.22),
+    );
+    canvas.drawCircle(p, r, Paint()..color = pollen.withValues(alpha: alpha));
+  }
+
+  // Twinkling sparkles high in the air, also fixed to the map.
+  for (var i = 0; i < 6; i++) {
+    final tw = 0.5 + 0.5 * math.sin(time * (1.2 + i * 0.3) + i * 2.1);
+    if (tw < 0.25) continue;
+    final wx = _anchored(_h(i, 41), view.camX, spanX);
+    final wy = _anchored(_h(i, 43) - time * 0.01, view.camY, spanY);
+    final p = toScreen(wx, wy);
+    if (!_onScreenP(p, size, margin: 20)) continue;
+    _drawSparkle(
+      canvas,
+      p,
+      (3.0 + 3.5 * tw) * math.max(0.6, zoom * 1.3),
+      const Color(0xFFFFFFFF).withValues(alpha: 0.65 * f * tw),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // First-person weather (world-anchored particles projected in 3D)
 // ---------------------------------------------------------------------------
