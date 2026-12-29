@@ -76,6 +76,19 @@ class TownWorld extends LifeWorld implements TrafficHost {
     };
   }
 
+  /// True at night: some townspeople switch on their flashlight.
+  bool isNight = false;
+
+  /// Sets the night state for every townsperson so the same share of them
+  /// keep a flashlight on while walking in the dark.
+  void setNight(bool night) {
+    if (isNight == night) return;
+    isNight = night;
+    for (final walker in pedestrians) {
+      walker.setNight(night);
+    }
+  }
+
   /// Hands this frame's rain and wind to every townsperson before they move,
   /// so umbrellas react on the same frame as the weather.
   @override
@@ -83,6 +96,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     super.update(dt);
     for (final walker in pedestrians) {
       walker.setWeatherExposure(rain: rainAmount, wind: windAmount);
+      walker.setNight(isNight);
     }
   }
 
@@ -351,7 +365,23 @@ class TownWorld extends LifeWorld implements TrafficHost {
   void updateTree(double dt) {
     super.updateTree(dt);
     if (!isMounted) return;
+    _updateSimulation(dt);
+  }
 
+  /// Keeps the town alive while the player is inside a building. When the
+  /// interior is the active world the town is not mounted, so Flame does not
+  /// update it. This runs the same update the mounted town gets, so traffic,
+  /// walkers and gates stay live outside the doorway view.
+  void updateWhileAway(double dt, {Vector2? playerPosition}) {
+    if (isMounted) return;
+    super.updateTree(dt);
+    _updateSimulation(dt);
+    updateEntranceGates(dt, playerPosition);
+  }
+
+  /// Collision cleanup and traffic rules that must run after every vehicle
+  /// and walker has moved this frame.
+  void _updateSimulation(double dt) {
     // Advance the signal cycle; vehicles read phases in their own update.
     traffic.update(dt);
 
@@ -807,8 +837,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
   /// Opens/closes the entrance gates as the player walks up to them. A gate
   /// also swings open for a townsperson walking up to that building's door,
   /// so visitors pass through an open gate instead of a closed one.
-  void updateEntranceGates(double dt, Vector2 playerPosition) {
+  void updateEntranceGates(double dt, Vector2? playerPosition) {
     const reach = EntranceGate.openRadius + 46;
+    final playerX = playerPosition?.x ?? 1e9;
+    final playerY = playerPosition?.y ?? 1e9;
     for (var i = 0; i < gates.length; i++) {
       final gate = gates[i];
       final id = buildings[i].location.id;
@@ -822,12 +854,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
           break;
         }
       }
-      gate.updateState(
-        dt,
-        playerPosition.x,
-        playerPosition.y,
-        walkerNear: walkerNear,
-      );
+      gate.updateState(dt, playerX, playerY, walkerNear: walkerNear);
     }
   }
 
@@ -1740,11 +1767,13 @@ class TownWorld extends LifeWorld implements TrafficHost {
       VehicleKind.van,
       VehicleKind.publicBus,
       VehicleKind.minibus,
+      VehicleKind.ebike,
     ];
     double cruiseFor(VehicleKind kind) {
       final r = random.nextDouble();
       return switch (kind) {
         VehicleKind.bicycle => 90 + r * 30,
+        VehicleKind.ebike => 105 + r * 28,
         VehicleKind.tractor => 72 + r * 20,
         VehicleKind.truck => 118 + r * 22,
         VehicleKind.bus => 135 + r * 25,
@@ -1820,6 +1849,28 @@ class TownWorld extends LifeWorld implements TrafficHost {
               color: const Color(0xFFE69138),
             ),
           );
+        } else {
+          // Electric one-wheel e-bike on the opposite lane of the same road,
+          // so every highway shows both a bicycle and a one-wheel rider.
+          // Fixed spawn and speed keep the traffic pattern stable.
+          vehicles.add(
+            VehicleComponent(
+              host: this,
+              kind: VehicleKind.ebike,
+              highwayTop: top,
+              junction: j,
+              dir: dir,
+              spawn: Vector2(
+                (kWorldWidth * 0.30 + j * 53 - 80).clamp(
+                  120.0,
+                  kWorldWidth - 120,
+                ),
+                laneCenterY(top, dir) + (dir > 0 ? 22 : -22),
+              ),
+              cruiseSpeed: 118.0 + (j % 3) * 6,
+              color: const Color(0xFF2E9BD6),
+            ),
+          );
         }
       }
     }
@@ -1884,6 +1935,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
           VehicleKind.bus => 100 + random.nextDouble() * 20,
           VehicleKind.van => 110 + random.nextDouble() * 24,
           VehicleKind.bicycle => 80 + random.nextDouble() * 20,
+          VehicleKind.ebike => 95 + random.nextDouble() * 24,
           _ => 120 + random.nextDouble() * 40,
         },
         color: spec.color,

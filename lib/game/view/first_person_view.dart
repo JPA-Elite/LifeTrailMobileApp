@@ -82,7 +82,7 @@ class FirstPersonView {
       );
       final f = _frameFor(cam, screen, time, period, weather);
       _beginCollapseView(canvas, screen, c);
-      _renderInterior(canvas, f, interior, helper: helper);
+      _renderInterior(canvas, f, interior, helper: helper, town: town);
       _endCollapseView(canvas, c);
       if (umbrella > 0.001 && c < 0.05) {
         _paintFirstPersonUmbrellaTip(
@@ -246,6 +246,67 @@ class FirstPersonView {
     _borderRipples.clear();
     _lastBorderTouchTime = double.negativeInfinity;
     _lastBorderRippleTime = double.negativeInfinity;
+  }
+
+  /// Draws the player's hand torch and its soft beam over the first-person
+  /// view. Called on top of the night darkening so the lit area stays bright.
+  void paintFlashlightOverlay(Canvas canvas, Size screen, double amount) {
+    final t = amount.clamp(0.0, 1.0).toDouble();
+    if (t <= 0.01 || screen.width <= 0 || screen.height <= 0) return;
+    final w = screen.width;
+    final h = screen.height;
+    // A broad warm pool centred where the beam points, added gently so the
+    // scene keeps its colours.
+    final center = Offset(w * 0.5, h * 0.52);
+    final radius = math.max(w, h) * 0.62;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..blendMode = BlendMode.screen
+        ..shader = RadialGradient(
+          colors: [
+            Color.fromRGBO(255, 238, 186, 0.46 * t),
+            Color.fromRGBO(255, 238, 186, 0.16 * t),
+            Color.fromRGBO(255, 238, 186, 0.0),
+          ],
+          stops: const [0.0, 0.46, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+    // Visible hand torch at the lower centre-right, pointing into the view.
+    final lens = Offset(w * 0.56, h * 0.78);
+    final grip = Offset(w * 0.61, h * 0.90);
+    final hand = Offset(w * 0.65, h * 1.0);
+    final barrel = Paint()
+      ..color = const Color(0xFF23272D)
+      ..strokeWidth = math.max(5.0, h * 0.016)
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(grip, lens, barrel);
+    canvas.drawLine(
+      grip,
+      Offset(lens.dx + (grip.dx - lens.dx) * 0.16, lens.dy + (grip.dy - lens.dy) * 0.16),
+      Paint()
+        ..color = const Color(0xFF3A4047)
+        ..strokeWidth = barrel.strokeWidth * 1.25
+        ..strokeCap = StrokeCap.round,
+    );
+    final arm = Paint()
+      ..color = kPlayerJacketColor
+      ..strokeWidth = math.max(9.0, h * 0.030)
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(hand, grip, arm);
+    canvas.drawCircle(
+      lens,
+      math.max(6.0, h * 0.020),
+      Paint()
+        ..color = const Color(0xFFFFF7D6)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(2.0, h * 0.012)),
+    );
+    canvas.drawCircle(
+      lens,
+      math.max(3.0, h * 0.010),
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
   }
 
   /// Closest the first-person eye may come to a wall, gate pillar, tower or
@@ -2438,6 +2499,8 @@ void _addLabel(
   double worldHeight = 15,
   double maxDistance = 1300,
   FontWeight weight = FontWeight.w700,
+  double minPx = 9.0,
+  double maxPx = 22.0,
 }) {
   if (text.isEmpty) return;
   final cam = f.cam;
@@ -2446,7 +2509,7 @@ void _addLabel(
   final p = cam.project(c);
   if (p.dx < -100 || p.dx > f.screen.width + 100) return;
   if (p.dy < -60 || p.dy > f.screen.height + 60) return;
-  final px = (worldHeight * cam.focal / c.dep).clamp(9.0, 22.0);
+  final px = (worldHeight * cam.focal / c.dep).clamp(minPx, maxPx);
   final tp = _fittedText(text, color, weight, px, f.screen.width * 0.55);
   items.add(
     _LabelItem(
@@ -2778,6 +2841,7 @@ void _renderTown(
   TownWorld town, {
   VehicleComponent? skipVehicle,
   HelperNpc? helper,
+  String? skipLocationId,
 }) {
   _paintSky(canvas, f, stars: true);
 
@@ -2794,6 +2858,7 @@ void _renderTown(
   // Flat painted ground covers for the open-air lots (park, plaza, beach,
   // fishing area, amusement park).
   for (final b in town.buildings) {
+    if (b.location.id == skipLocationId) continue;
     if (_isOpenLot(b.location.id)) {
       final loc = b.location;
       final radius = math.sqrt(loc.w * loc.w + loc.h * loc.h) * 0.5 + 80;
@@ -2820,6 +2885,7 @@ void _renderTown(
   final groundItems = <_Item>[];
 
   for (final b in town.buildings) {
+    if (b.location.id == skipLocationId) continue;
     if (_isOpenLot(b.location.id)) {
       _addOpenLotObjects(items, f, b.location);
     } else {

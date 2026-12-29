@@ -32,6 +32,18 @@ class InteriorWorld extends LifeWorld {
   /// traffic feed). Drives furniture depth-sorting below.
   Vector2? playerPosition;
 
+  /// True when it is night inside the room: some people turn on flashlights.
+  bool isNight = false;
+
+  /// Tells every person in the room whether it is night.
+  void setNight(bool night) {
+    if (isNight == night) return;
+    isNight = night;
+    for (final npc in _npcBlocks) {
+      npc.setNight(night);
+    }
+  }
+
   InteriorWorld({
     required this.layout,
     required this.onNearestChanged,
@@ -163,6 +175,7 @@ class InteriorWorld extends LifeWorld {
       // Inside people know the room: they stop instead of walking through
       // furniture or through the player.
       block.canWalkTo = _canNpcStand;
+      block.setNight(isNight);
       _npcBlocks.add(block);
       _interactables.add(block);
       add(block);
@@ -4190,6 +4203,20 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
   double _dirY = 0;
   late final TextPainter _namePainter;
 
+  /// About half of the people carry a flashlight (picked from their name).
+  late final bool hasFlashlight =
+      (npc.name.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff) %
+          100) <
+      48;
+  bool _night = false;
+  double _flashlight = 0;
+
+  /// Current flashlight amount (0 off .. 1 on).
+  double get flashlight => _flashlight;
+
+  /// Sets whether it is night for this person.
+  void setNight(bool night) => _night = night;
+
   InteriorNpcBlock({required this.npc})
     : _facing = npc.facing,
       _dirX = npc.facing >= 0 ? 1.0 : -1.0,
@@ -4339,6 +4366,12 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
     final wanted = moving ? 1.0 : 0.0;
     _stride += (wanted - _stride) * (dt * 8).clamp(0.0, 1.0);
     _idle += dt * 2.2 + (moving ? 0 : dt);
+    final wantLight = _night && hasFlashlight ? 1.0 : 0.0;
+    if (_flashlight < wantLight) {
+      _flashlight = math.min(wantLight, _flashlight + dt * 4.0);
+    } else if (_flashlight > wantLight) {
+      _flashlight = math.max(wantLight, _flashlight - dt * 5.0);
+    }
     super.update(dt);
   }
 
@@ -4354,12 +4387,22 @@ class InteriorNpcBlock extends PositionComponent implements Interactable {
       stride: _stride,
       facing: _facing,
       idle: _idle,
+      flashlight: _flashlight,
       shirt: Color(npc.shirt),
       skin: Color(npc.skin),
       hair: Color(npc.hair),
       shorts: const Color(0xFF5B6E8C),
       variant: variant,
     );
+    if (_flashlight > 0.02) {
+      paintHandFlashlight(
+        canvas,
+        width: size.x,
+        height: size.y,
+        facing: _facing,
+        amount: _flashlight,
+      );
+    }
     // Small name chip above the head.
     final tp = _namePainter;
     final cx = size.x / 2;

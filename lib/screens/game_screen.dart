@@ -592,6 +592,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           AudioService().interact();
           final what = switch (kind) {
             VehicleKind.bicycle => 'bicycle',
+            VehicleKind.ebike => 'e-bike',
             VehicleKind.tractor => 'tractor',
             VehicleKind.bus => 'bus',
             VehicleKind.publicBus => 'public bus',
@@ -1690,6 +1691,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       game.setPlayerOutfit(gs.player.shirtIndex, gs.player.shortsIndex);
     }
     final rainPrompt = _rainPrompt(game);
+    final flashlightPrompt = _flashlightPrompt(game);
 
     return PopScope(
       canPop: false,
@@ -1745,24 +1747,31 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   child: const Center(child: CircularProgressIndicator()),
                 ),
               ),
-            // The town map hangs under the HUD cards, using the same 6px gap
-            // as the three cards. Hidden inside buildings: the room is small
-            // enough to read at a glance, and the HUD stays out of the way.
-            // (The full map is still one tap away via Phone > Map.)
+            // The map hangs under the HUD cards, using the same 6px gap as
+            // the three cards. It shows the town map outside only; inside a
+            // building the map is hidden.
             if (!_emergency || _emergencyStage == _EmergencyStage.riding)
               GameHud(
                 onExit: _exitToMenu,
                 weather: _weather,
                 belowLeft: _leftControls(game),
-                belowRight: (game != null && !game.isInsideBuilding)
-                    ? GestureDetector(
-                        onTap: _openTownMap,
-                        child: MiniMap(
-                          position: game.playerMapPosition,
-                          scene: game.miniMapScene,
-                          heading: game.playerMapHeading,
-                          rideGuide: game.rideMapGuide,
-                        ),
+                belowRight: (game != null)
+                    ? ValueListenableBuilder<MiniMapScene>(
+                        valueListenable: game.miniMapScene,
+                        builder: (context, sceneValue, _) {
+                          if (sceneValue.isInterior) {
+                            return const SizedBox.shrink();
+                          }
+                          return GestureDetector(
+                            onTap: _openTownMap,
+                            child: MiniMap(
+                              position: game.playerMapPosition,
+                              scene: game.miniMapScene,
+                              heading: game.playerMapHeading,
+                              rideGuide: game.rideMapGuide,
+                            ),
+                          );
+                        },
                       )
                     : null,
               ),
@@ -1784,7 +1793,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     : null,
                 stopRequested: game?.stopRideRequested ?? false,
               ),
-            if (!_emergency && rainPrompt != null)
+            if (!_emergency && (rainPrompt != null || flashlightPrompt != null))
               Positioned(
                 left: 0,
                 right: 0,
@@ -1793,7 +1802,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   child: SafeArea(
                     top: false,
                     minimum: const EdgeInsets.symmetric(horizontal: 8),
-                    child: rainPrompt,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ?flashlightPrompt,
+                        if (flashlightPrompt != null && rainPrompt != null)
+                          const SizedBox(height: 6),
+                        ?rainPrompt,
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1972,6 +1989,101 @@ class _GameScreenState extends ConsumerState<GameScreen>
     return null;
   }
 
+  /// Night-only flashlight prompt. Shown only when the game is in the night
+  /// period, so the tool is never offered during the day. The chip switches
+  /// between asking to turn it on and offering to turn it off.
+  Widget? _flashlightPrompt(LifeGame? game) {
+    if (game == null ||
+        !game.isReady ||
+        !game.canUseFlashlight ||
+        game.isRiding) {
+      return null;
+    }
+    final on = game.playerFlashlight;
+    return _nightPromptChip(
+      key: const ValueKey('flashlight_prompt'),
+      actionKey: const ValueKey('flashlight_action'),
+      icon: on ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
+      text: on
+          ? 'Flashlight on. Tap to put it away.'
+          : 'It is night. Turn on the flashlight?',
+      action: on ? 'TURN OFF' : 'TURN ON',
+      onTap: _toggleFlashlight,
+    );
+  }
+
+  void _toggleFlashlight() {
+    final game = _game;
+    if (game == null) return;
+    if (!game.canUseFlashlight) return;
+    game.setPlayerFlashlight(!game.playerFlashlight);
+    _syncState(() {});
+  }
+
+  Widget _nightPromptChip({
+    required Key key,
+    required Key actionKey,
+    required IconData icon,
+    required String text,
+    required String action,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      key: key,
+      constraints: const BoxConstraints(maxWidth: 340),
+      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: const Color(0xD91E2A4A),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x55FFFFFF), width: 1),
+        boxShadow: const [
+          BoxShadow(color: Colors.black38, blurRadius: 5, offset: Offset(0, 2)),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: const Color(0xFFFFE08A), size: 15),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Material(
+            color: const Color(0xFFE0A21A),
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              key: actionKey,
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(11),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                child: Text(
+                  action,
+                  style: const TextStyle(
+                    color: Color(0xFF1F1A17),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _rainPromptChip({
     required Key key,
     required String text,
@@ -2067,8 +2179,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   void _openTownMap() {
     final game = _game;
-    if (game == null) return;
+    if (game == null || game.miniMapScene.value.isInterior) return;
     final size = MediaQuery.of(context).size;
+    final title = game.miniMapScene.value.title;
     showDialog(
       context: context,
       builder: (ctx) => Dialog.fullscreen(
@@ -2081,11 +2194,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Town Map — tap Close to return',
+                        '$title Map — tap Close to return',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 18,
@@ -2899,15 +3012,23 @@ class _PhoneSheet extends ConsumerWidget {
                               () => _openApp(context, const CalendarApp()),
                               badge: 0,
                             ),
-                            _phoneTile(
-                              Icons.map_rounded,
-                              'Map',
-                              const Color(0xFF6AA84F),
-                              () => _phoneFullMap(
-                                context,
-                                heading,
-                                rideGuide: rideGuide,
-                              ),
+                            ValueListenableBuilder<MiniMapScene>(
+                              valueListenable: scene,
+                              builder: (_, sceneValue, _) {
+                                if (sceneValue.isInterior) {
+                                  return const SizedBox.shrink();
+                                }
+                                return _phoneTile(
+                                  Icons.map_rounded,
+                                  'Map',
+                                  const Color(0xFF6AA84F),
+                                  () => _phoneFullMap(
+                                    context,
+                                    heading,
+                                    rideGuide: rideGuide,
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -3051,6 +3172,7 @@ class _PhoneSheet extends ConsumerWidget {
     ValueListenable<double> heading, {
     ValueListenable<RideMapGuide?>? rideGuide,
   }) {
+    if (scene.value.isInterior) return;
     final size = MediaQuery.of(context).size;
     showDialog(
       context: context,
@@ -3064,14 +3186,17 @@ class _PhoneSheet extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    const Expanded(
-                      child: Text(
-                        'Town Map — tap Close to return',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
+                    Expanded(
+                      child: ValueListenableBuilder<MiniMapScene>(
+                        valueListenable: scene,
+                        builder: (_, sceneValue, _) => Text(
+                          '${sceneValue.title} Map — tap Close to return',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                          ),
                         ),
                       ),
                     ),

@@ -15,6 +15,7 @@ Color _vehicleBody(VehicleComponent v) => switch (v.kind) {
   VehicleKind.fireTruck => const Color(0xFFD5281E),
   VehicleKind.van => const Color(0xFF7FD8C8),
   VehicleKind.bicycle => v.color,
+  VehicleKind.ebike => v.color,
 };
 
 void _addWheelDisc(
@@ -2934,6 +2935,481 @@ void _addBicycleModel(
   drawArm(nearSide, 0.50, 0.515);
 }
 
+// --- Electric unicycle (e-bike with one wheel) and its rider --------------
+
+void _addUnicycleModel(
+  List<_Item> items,
+  _Frame f,
+  _Local l,
+  double len,
+  VehicleComponent v,
+) {
+  final c = f.cam.toCam(l.cx, l.cy, 0);
+  if (c.dep < _Cam.near || c.dep > 1100) return;
+  final p = f.cam.project(c);
+  if (p.dx < -100 || p.dx > f.screen.width + 100) return;
+  const wheelR = 14.5;
+  const tireHalf = 3.0;
+  final frameColor = v.color;
+  final frameDark = _tone(frameColor, -0.22);
+  final frameLight = _tone(frameColor, 0.28);
+  final depth = f.objectDepth ?? f.cam.depthOf(l.cx, l.cy);
+  _P3 w(double s, double t, double z) => l.p(s, t, z);
+  final wheelSpin = v.rollDistance / wheelR;
+  final dist = f.objectDistance ?? depth;
+  final near = dist < 560;
+  final segs = near ? 16 : 10;
+  const tireDark = Color(0xFF17191C);
+  const tireMid = Color(0xFF2C3036);
+
+  // Fat single tyre: a real tread band across the wheel's width so it reads
+  // as a thick rubber hoop from every side.
+  final tread = <(List<_P3>, Color)>[];
+  for (var i = 0; i < segs; i++) {
+    final a0 = i * 2 * math.pi / segs;
+    final a1 = (i + 1) * 2 * math.pi / segs;
+    final c0 = math.cos(a0) * wheelR, s0 = math.sin(a0) * wheelR;
+    final c1 = math.cos(a1) * wheelR, s1 = math.sin(a1) * wheelR;
+    final col = s0 > 0 ? tireMid : tireDark;
+    tread.add((
+      [
+        w(c0, -tireHalf, wheelR + s0),
+        w(c1, -tireHalf, wheelR + s1),
+        w(c1, tireHalf, wheelR + s1),
+        w(c0, tireHalf, wheelR + s0),
+      ],
+      col,
+    ));
+  }
+  _addPolyBatch(items, f, tread, sortDepth: depth, bias: 0.14);
+
+  // Both sidewalls, alloy rim and the hub motor.
+  for (final side in [-tireHalf, tireHalf]) {
+    final center = w(0, side, wheelR);
+    _addDisc3D(
+      items,
+      f,
+      center: center,
+      ux: l.fx,
+      uy: l.fy,
+      radius: wheelR,
+      color: tireDark,
+      segments: segs,
+      bias: side.isNegative ? 0.16 : 0.23,
+      sortDepth: depth,
+      strokeColor: const Color(0xFF0E1012),
+      strokeWidth: 2.0,
+    );
+    _addDisc3D(
+      items,
+      f,
+      center: center,
+      ux: l.fx,
+      uy: l.fy,
+      radius: wheelR * 0.66,
+      color: const Color(0xFFAFB7BE),
+      segments: near ? 16 : 10,
+      bias: side.isNegative ? 0.18 : 0.25,
+      sortDepth: depth,
+      strokeColor: const Color(0xFF5B636B),
+      strokeWidth: 1.4,
+    );
+    _addDisc3D(
+      items,
+      f,
+      center: center,
+      ux: l.fx,
+      uy: l.fy,
+      radius: wheelR * 0.42,
+      color: const Color(0xFF343A41),
+      segments: 14,
+      bias: side.isNegative ? 0.20 : 0.27,
+      sortDepth: depth,
+    );
+    _addDisc3D(
+      items,
+      f,
+      center: center,
+      ux: l.fx,
+      uy: l.fy,
+      radius: wheelR * 0.16,
+      color: frameLight,
+      segments: 10,
+      bias: side.isNegative ? 0.22 : 0.29,
+      sortDepth: depth,
+    );
+  }
+  // Spokes / rolling markers on both sides.
+  final spokeSegs = <(_P3, _P3)>[];
+  for (var i = 0; i < 4; i++) {
+    final a = i * math.pi / 2 - wheelSpin;
+    final ds = math.cos(a) * wheelR * 0.62;
+    final dz = math.sin(a) * wheelR * 0.62;
+    for (final side in [-tireHalf, tireHalf]) {
+      spokeSegs.add((w(-ds, side, wheelR - dz), w(ds, side, wheelR + dz)));
+    }
+  }
+  _addLineBatch3D(
+    items,
+    f,
+    spokeSegs,
+    color: const Color(0xFFD4DAE0),
+    widthWorld: 1.2,
+    minPx: 0.5,
+    maxPx: 2.2,
+    sortDepth: depth,
+    bias: 0.31,
+  );
+
+  void tube(_P3 a, _P3 b, {Color? color, double width = 3.4, double bias = 0.34}) {
+    _addPolyline3D(
+      items,
+      f,
+      [a, b],
+      color: color ?? frameColor,
+      widthWorld: width,
+      minPx: 1.2,
+      maxPx: 6.0,
+      sortDepth: depth,
+      bias: bias,
+    );
+  }
+
+  // Axle bracket and footplates on both sides of the wheel.
+  final plateT = tireHalf + 4.2;
+  tube(
+    w(0, -plateT, wheelR),
+    w(0, plateT, wheelR),
+    color: const Color(0xFF2B3036),
+    width: 4.0,
+    bias: 0.35,
+  );
+  for (final side in const [-1.0, 1.0]) {
+    tube(
+      w(-5.0, side * plateT, wheelR),
+      w(5.2, side * plateT, wheelR),
+      color: const Color(0xFF3C434B),
+      width: 4.4,
+      bias: 0.36,
+    );
+    tube(
+      w(-3.8, side * plateT, wheelR + 1.0),
+      w(4.0, side * plateT, wheelR + 1.0),
+      color: const Color(0xFF7D878F),
+      width: 1.8,
+      bias: 0.37,
+    );
+  }
+
+  // Fender shell wrapping the top of the wheel with a white LED strip.
+  final shellPts = <_P3>[];
+  final stripPts = <_P3>[];
+  for (var i = 0; i <= 12; i++) {
+    final a = -2.72 + (2.34 * i / 12);
+    final rr = wheelR + 3.4;
+    shellPts.add(
+      w(math.cos(a) * rr, 0, wheelR + math.sin(a) * rr),
+    );
+    final rs = wheelR + 4.4;
+    stripPts.add(
+      w(math.cos(a) * rs, tireHalf * 0.65, wheelR + math.sin(a) * rs),
+    );
+  }
+  _addPolyline3D(
+    items,
+    f,
+    shellPts,
+    color: const Color(0xFF23272D),
+    widthWorld: 7.4,
+    minPx: 1.8,
+    maxPx: 10,
+    sortDepth: depth,
+    bias: 0.33,
+  );
+  _addPolyline3D(
+    items,
+    f,
+    shellPts,
+    color: frameColor,
+    widthWorld: 5.0,
+    minPx: 1.4,
+    maxPx: 8,
+    sortDepth: depth,
+    bias: 0.335,
+  );
+  _addPolyline3D(
+    items,
+    f,
+    [shellPts[4], shellPts[5], shellPts[6], shellPts[7], shellPts[8]],
+    color: frameLight,
+    widthWorld: 1.6,
+    minPx: 0.7,
+    maxPx: 3,
+    sortDepth: depth,
+    bias: 0.34,
+  );
+  _addPolyline3D(
+    items,
+    f,
+    [stripPts[6], stripPts[7], stripPts[8]],
+    color: const Color(0xFFE8FBFF),
+    widthWorld: 2.0,
+    minPx: 0.8,
+    maxPx: 3.5,
+    sortDepth: depth,
+    bias: 0.35,
+  );
+
+  // --- Standing rider ------------------------------------------------------
+  const pants = Color(0xFF2E4058);
+  const hoodie = Color(0xFFF4EFE6);
+  const skin = Color(0xFFF7CDAE);
+  const hair = Color(0xFF3A2A23);
+  const helmet = Color(0xFFF1F4F8);
+  const metal = Color(0xFF2B2F35);
+  final lateral = (f.cam.x - l.cx) * l.rx + (f.cam.y - l.cy) * l.ry;
+  final nearSide = lateral >= 0 ? 1.0 : -1.0;
+  final hip = w(-1.2, 0, wheelR + 31.0);
+  final shoulder = w(3.2, 0, wheelR + 46.5);
+
+  void ball(_P3 q, double r, Color col, double bias, {double highlight = 0.7}) {
+    _addSphere(
+      items,
+      f,
+      q.$1,
+      q.$2,
+      q.$3,
+      r,
+      col,
+      sortDepth: depth,
+      bias: bias,
+      highlight: highlight,
+    );
+  }
+
+  void limb(
+    List<_P3> pts,
+    double width,
+    Color col,
+    double bias, {
+    double minPx = 1.0,
+    double maxPx = 8,
+  }) {
+    _addPolyline3D(
+      items,
+      f,
+      pts,
+      color: col,
+      widthWorld: width,
+      minPx: minPx,
+      maxPx: maxPx,
+      sortDepth: depth,
+      bias: bias,
+    );
+  }
+
+  void drawLeg(double side) {
+    final far = side != nearSide;
+    final foot = w(0.4, side * plateT, wheelR + 2.0);
+    final knee = w(2.0, side * (plateT - 0.8), wheelR + 14.0);
+    final hipSide = w(-1.2, side * 2.8, wheelR + 30.0);
+    limb(
+      [hipSide, knee],
+      4.2,
+      far ? _tone(pants, -0.14) : pants,
+      far ? 0.29 : 0.45,
+      minPx: 1.3,
+      maxPx: 9,
+    );
+    limb(
+      [knee, foot],
+      3.2,
+      far ? _tone(pants, -0.14) : pants,
+      far ? 0.31 : 0.47,
+      minPx: 1.1,
+      maxPx: 7,
+    );
+    // Sneaker with a bright sole stripe.
+    ball(
+      w(1.4, side * plateT, wheelR + 2.6),
+      2.7,
+      const Color(0xFFF4EFE6),
+      far ? 0.32 : 0.48,
+      highlight: 0.5,
+    );
+    limb(
+      [
+        w(1.2, side * (plateT + 1.6), wheelR + 1.3),
+        w(1.2, side * (plateT - 1.6), wheelR + 1.3),
+        w(2.6, side * plateT, wheelR + 0.5),
+      ],
+      1.0,
+      frameColor,
+      far ? 0.33 : 0.49,
+      minPx: 0.7,
+      maxPx: 3,
+    );
+  }
+
+  void drawArm(double side, double biasArm, double biasHand) {
+    final far = side != nearSide;
+    final sh = w(3.0, side * 5.0, wheelR + 45.0);
+    final elbow = w(4.8, side * 10.5, wheelR + 41.0);
+    final hand = w(7.8, side * 13.2, wheelR + 38.0);
+    limb(
+      [sh, elbow],
+      3.4,
+      far ? frameDark : frameColor,
+      biasArm,
+      minPx: 1.2,
+      maxPx: 8,
+    );
+    limb(
+      [elbow, hand],
+      2.8,
+      far ? frameDark : frameColor,
+      biasArm + 0.01,
+      minPx: 1.1,
+      maxPx: 7,
+    );
+    ball(hand, 2.2, skin, biasHand, highlight: 0.5);
+  }
+
+  // Far limbs first, then torso, then near limbs.
+  drawLeg(-nearSide);
+  drawArm(-nearSide, 0.35, 0.365);
+
+  // Hips, torso and shoulders with a reflective safety stripe.
+  ball(hip, 4.2, pants, 0.38, highlight: 0.4);
+  ball(w(1.0, 0, wheelR + 32.0), 3.3, hoodie, 0.39, highlight: 0.3);
+  limb(
+    [hip, shoulder],
+    8.2,
+    frameColor,
+    0.40,
+    minPx: 1.8,
+    maxPx: 16,
+  );
+  limb(
+    [
+      w(1.4, -4.4, wheelR + 38.5),
+      w(1.8, 4.4, wheelR + 38.5),
+    ],
+    2.2,
+    const Color(0xFFEAF3FF),
+    0.415,
+    minPx: 1.0,
+    maxPx: 6,
+  );
+  limb(
+    [
+      w(2.8, -4.6, wheelR + 45.0),
+      w(2.8, 4.6, wheelR + 45.0),
+    ],
+    3.8,
+    frameColor,
+    0.42,
+    minPx: 1.2,
+    maxPx: 8,
+  );
+  // Small compact backpack battery on the rider's back.
+  _addSphere(
+    items,
+    f,
+    w(-4.8, 0, wheelR + 39.5).$1,
+    w(-4.8, 0, wheelR + 39.5).$2,
+    w(-4.8, 0, wheelR + 39.5).$3,
+    4.4,
+    const Color(0xFF2C2826),
+    sortDepth: depth,
+    bias: 0.405,
+    highlight: 0.4,
+  );
+
+  // Head with a rounded white helmet, hair at the back and dark visor.
+  final camFwd = (f.cam.x - l.cx) * l.fx + (f.cam.y - l.cy) * l.fy;
+  final camLat = (f.cam.x - l.cx) * l.rx + (f.cam.y - l.cy) * l.ry;
+  final fromFront = camFwd > -0.45 * camLat.abs();
+  if (fromFront) {
+    ball(w(4.6, 0, wheelR + 55.5), 5.8, helmet, 0.43, highlight: 0.65);
+    ball(w(5.4, 0, wheelR + 53.0), 5.5, skin, 0.44, highlight: 0.5);
+    // Hair at the back under the helmet.
+    ball(w(2.4, 0, wheelR + 52.2), 4.4, hair, 0.435, highlight: 0.2);
+    // Visor band across the forehead.
+    limb(
+      [
+        w(9.4, -4.2, wheelR + 55.4),
+        w(10.2, 0, wheelR + 55.8),
+        w(9.4, 4.2, wheelR + 55.4),
+      ],
+      1.8,
+      const Color(0xFF263140),
+      0.46,
+      minPx: 1.0,
+      maxPx: 4,
+    );
+    for (final side in const [-1.0, 1.0]) {
+      ball(
+        w(10.0, side * 2.3, wheelR + 53.4),
+        1.0,
+        const Color(0xFF2A1A14),
+        0.465,
+        highlight: 0.0,
+      );
+    }
+    // Helmet coloured stripe over the top.
+    limb(
+      [
+        w(0.0, -5.0, wheelR + 59.0),
+        w(4.8, 0, wheelR + 61.0),
+        w(9.4, 5.0, wheelR + 58.6),
+      ],
+      1.8,
+      frameColor,
+      0.47,
+      minPx: 1.0,
+      maxPx: 4,
+    );
+  } else {
+    ball(w(5.0, 0, wheelR + 54.6), 5.8, helmet, 0.43, highlight: 0.6);
+    ball(w(3.2, 0, wheelR + 52.4), 4.8, hair, 0.44, highlight: 0.2);
+  }
+
+  drawLeg(nearSide);
+  drawArm(nearSide, 0.50, 0.515);
+
+  // Headlight at the front of the shell, glowing at night, and a red tail
+  // light while braking.
+  final lamp = w(wheelR + 2.4, 0, wheelR + 3.6);
+  ball(lamp, 2.4, const Color(0xFFFFF7D6), 0.48, highlight: 1.0);
+  if (f.lampsOn) {
+    _addGlow(
+      items,
+      f,
+      lamp.$1,
+      lamp.$2,
+      lamp.$3,
+      30,
+      const Color(0x66FFE9A8),
+      bias: 0.55,
+    );
+  }
+  if (v.braking) {
+    _addGlow(
+      items,
+      f,
+      w(-wheelR - 2.0, 0, wheelR + 4.0).$1,
+      w(-wheelR - 2.0, 0, wheelR + 4.0).$2,
+      w(-wheelR - 2.0, 0, wheelR + 4.0).$3,
+      20,
+      const Color(0xFFFF4A36).withValues(alpha: 0.5),
+      bias: 0.56,
+    );
+  }
+  assert(len > 0);
+  assert(metal.a > 0);
+}
+
 // --- Dispatch --------------------------------------------------------------
 
 void _addVehicle(List<_Item> items, _Frame f, VehicleComponent v) {
@@ -2977,6 +3453,8 @@ void _addVehicle(List<_Item> items, _Frame f, VehicleComponent v) {
       _addTractorModel(items, f, l, len, wid, v.rollDistance);
     case VehicleKind.bicycle:
       _addBicycleModel(items, f, l, len, v);
+    case VehicleKind.ebike:
+      _addUnicycleModel(items, f, l, len, v);
   }
   f.objectDepth = prevDepth;
   f.objectDistance = prevDist;

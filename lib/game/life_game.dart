@@ -205,6 +205,12 @@ class LifeGame extends FlameGame {
   double _entryIntentTime = 0;
   double _entryBlockedCooldown = 0;
 
+  // --- Automatic building exit state ----------------------------------------
+  bool _autoExitArmed = false;
+  double _autoExitIntentTime = 0;
+  double _autoExitArmTime = 0;
+  bool _autoExitWasPushing = false;
+
   // --- Hailing and public transport state ----------------------------------
   RidePhase _ridePhase = RidePhase.idle;
   double _hailGestureTimer = 0;
@@ -228,6 +234,7 @@ class LifeGame extends FlameGame {
   bool _emergencyStandingUp = false;
   double _emergencyStandElapsed = 0;
   static const double _emergencyStandDuration = 1.5;
+
   /// Real in-world ambulance sent to the player on 0 health.
   VehicleComponent? _emergencyAmbulance;
   RoadLane? _emergencyAmbulanceLane;
@@ -722,9 +729,25 @@ class LifeGame extends FlameGame {
 
   bool _playerUmbrella = false;
   double _umbrellaVisual = 0;
+  bool _playerFlashlight = false;
+  double _flashlightVisual = 0;
 
   /// True while the player has the umbrella open.
   bool get playerUmbrella => _playerUmbrella;
+
+  /// True while the player's flashlight is on. It only works at night.
+  bool get playerFlashlight => _playerFlashlight;
+
+  /// The flashlight can only be switched on during the night period.
+  bool get canUseFlashlight => dayPeriod == DayPeriod.night;
+
+  /// Switches the player's flashlight on or off. Turning it on outside the
+  /// night is ignored, so the light is never available by day.
+  void setPlayerFlashlight(bool value) {
+    final next = value && canUseFlashlight;
+    if (_playerFlashlight == next) return;
+    _playerFlashlight = next;
+  }
 
   /// Opens or closes the player's umbrella. The first-person view eases the
   /// canopy into the top of the screen.
@@ -816,6 +839,10 @@ class LifeGame extends FlameGame {
     _autoEnterTime = 0;
     _entryIntentId = null;
     _entryIntentTime = 0;
+    _autoExitArmed = false;
+    _autoExitIntentTime = 0;
+    _autoExitArmTime = 0;
+    _autoExitWasPushing = false;
     final layout = buildInterior(locationId, day: gameDay);
     // Townspeople who are inside this building right now carry over as
     // visitors, with their look, activity and identity intact.
@@ -860,6 +887,11 @@ class LifeGame extends FlameGame {
     _autoEnterBuildingId = null;
     _entryIntentId = null;
     _entryIntentTime = 0;
+    _autoEnterCooldown = 0.7;
+    _autoExitArmed = false;
+    _autoExitIntentTime = 0;
+    _autoExitArmTime = 0;
+    _autoExitWasPushing = false;
     _interiorId = null;
     _activeWorld = townWorld;
     miniMapScene.value = buildMiniMapScene(null);
@@ -994,6 +1026,10 @@ class LifeGame extends FlameGame {
     _autoEnterTime = 0;
     _entryIntentId = null;
     _entryIntentTime = 0;
+    _autoExitArmed = false;
+    _autoExitIntentTime = 0;
+    _autoExitArmTime = 0;
+    _autoExitWasPushing = false;
     try {
       if (interiorId != null) {
         final layout = buildInterior(interiorId, day: gameDay);
@@ -1267,6 +1303,49 @@ class LifeGame extends FlameGame {
       _autoEnterCooldown = 0.8;
     }
     return false;
+  }
+
+  /// Watches for the player walking into the room's open doorway. After
+  /// entry the exit only arms once the player is not pushing straight down
+  /// into the door, so entering never bounces the player back outside. Once
+  /// armed, a short deliberate push toward the doorway leaves the building.
+  bool _updateAutoExit(PlayerComponent hero, InteriorWorld room, double dt) {
+    final layout = room.layout;
+    final door = room.doorPosition;
+    final dx = hero.position.x - door.x;
+    final inDoorLane = dx.abs() <= layout.doorWidth / 2 - 6;
+    if (!_autoExitArmed) {
+      final pushingDown =
+          hero.isMoving &&
+          inDoorLane &&
+          hero.position.y >= layout.height - 170 &&
+          hero.moveInput.normalized().y >= 0.45;
+      if (!pushingDown) _autoExitArmTime += dt;
+      final walkedIn =
+          hero.position.y <= room.entrySpawn.y - 45 ||
+          dx.abs() > layout.doorWidth / 2 + 24;
+      final released = !pushingDown && _autoExitWasPushing;
+      final settled = !pushingDown && _autoExitArmTime >= 0.3;
+      if (walkedIn || released || settled) _autoExitArmed = true;
+      _autoExitWasPushing = pushingDown;
+      return false;
+    }
+    var intending = false;
+    if (hero.isMoving && inDoorLane && hero.position.y >= layout.height - 160) {
+      final dir = hero.moveInput.normalized();
+      intending = dir.y >= 0.45;
+    }
+    if (!intending) {
+      _autoExitIntentTime = 0;
+      return false;
+    }
+    _autoExitIntentTime += dt;
+    if (_autoExitIntentTime < 0.12) return false;
+    _autoExitIntentTime = 0;
+    _autoExitArmed = false;
+    hero.moveInput = Vector2.zero();
+    unawaited(exitLocation());
+    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -1833,6 +1912,21 @@ class LifeGame extends FlameGame {
         !_emergencyLocked &&
         !(isInsideBuilding && !_openAirInteriors.contains(_interiorId));
     player?.umbrella = showTopUmbrella ? _umbrellaVisual : 0;
+    // Player flashlight eases on and off, and shows in both views.
+    final flashlightTarget = _playerFlashlight ? 1.0 : 0.0;
+    _flashlightVisual +=
+        (flashlightTarget - _flashlightVisual) * (dt * 8).clamp(0.0, 1.0);
+    if ((_flashlightVisual - flashlightTarget).abs() < 0.01) {
+      _flashlightVisual = flashlightTarget;
+    }
+    player?.flashlight = !_emergencyLocked && !isRiding ? _flashlightVisual : 0;
+    // Night state for townspeople and people inside the room, so a share of
+    // them switch their own flashlights on.
+    final nightNow = dayPeriod == DayPeriod.night;
+    town?.setNight(nightNow);
+    if (_activeWorld is InteriorWorld) {
+      (_activeWorld! as InteriorWorld).setNight(nightNow);
+    }
 
     // 0-health emergency: let the body sink slowly to the ground while the
     // cutscene owns the player. The same progress lowers the first-person
@@ -1863,6 +1957,16 @@ class LifeGame extends FlameGame {
     }
     // Pass the weather to the town: townspeople open umbrellas in rain.
     town?.setWeather(weather.kind, weather.fade);
+    // While the player is inside a building the town is not mounted, so drive
+    // it here. Traffic, walkers and gates stay live outside the doorway view.
+    if (isInsideBuilding) {
+      final townWorld = town;
+      final locationId = _interiorId;
+      if (townWorld != null && locationId != null) {
+        final door = townWorld.buildingById(locationId)?.doorPosition;
+        townWorld.updateWhileAway(dt, playerPosition: door);
+      }
+    }
 
     // Short state timers for auto-entry and public transport.
     if (_autoEnterCooldown > 0) {
@@ -2078,6 +2182,9 @@ class LifeGame extends FlameGame {
       _updateTransportOnFoot(hero, t, dt);
     } else if (world is InteriorWorld) {
       world.playerPosition = hero.position;
+      // Leave a building automatically by walking into its open doorway,
+      // the same way the player walks into one from the street.
+      if (_updateAutoExit(hero, world, dt)) return;
     }
 
     // Keep the figure inside the current scene.
@@ -2188,6 +2295,7 @@ class LifeGame extends FlameGame {
   /// always match the clock. Keeps [setNightAlpha] working for tests.
   void setDayPeriod(DayPeriod period) {
     dayPeriod = period;
+    if (period != DayPeriod.night) _playerFlashlight = false;
     switch (period) {
       case DayPeriod.morning:
         dayNightTint = const Color.fromRGBO(255, 244, 214, 1.0);
@@ -2367,7 +2475,7 @@ class LifeGame extends FlameGame {
             ? 0
             : _umbrellaVisual,
         ride: ride,
-        town: world is TownWorld ? town : null,
+        town: town,
         interior: world is InteriorWorld ? world : null,
         helper: _helper,
         collapse: _emergencyLocked && ride == null ? _emergencyCollapse : 0.0,
@@ -2383,6 +2491,18 @@ class LifeGame extends FlameGame {
       canvas.drawRect(
         Rect.fromLTWH(0, 0, size.x, size.y),
         Paint()..color = dayNightTint.withValues(alpha: nightAlpha),
+      );
+    }
+    // The player's flashlight lights the first-person view on top of the
+    // night darkening so the beam stays bright where the player points.
+    if (firstPerson &&
+        hero != null &&
+        _flashlightVisual > 0.01 &&
+        !_emergencyLocked) {
+      _firstPersonView.paintFlashlightOverlay(
+        canvas,
+        Size(canvasSize.x, canvasSize.y),
+        _flashlightVisual,
       );
     }
     // Weather sits on top of the scene and the night tint. Only outdoors:

@@ -18,6 +18,9 @@ class PlayerComponent extends PositionComponent {
   /// Open umbrella amount (0..1) shown over the player in the top view.
   double umbrella = 0;
 
+  /// Hand flashlight amount (0..1) shown on the player in the top view.
+  double flashlight = 0;
+
   /// Eased 0-health collapse amount (0 standing .. 1 lying on the ground).
   /// Driven by LifeGame during the emergency cutscene.
   double collapse = 0;
@@ -204,6 +207,7 @@ class PlayerComponent extends PositionComponent {
       running: running,
       hail: c > 0.001 ? 0 : hail,
       umbrella: c > 0.001 ? 0 : umbrella,
+      flashlight: c > 0.001 ? 0 : flashlight,
       collapsed: c,
       shirt: tee.primary,
       shirtAccent: tee.accent,
@@ -217,6 +221,15 @@ class PlayerComponent extends PositionComponent {
       shadow: c <= 0.001,
     );
     canvas.restore();
+    if (flashlight > 0.02 && c <= 0.001) {
+      paintHandFlashlight(
+        canvas,
+        width: size.x,
+        height: size.y,
+        facing: _facing,
+        amount: flashlight,
+      );
+    }
     if (umbrella > 0.02 && c <= 0.001) {
       paintUmbrella(
         canvas,

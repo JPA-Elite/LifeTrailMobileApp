@@ -53,6 +53,11 @@ void drawStickFigure(
   /// with a small wave.
   double hail = 0,
 
+  /// Holding a flashlight forward (0..1): the front arm reaches ahead to
+  /// shine the light. The beam and torch itself are drawn by
+  /// `paintHandFlashlight`.
+  double flashlight = 0,
+
   /// Back view: draw hair only with no face or eyes, used when the NPC walks
   /// away from the camera so the face always points where they are going.
   bool backView = false,
@@ -521,6 +526,14 @@ void drawStickFigure(
       );
       elbow = Offset.lerp(elbow, hailElbow, raise)!;
       hand = Offset.lerp(hand, hailHand, raise)!;
+    }
+    if (!sitting && side > 0 && flashlight > 0 && umbrella <= 0.02) {
+      // Front arm reaches forward, holding the flashlight out in front.
+      final hold = flashlight.clamp(0.0, 1.0);
+      final flElbow = Offset(shoulder.dx + 4.2 * s, shoulder.dy + 3.4 * s);
+      final flHand = Offset(shoulder.dx + 8.4 * s, shoulder.dy + 5.6 * s);
+      elbow = Offset.lerp(elbow, flElbow, hold)!;
+      hand = Offset.lerp(hand, flHand, hold)!;
     }
     if (!sitting && side > 0 && umbrella > 0) {
       // Front arm bent up to grip the umbrella handle beside the chest.
@@ -2669,6 +2682,72 @@ void _drawStar(Canvas canvas, Offset center, double radius, Color color) {
   }
   path.close();
   canvas.drawPath(path, Paint()..color = color);
+}
+
+/// Draws a small hand torch and its soft light cone in the facing direction,
+/// matching the figure drawn by [drawStickFigure] in the same box.
+void paintHandFlashlight(
+  Canvas canvas, {
+  required double width,
+  required double height,
+  required double facing,
+  required double amount,
+}) {
+  final t = amount.clamp(0.0, 1.0).toDouble();
+  if (t <= 0.01) return;
+  final s = height / 96;
+  final cx = width / 2;
+  final dir = facing >= 0 ? 1.0 : -1.0;
+  final hand = Offset(cx + dir * 9.0 * s, 51.5 * s);
+  final reach = (width * 1.15 + 62 * s) * (0.35 + 0.65 * t);
+  final spread = 26 * s * (0.55 + 0.45 * t);
+  final lens = Offset(hand.dx + dir * 6.0 * s, hand.dy);
+  // Soft cone of light spreading ahead of the torch.
+  final beam = Path()
+    ..moveTo(lens.dx, lens.dy - 1.6 * s)
+    ..lineTo(lens.dx + dir * reach, hand.dy - spread)
+    ..lineTo(lens.dx + dir * reach, hand.dy + spread)
+    ..lineTo(lens.dx, lens.dy + 2.0 * s)
+    ..close();
+  final beamRect = Rect.fromPoints(
+    Offset(lens.dx, hand.dy - spread),
+    Offset(lens.dx + dir * reach, hand.dy + spread),
+  );
+  canvas.drawPath(
+    beam,
+    Paint()
+      ..shader = LinearGradient(
+        begin: dir >= 0 ? Alignment.centerLeft : Alignment.centerRight,
+        end: dir >= 0 ? Alignment.centerRight : Alignment.centerLeft,
+        colors: [
+          Color.fromRGBO(255, 240, 178, 0.52 * t),
+          Color.fromRGBO(255, 240, 178, 0.0),
+        ],
+      ).createShader(beamRect),
+  );
+  // Warm halo around the lens.
+  canvas.drawCircle(
+    lens,
+    10 * s,
+    Paint()
+      ..shader = RadialGradient(
+        colors: [
+          Color.fromRGBO(255, 246, 200, 0.50 * t),
+          Color.fromRGBO(255, 246, 200, 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: lens, radius: 10 * s)),
+  );
+  // Torch body and bright lens.
+  final body = RRect.fromRectAndRadius(
+    Rect.fromCenter(
+      center: Offset(hand.dx + dir * 2.2 * s, hand.dy),
+      width: 7.4 * s,
+      height: 3.2 * s,
+    ),
+    Radius.circular(1.4 * s),
+  );
+  canvas.drawRRect(body, Paint()..color = const Color(0xFF262B31));
+  canvas.drawCircle(lens, 1.7 * s, Paint()..color = const Color(0xFFFFF7D6));
 }
 
 void _drawHeart(Canvas canvas, Offset center, double radius, Color color) {

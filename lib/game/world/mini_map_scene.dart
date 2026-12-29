@@ -35,12 +35,17 @@ class MiniMapScene {
   final Color background;
   final List<MiniMapBlock> blocks;
 
+  /// True when this is a room inside a building: its labels get larger,
+  /// readable text on the small HUD map.
+  final bool isInterior;
+
   const MiniMapScene({
     required this.title,
     required this.width,
     required this.height,
     required this.background,
     required this.blocks,
+    this.isInterior = false,
   });
 
   /// The town: highways, sidewalks and every building with its doorway.
@@ -65,7 +70,7 @@ class MiniMapScene {
         MiniMapBlock(
           Rect.fromLTWH(l.x, l.y, l.w, l.h),
           Color(l.color),
-          label: _shortLabel(l.name),
+          label: shortMapLabel(l.name),
         ),
       for (final LocationModel l in buildTownLocations())
         MiniMapBlock.at(l.doorX, l.doorY, 70, const Color(0xFFFFF3D6)),
@@ -79,11 +84,27 @@ class MiniMapScene {
     );
   }
 
-  /// The inside of a building: walls, furniture and its activity point.
+  /// The inside of a building: floor finish, walkways, windows, walls,
+  /// room names, furniture labels and the doorway. Rich enough to read like
+  /// the town map that shows outside.
   factory MiniMapScene.interior(InteriorLayout layout) {
     const wallThickness = 24.0;
     const backWall = 150.0;
+    final cx = layout.width / 2;
     final blocks = <MiniMapBlock>[
+      // Painted floor paths and carpets first, so walls and furniture sit on
+      // top of them like they do in the room.
+      for (final path in layout.paths)
+        MiniMapBlock(
+          Rect.fromLTWH(path.x, path.y, path.w, path.h),
+          Color(path.color),
+        ),
+      // Glazed windows on the back wall.
+      for (final win in layout.windows)
+        MiniMapBlock(
+          Rect.fromLTWH(win.x, win.y, win.width, win.height),
+          const Color(0xFFBFE2F5),
+        ),
       MiniMapBlock(
         Rect.fromLTWH(0, 0, layout.width, backWall),
         Color(layout.wallColor),
@@ -128,12 +149,34 @@ class MiniMapScene {
         MiniMapBlock(
           Rect.fromLTWH(prop.x, prop.y, prop.w, prop.h),
           Color(prop.color),
+          // Label only the larger pieces, so small items do not turn to
+          // noise and the remaining names stay readable on the small map.
+          label:
+              (prop.label != null &&
+                  prop.label!.isNotEmpty &&
+                  prop.label!.length <= 12 &&
+                  prop.w >= 140 &&
+                  prop.h >= 70)
+              ? prop.label!
+              : null,
+        ),
+      // Painted room names, same as the first-person floor labels.
+      for (final room in layout.roomLabels)
+        MiniMapBlock(
+          Rect.fromLTWH(room.x, room.y - 26, room.w, 34),
+          const Color(0x00000000),
+          label: room.text,
         ),
       MiniMapBlock.at(
-        layout.width / 2,
-        layout.height - InteriorWorldMetrics.doorHeight / 2,
+        cx,
+        layout.height - wallThickness / 2,
         90,
         const Color(0xFF3A2C26),
+      ),
+      MiniMapBlock(
+        Rect.fromLTWH(cx - 65, layout.height - 92, 130, 34),
+        const Color(0x00000000),
+        label: 'EXIT',
       ),
     ];
     return MiniMapScene(
@@ -142,6 +185,7 @@ class MiniMapScene {
       height: layout.height,
       background: Color(layout.floorColor),
       blocks: blocks,
+      isInterior: true,
     );
   }
 }
@@ -153,7 +197,7 @@ class InteriorWorldMetrics {
 
 /// Long multi-word names don't fit small map blocks: use initials
 /// ("Police Station" -> "PS"). Single words stay whole.
-String _shortLabel(String name) {
+String shortMapLabel(String name) {
   final words = name.split(' ').where((w) => w.isNotEmpty).toList();
   if (words.length < 2) return name;
   return words.map((w) => w[0]).join().toUpperCase();

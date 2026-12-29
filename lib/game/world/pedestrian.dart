@@ -44,6 +44,17 @@ class Pedestrian extends PositionComponent {
   /// This townsperson's own umbrella: colours, pattern and canopy size.
   final UmbrellaDesign umbrella;
 
+  /// Some townspeople carry a flashlight and switch it on at night. Picked
+  /// from their spawn point, so the choice is stable and only a share of the
+  /// crowd lights up (about 45%), which reads naturally.
+  final bool hasFlashlight;
+
+  /// True while the caller says it is night. Set by TownWorld each frame.
+  bool _night = false;
+
+  /// Eased flashlight amount (0 off .. 1 on).
+  double _flashlight = 0;
+
   /// Rain and wind exposure (0..1), fed by TownWorld from the weather.
   double _rain = 0;
   double _wind = 0;
@@ -124,6 +135,12 @@ class Pedestrian extends PositionComponent {
     this.variant = 0,
     this.runner = false,
   }) : umbrella = UmbrellaDesign.fromSeed(random.nextInt(1 << 20)),
+       hasFlashlight =
+           ((spawn.x.toInt() * 73856093) ^
+               (spawn.y.toInt() * 19349663) ^
+               (spawn.x.toInt() * 17 + 31)) %
+               100 <
+           45,
        _umbrellaPhase = random.nextDouble() * pi * 2,
        target = target.clone(),
        super(
@@ -152,6 +169,29 @@ class Pedestrian extends PositionComponent {
   void setWeatherExposure({required double rain, required double wind}) {
     _rain = rain;
     _wind = wind;
+  }
+
+  /// Told by TownWorld each frame whether it is night time.
+  void setNight(bool night) {
+    _night = night;
+  }
+
+  /// Current flashlight amount (0 off .. 1 on) for both views.
+  double get flashlight => _flashlight;
+
+  void _updateFlashlight(double dt) {
+    final wantOn =
+        _night &&
+        hasFlashlight &&
+        !_hidden &&
+        !_sitting &&
+        _hitTime <= 0;
+    final target = wantOn ? 1.0 : 0.0;
+    if (_flashlight < target) {
+      _flashlight = min(target, _flashlight + dt * 4.0);
+    } else if (_flashlight > target) {
+      _flashlight = max(target, _flashlight - dt * 5.0);
+    }
   }
 
   bool get hasArrived => position.distanceTo(target) < 14;
@@ -456,6 +496,7 @@ class Pedestrian extends PositionComponent {
   void update(double dt) {
     previousPosition.setFrom(position);
     _updateUmbrella(dt);
+    _updateFlashlight(dt);
     if (_cooldown > 0) _cooldown = max(0, _cooldown - dt);
     if (_speechTime > 0) _speechTime = max(0, _speechTime - dt);
     if (_hurry > 0) _hurry = max(0, _hurry - dt);
@@ -627,11 +668,21 @@ class Pedestrian extends PositionComponent {
       phone: phoneAmount,
       stretch: stretchAmount,
       umbrella: _umbrella,
+      flashlight: _flashlight,
       shirt: shirt,
       skin: skin,
       hair: hair,
       variant: variant,
     );
+    if (_flashlight > 0.02) {
+      paintHandFlashlight(
+        canvas,
+        width: size.x,
+        height: size.y,
+        facing: _facing,
+        amount: _flashlight,
+      );
+    }
     if (_umbrella > 0.02) {
       paintUmbrella(
         canvas,

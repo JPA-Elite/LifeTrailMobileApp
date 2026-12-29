@@ -83,6 +83,7 @@ class TrafficSystem {
 enum VehicleKind {
   car,
   bicycle,
+  ebike,
   tractor,
   bus,
   publicBus,
@@ -99,6 +100,7 @@ const double _sizeScale = 1.15;
 const Map<VehicleKind, (double, double)> _baseSizes = {
   VehicleKind.car: (120, 58),
   VehicleKind.bicycle: (76, 22),
+  VehicleKind.ebike: (64, 26),
   VehicleKind.tractor: (96, 60),
   VehicleKind.bus: (150, 56),
   VehicleKind.publicBus: (150, 56),
@@ -425,6 +427,8 @@ class VehicleComponent extends PositionComponent {
   void _loadSprite() {
     if (_spriteLoadStarted) return;
     _spriteLoadStarted = true;
+    // The electric unicycle is drawn procedurally in both views.
+    if (kind == VehicleKind.ebike) return;
     final asset = spriteAsset;
     final cached = _spriteCache[asset];
     if (cached != null) {
@@ -712,6 +716,7 @@ class VehicleComponent extends PositionComponent {
 
   double get _accel => switch (kind) {
     VehicleKind.bicycle => 95,
+    VehicleKind.ebike => 135,
     VehicleKind.tractor => 80,
     VehicleKind.bus ||
     VehicleKind.publicBus ||
@@ -722,6 +727,7 @@ class VehicleComponent extends PositionComponent {
   };
   double get _brake => switch (kind) {
     VehicleKind.bicycle => 260,
+    VehicleKind.ebike => 290,
     VehicleKind.tractor => 300,
     _ => 400,
   };
@@ -1012,6 +1018,10 @@ class VehicleComponent extends PositionComponent {
   /// Draws the loaded sprite when available; the procedural art below is
   /// only a fallback for the moment before the image finishes decoding.
   void _paintBody(Canvas canvas, double w, double h) {
+    if (kind == VehicleKind.ebike) {
+      _renderEbike(canvas, w, h);
+      return;
+    }
     final sprite = _sprite;
     if (sprite != null) {
       final dst = kind == VehicleKind.bicycle
@@ -1046,6 +1056,7 @@ class VehicleComponent extends PositionComponent {
 
   /// Flat body paint for the brief moment before a fixed sprite decodes.
   static Color _fallbackColor(VehicleKind kind) => switch (kind) {
+    VehicleKind.ebike => const Color(0xFF2E9BD6),
     VehicleKind.tractor => const Color(0xFF5CB82E),
     VehicleKind.bus => const Color(0xFFFFC61A),
     VehicleKind.publicBus => const Color(0xFF3D7EDB),
@@ -1513,6 +1524,403 @@ class VehicleComponent extends PositionComponent {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9,
     );
+  }
+
+  /// Electric unicycle (e-bike with one wheel) and its standing rider, seen
+  /// from the side like the bicycle art. The wheel rolls with [rollDistance]
+  /// and the rider balances with arms and a forward lean.
+  void _renderEbike(Canvas canvas, double w, double h) {
+    final cy = h / 2;
+    const ink = Color(0xFF1F1A17);
+    final r = h * 0.42;
+    final hub = Offset(w * 0.50, cy + r * 0.10);
+    final jacket = color;
+    final jacketDark = Color.lerp(jacket, ink, 0.34)!;
+    final jacketLight = Color.lerp(jacket, Colors.white, 0.28)!;
+    const pants = Color(0xFF2E4058);
+    const skin = Color(0xFFF7CDAE);
+    const hair = Color(0xFF3A2A23);
+    const helmet = Color(0xFFF1F4F8);
+    const metal = Color(0xFFB9C0C6);
+
+    void limb(List<Offset> pts, Color c, double width) {
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (final p in pts.skip(1)) {
+        path.lineTo(p.dx, p.dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width + 2.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = c
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
+    // Soft ground shadow under the single wheel.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(hub.dx, hub.dy + r * 0.82),
+        width: r * 2.2,
+        height: r * 0.42,
+      ),
+      Paint()..color = const Color(0x33000000),
+    );
+
+    // ---- The single fat wheel -------------------------------------------------
+    canvas.drawCircle(hub, r, Paint()..color = const Color(0xFF202328));
+    canvas.drawCircle(
+      hub,
+      r,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4,
+    );
+    canvas.drawCircle(
+      hub,
+      r * 0.78,
+      Paint()
+        ..color = const Color(0xFF2B2F35)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    // Alloy rim and hub motor.
+    canvas.drawCircle(hub, r * 0.62, Paint()..color = metal);
+    canvas.drawCircle(
+      hub,
+      r * 0.62,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawCircle(
+      hub,
+      r * 0.36,
+      Paint()..color = const Color(0xFF343A41),
+    );
+    canvas.drawCircle(
+      hub,
+      r * 0.16,
+      Paint()..color = jacketLight,
+    );
+    // Rolling spoke marker so the wheel reads as spinning while riding.
+    final spin = rollDistance / r;
+    for (var i = 0; i < 3; i++) {
+      final a = spin + i * (2 * pi / 3);
+      final p0 = Offset(
+        hub.dx + cos(a) * r * 0.20,
+        hub.dy + sin(a) * r * 0.20,
+      );
+      final p1 = Offset(
+        hub.dx + cos(a) * r * 0.58,
+        hub.dy + sin(a) * r * 0.58,
+      );
+      canvas.drawLine(
+        p0,
+        p1,
+        Paint()
+          ..color = const Color(0xFF6E7780)
+          ..strokeWidth = 1.1
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // ---- Fender shell, battery pack and LED headlight --------------------------
+    canvas.drawArc(
+      Rect.fromCircle(center: hub, radius: r * 1.14),
+      -2.55,
+      1.95,
+      false,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.34
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: hub, radius: r * 1.14),
+      -2.50,
+      1.85,
+      false,
+      Paint()
+        ..color = jacket
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.22
+        ..strokeCap = StrokeCap.round,
+    );
+    // Gloss stripe along the shell.
+    canvas.drawArc(
+      Rect.fromCircle(center: hub, radius: r * 1.20),
+      -2.25,
+      0.90,
+      false,
+      Paint()
+        ..color = jacketLight.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..strokeCap = StrokeCap.round,
+    );
+    // Headlight on the front edge of the shell.
+    final lamp = Offset(hub.dx + r * 0.92, hub.dy - r * 0.55);
+    canvas.drawCircle(
+      lamp,
+      4.6,
+      Paint()
+        ..color = const Color(0x66FFF2B8)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
+    );
+    canvas.drawCircle(lamp, 2.3, Paint()..color = const Color(0xFFFFF7D6));
+    // White LED light strip on the shell side.
+    canvas.drawLine(
+      Offset(hub.dx + r * 0.42, hub.dy - r * 0.78),
+      Offset(hub.dx + r * 0.72, hub.dy - r * 0.66),
+      Paint()
+        ..color = const Color(0xFFE8FBFF)
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // ---- Standing rider --------------------------------------------------------
+    final foot = Offset(hub.dx + 0.8, hub.dy - r * 0.16);
+    final hip = Offset(hub.dx - 2.2, hub.dy - r * 1.86);
+    final shoulder = Offset(hub.dx + 2.8, hub.dy - r * 3.02);
+    final headC = Offset(hub.dx + 4.8, hub.dy - r * 3.84);
+
+    // Far arm (darker, behind the torso) held out for balance.
+    limb(
+      [
+        Offset(shoulder.dx - 1.0, shoulder.dy + 1.0),
+        Offset(shoulder.dx - 5.5, shoulder.dy + 6.0),
+        Offset(shoulder.dx - 8.0, shoulder.dy + 2.5),
+      ],
+      jacketDark,
+      3.4,
+    );
+    // Far leg (darker) standing on the pedal.
+    final farFoot = Offset(foot.dx - 2.2, foot.dy - 0.4);
+    limb(
+      [
+        Offset(hip.dx - 1.2, hip.dy + 1.0),
+        Offset(hip.dx + 0.8, hip.dy + r * 0.82),
+        farFoot,
+      ],
+      Color.lerp(pants, ink, 0.28)!,
+      4.6,
+    );
+    // Sneaker on the far pedal.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: farFoot, width: 7.4, height: 3.6),
+        const Radius.circular(1.6),
+      ),
+      Paint()..color = const Color(0xFFE9ECEF),
+    );
+
+    // Pedal and axle bracket.
+    canvas.drawLine(
+      Offset(hub.dx - 4.6, hub.dy),
+      Offset(hub.dx + 4.8, hub.dy),
+      Paint()
+        ..color = ink
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      Offset(hub.dx - 4.0, hub.dy - 0.6),
+      Offset(hub.dx + 4.2, hub.dy - 0.6),
+      Paint()
+        ..color = const Color(0xFF4B535C)
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Near leg in trousers, bent slightly at the knee.
+    final knee = Offset(hip.dx + 1.8, (hip.dy + foot.dy) * 0.5 + 1.0);
+    limb([hip, knee, foot], pants, 5.0);
+    // Near sneaker with a bright sole stripe.
+    final shoe = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(foot.dx + 1.2, foot.dy + 0.2),
+        width: 8.6,
+        height: 4.0,
+      ),
+      const Radius.circular(2.0),
+    );
+    canvas.drawRRect(
+      shoe,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawRRect(shoe, Paint()..color = const Color(0xFFF4EFE6));
+    canvas.drawLine(
+      Offset(foot.dx - 2.4, foot.dy + 1.4),
+      Offset(foot.dx + 4.4, foot.dy + 1.4),
+      Paint()
+        ..color = jacket
+        ..strokeWidth = 1.0
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Torso leaning a little forward, jacket over a cream hoodie.
+    final torsoAngle = atan2(shoulder.dx - hip.dx, hip.dy - shoulder.dy);
+    limb([hip, shoulder], jacket, 7.6);
+    canvas.save();
+    canvas.translate(hip.dx, hip.dy);
+    canvas.rotate(torsoAngle);
+    // Reflective safety strip across the back of the jacket.
+    canvas.drawLine(
+      const Offset(-4.5, -13.5),
+      const Offset(4.2, -13.5),
+      Paint()
+        ..color = const Color(0xFFEAF3FF)
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+    // Small compact backpack / battery bag.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: const Offset(-5.0, -8.0),
+          width: 7.0,
+          height: 11.0,
+        ),
+        const Radius.circular(2.4),
+      ),
+      Paint()..color = const Color(0xFF2C2826),
+    );
+    canvas.restore();
+    // Hoodie collar at the chest.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(shoulder.dx + 0.4, shoulder.dy + 3.0),
+          width: 5.6,
+          height: 3.8,
+        ),
+        const Radius.circular(1.8),
+      ),
+      Paint()..color = const Color(0xFFF4EFE6),
+    );
+
+    // Near arm bent forward for balance.
+    limb(
+      [
+        Offset(shoulder.dx + 1.2, shoulder.dy + 1.4),
+        Offset(shoulder.dx + 6.6, shoulder.dy + 5.2),
+        Offset(shoulder.dx + 10.2, shoulder.dy + 1.0),
+      ],
+      jacket,
+      3.8,
+    );
+    canvas.drawCircle(
+      Offset(shoulder.dx + 10.4, shoulder.dy + 0.8),
+      2.2,
+      Paint()..color = skin,
+    );
+
+    // Head with a rounded helmet and dark visor band.
+    canvas.drawCircle(headC, 8.2, Paint()..color = skin);
+    canvas.drawCircle(
+      headC,
+      8.2,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    // Hair peeking under the helmet at the back.
+    canvas.drawCircle(
+      Offset(headC.dx - 3.2, headC.dy + 2.0),
+      4.2,
+      Paint()..color = hair,
+    );
+    // Helmet dome covers the top and back of the head.
+    final dome = Path()
+      ..moveTo(headC.dx - 8.4, headC.dy + 1.2)
+      ..arcTo(
+        Rect.fromCircle(center: headC, radius: 8.6),
+        pi * 1.02,
+        pi * 1.05,
+        false,
+      )
+      ..lineTo(headC.dx + 5.8, headC.dy - 0.2)
+      ..close();
+    canvas.drawPath(dome, Paint()..color = helmet);
+    canvas.drawPath(
+      dome,
+      Paint()
+        ..color = ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1,
+    );
+    // Coloured helmet stripe and front visor.
+    canvas.drawArc(
+      Rect.fromCircle(center: headC, radius: 8.2),
+      pi * 1.12,
+      1.45,
+      false,
+      Paint()
+        ..color = jacket
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(headC.dx + 5.4, headC.dy + 2.2),
+          width: 5.8,
+          height: 3.4,
+        ),
+        const Radius.circular(1.6),
+      ),
+      Paint()..color = const Color(0xFF263140),
+    );
+    canvas.drawCircle(
+      headC + const Offset(5.2, 2.2),
+      0.9,
+      Paint()..color = const Color(0xFFBDE4FF),
+    );
+    // Small chin strap.
+    canvas.drawLine(
+      Offset(headC.dx - 1.0, headC.dy + 6.4),
+      Offset(headC.dx + 1.8, headC.dy + 8.0),
+      Paint()
+        ..color = const Color(0xFF3A3F45)
+        ..strokeWidth = 1.0
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Rear brake light glows while slowing down.
+    if (braking) {
+      canvas.drawCircle(
+        Offset(hub.dx - r * 0.98, hub.dy - r * 0.45),
+        4.0,
+        Paint()
+          ..color = const Color(0x66FF2A1A)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6),
+      );
+      canvas.drawCircle(
+        Offset(hub.dx - r * 0.98, hub.dy - r * 0.45),
+        1.9,
+        Paint()..color = const Color(0xFFFF5A4A),
+      );
+    }
   }
 }
 

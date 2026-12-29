@@ -1709,6 +1709,7 @@ void _addPedestrian(List<_Item> items, _Frame f, Pedestrian ped) {
     phone: ped.isHit ? 0 : ped.phoneAmount,
     stretch: ped.isHit ? 0 : ped.stretchAmount,
     umbrella: ped.isHit ? 0 : ped.umbrellaOpen,
+    flashlight: ped.isHit ? 0 : ped.flashlight,
     umbrellaDesign: ped.umbrella,
     umbrellaTilt: ped.umbrellaTilt,
     umbrellaSway: ped.umbrellaSway,
@@ -1832,6 +1833,7 @@ void _addFigure(
   double phone = 0,
   double stretch = 0,
   double umbrella = 0,
+  double flashlight = 0,
   UmbrellaDesign? umbrellaDesign,
   double umbrellaTilt = 0,
   double umbrellaSway = 0,
@@ -1901,12 +1903,22 @@ void _addFigure(
           phone: phone,
           stretch: stretch,
           umbrella: umbrella,
+          flashlight: flashlight,
           shirt: shirt,
           skin: skin,
           hair: hair,
           shorts: shorts,
           variant: variant,
         );
+        if (flashlight > 0.02) {
+          paintHandFlashlight(
+            canvas,
+            width: w,
+            height: height,
+            facing: drawFacing,
+            amount: flashlight,
+          );
+        }
         final design = umbrellaDesign;
         if (design != null && umbrella > 0.02) {
           paintUmbrella(

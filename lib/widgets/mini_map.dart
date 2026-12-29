@@ -171,6 +171,20 @@ class MiniMapPainter extends CustomPainter {
     for (final block in scene.blocks) {
       final label = block.label;
       if (label == null || label.isEmpty) continue;
+      if (scene.isInterior) {
+        final painter = _interiorLabelPainter(label, block, scale, size);
+        if (painter != null) {
+          // Keep the label inside the map so a wide name never clips.
+          final left = (block.rect.center.dx - painter.width / 2)
+              .clamp(0.0, math.max(0.0, scene.width - painter.width))
+              .toDouble();
+          final top = (block.rect.center.dy - painter.height / 2)
+              .clamp(0.0, math.max(0.0, scene.height - painter.height))
+              .toDouble();
+          painter.paint(canvas, Offset(left, top));
+        }
+        continue;
+      }
       final cap = 8.5 / scale;
       final probe = _labelPainter(label, cap);
       final fit = [
@@ -318,6 +332,47 @@ class MiniMapPainter extends CustomPainter {
       oldDelegate.scene != scene ||
       oldDelegate.heading != heading ||
       oldDelegate.rideGuide != rideGuide;
+}
+
+/// Label painter for a room map inside a building. The text uses the same
+/// small size as the town map and fits inside its own block. A long name
+/// that would become too small is replaced by its initials ("Living Room"
+/// -> "LR"), exactly like town names outside. Furniture labels that still
+/// do not fit are left out.
+TextPainter? _interiorLabelPainter(
+  String label,
+  MiniMapBlock block,
+  double scale,
+  Size size,
+) {
+  const basePx = 8.5;
+  const minPx = 6.0;
+  final isOverlay = block.color.a == 0;
+  // Room names and EXIT may use their room width, but at least half the
+  // map so short room blocks still show a readable name. All sizes are in
+  // world units here (the painter draws in scaled world coordinates).
+  final mapWorldWidth = size.width / scale;
+  final allowed = isOverlay
+      ? math.max(block.rect.width, mapWorldWidth * 0.45)
+      : block.rect.width * 0.94;
+
+  TextPainter? fit(String text, {required bool allowOmit}) {
+    final probe = _labelPainter(text, basePx / scale);
+    if (probe.width <= allowed) return probe;
+    final px = basePx * allowed / probe.width;
+    if (px >= minPx) return _labelPainter(text, px / scale);
+    if (!allowOmit) return _labelPainter(text, minPx / scale);
+    final minPainter = _labelPainter(text, minPx / scale);
+    if (minPainter.width <= allowed * 1.15) return minPainter;
+    return null;
+  }
+
+  final full = fit(label, allowOmit: !isOverlay);
+  if (full != null) return full;
+  if (isOverlay) return null;
+  final short = shortMapLabel(label);
+  if (short == label) return null;
+  return fit(short, allowOmit: true);
 }
 
 /// Cached label painters (see interior drawCenteredLabel rationale).
