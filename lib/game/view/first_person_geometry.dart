@@ -42,6 +42,9 @@ enum _WallFinish {
   concrete,
   wood,
   glass,
+  wallpaperStripes,
+  wallpaperDots,
+  wallpaperDiamond,
 }
 
 /// Builds a screen-space path for world-space 3D line segments, clipping
@@ -122,7 +125,7 @@ Color _fogPreserveAlpha(_Frame f, Color color, double depth) {
   final t = (f.fogAmount(depth) * 0.85).clamp(0.0, 0.85);
   if (t <= 0.001) return color;
   final opaque = color.withValues(alpha: 1.0);
-  final rgb = Color.lerp(opaque, f.fog, t)!;
+  final rgb = Color.lerp(opaque, f.haze, t)!;
   return rgb.withValues(alpha: color.a);
 }
 
@@ -141,7 +144,7 @@ _PolyItem? _addWorldPoly(
   if (worldPts.length < 3) return null;
   final cam = f.cam;
   final vs = [for (final p in worldPts) cam.toCam(p.$1, p.$2, p.$3)];
-  final projected = _projectPoly(cam, vs);
+  final projected = _projectPoly(cam, vs, near: f.near);
   if (projected == null || !_onScreen(projected, f.screen)) return null;
   final depth = sortDepth ?? f.objectDepth ?? _polyDepth(vs);
   if (!depth.isFinite) return null;
@@ -196,6 +199,110 @@ List<_StrokeSpec> _wallFinishStrokes(
   var darkAlpha = 0.14;
   var lightAlpha = 0.0;
   final far = depth > 1150;
+
+  // Wallpaper patterns: soft translucent overlays drawn directly over the
+  // painted wall so the base wall colour still reads through.
+  if (finish == _WallFinish.wallpaperStripes) {
+    final pxPerUnit = cam.focal / math.max(depth, _Cam.near);
+    const pitch = 30.0;
+    final bands = _StrokeBuilder(cam);
+    final pinstripes = _StrokeBuilder(cam);
+    var k = 0;
+    for (
+      var u = (u0 / pitch).floor() * pitch;
+      u < u1 + pitch;
+      u += pitch, k++
+    ) {
+      final cu = u + pitch * 0.25;
+      if (cu > u0 + 1 && cu < u1 - 1) {
+        bands.line(wx(cu), wy(cu), z0, wx(cu), wy(cu), z1);
+      }
+      final pu = u + pitch * 0.72;
+      if (pu > u0 + 1 && pu < u1 - 1) {
+        pinstripes.line(wx(pu), wy(pu), z0, wx(pu), wy(pu), z1);
+      }
+    }
+    final out = <_StrokeSpec>[];
+    if (bands.count > 0) {
+      out.add(
+        _StrokeSpec(
+          bands.path,
+          Colors.white.withValues(alpha: 0.15),
+          (pitch * 0.42 * pxPerUnit).clamp(0.8, 60.0).toDouble(),
+        ),
+      );
+    }
+    if (pinstripes.count > 0) {
+      out.add(
+        _StrokeSpec(
+          pinstripes.path,
+          const Color(0xFF6B4E3A).withValues(alpha: 0.10),
+          (1.6 * pxPerUnit).clamp(0.6, 3.0).toDouble(),
+        ),
+      );
+    }
+    return out;
+  }
+  if (finish == _WallFinish.wallpaperDots) {
+    final pxPerUnit = cam.focal / math.max(depth, _Cam.near);
+    const stepU = 34.0;
+    const stepZ = 30.0;
+    final dots = _StrokeBuilder(cam);
+    var row = 0;
+    for (var z = (z0 / stepZ).ceil() * stepZ; z < z1 - 2; z += stepZ, row++) {
+      final off = row.isEven ? stepU * 0.5 : 0.0;
+      for (var u = (u0 / stepU).ceil() * stepU - off; u < u1; u += stepU) {
+        if (u < u0 + 3 || u > u1 - 3) continue;
+        dots.line(wx(u), wy(u), z, wx(u + 0.02), wy(u), z);
+      }
+    }
+    if (dots.count == 0) return const [];
+    return [
+      _StrokeSpec(
+        dots.path,
+        Colors.white.withValues(alpha: 0.20),
+        (3.6 * pxPerUnit).clamp(0.7, 16.0).toDouble(),
+      ),
+    ];
+  }
+  if (finish == _WallFinish.wallpaperDiamond) {
+    final pxPerUnit = cam.focal / math.max(depth, _Cam.near);
+    const step = 40.0;
+    final lattice = _StrokeBuilder(cam);
+    // Lines u = c + z and u = c - z clipped to the wall band.
+    for (
+      var k = ((u0 - z1) / step).floor();
+      k <= ((u1 - z0) / step).ceil();
+      k++
+    ) {
+      final c = k * step;
+      final za = math.max(z0, u0 - c);
+      final zb = math.min(z1, u1 - c);
+      if (zb - za > 2) {
+        lattice.line(wx(c + za), wy(c + za), za, wx(c + zb), wy(c + zb), zb);
+      }
+    }
+    for (
+      var k = ((u0 + z0) / step).floor();
+      k <= ((u1 + z1) / step).ceil();
+      k++
+    ) {
+      final c = k * step;
+      final za = math.max(z0, c - u1);
+      final zb = math.min(z1, c - u0);
+      if (zb - za > 2) {
+        lattice.line(wx(c - za), wy(c - za), za, wx(c - zb), wy(c - zb), zb);
+      }
+    }
+    if (lattice.count == 0) return const [];
+    return [
+      _StrokeSpec(
+        lattice.path,
+        Colors.white.withValues(alpha: 0.17),
+        (1.8 * pxPerUnit).clamp(0.6, 3.0).toDouble(),
+      ),
+    ];
+  }
   switch (finish) {
     case _WallFinish.brick:
       const course = 14.0;
@@ -317,6 +424,9 @@ List<_StrokeSpec> _wallFinishStrokes(
       darkAlpha = 0.12;
     case _WallFinish.plain:
     case _WallFinish.glass:
+    case _WallFinish.wallpaperStripes:
+    case _WallFinish.wallpaperDots:
+    case _WallFinish.wallpaperDiamond:
       return const [];
   }
   if (sb.count == 0) return const [];
@@ -414,7 +524,7 @@ List<(double, double, double)> _addWall3(
       final strokes = showFinish
           ? _wallFinishStrokes(f, face, e0, e1, z0, z1, finish, fogDepth)
           : const <_StrokeSpec>[];
-      final pts = _projectPoly(cam, vs);
+      final pts = _projectPoly(cam, vs, near: f.near);
       if (pts != null && _onScreen(pts, f.screen)) {
         items.add(
           _PolyItem(
@@ -500,7 +610,7 @@ List<(double, double, double)> _addWall3(
           cam.toCam(wx(o1), wy(o1), pz1),
           cam.toCam(wx(o0), wy(o0), pz1),
         ];
-        final pts = _projectPoly(cam, vs);
+        final pts = _projectPoly(cam, vs, near: f.near);
         if (pts == null || !_onScreen(pts, f.screen)) continue;
         pieces.add((
           p.bias + depthBias,
@@ -722,7 +832,7 @@ void _addDisc3D(
     pts.add((center.$1 + ux * h, center.$2 + uy * h, center.$3 + v));
   }
   final vs = [for (final p in pts) cam.toCam(p.$1, p.$2, p.$3)];
-  final projected = _projectPoly(cam, vs);
+  final projected = _projectPoly(cam, vs, near: f.near);
   if (projected == null || !_onScreen(projected, f.screen)) return;
   final depth = sortDepth ?? f.objectDepth ?? _polyDepth(vs);
   if (!depth.isFinite) return;
@@ -815,7 +925,7 @@ void _addPolyBatch(
   for (final (pts, col) in polys) {
     if (pts.length < 3) continue;
     final vs = [for (final p in pts) cam.toCam(p.$1, p.$2, p.$3)];
-    final projected = _projectPoly(cam, vs);
+    final projected = _projectPoly(cam, vs, near: f.near);
     if (projected == null || !_onScreen(projected, f.screen)) continue;
     final shaded = fog ? f.fogged(col, sortDepth) : col;
     final key = shaded.toARGB32();
@@ -847,20 +957,21 @@ void _addLineBatch3D(
 }) {
   if (segs.isEmpty) return;
   final cam = f.cam;
+  final near = f.near;
   final path = Path();
   var count = 0;
   var nearest = double.infinity;
   for (final (p1, p2) in segs) {
     var a = cam.toCam(p1.$1, p1.$2, p1.$3);
     var b = cam.toCam(p2.$1, p2.$2, p2.$3);
-    final aIn = a.dep >= _Cam.near;
-    final bIn = b.dep >= _Cam.near;
+    final aIn = a.dep >= near;
+    final bIn = b.dep >= near;
     if (!aIn && !bIn) continue;
     if (aIn != bIn) {
-      final t = (_Cam.near - a.dep) / (b.dep - a.dep);
+      final t = (near - a.dep) / (b.dep - a.dep);
       final c = _V(
         a.lat + (b.lat - a.lat) * t,
-        _Cam.near,
+        near,
         a.dz + (b.dz - a.dz) * t,
         a.hdep + (b.hdep - a.hdep) * t,
       );
@@ -880,7 +991,7 @@ void _addLineBatch3D(
     if (b.dep < nearest) nearest = b.dep;
   }
   if (count == 0 || !nearest.isFinite) return;
-  final w = (widthWorld * cam.focal / math.max(nearest, _Cam.near))
+  final w = (widthWorld * cam.focal / math.max(nearest, near))
       .clamp(minPx, maxPx)
       .toDouble();
   items.add(
@@ -910,7 +1021,7 @@ void _paintGroundPoly(
   if (worldPts.length < 3) return;
   final cam = f.cam;
   final vs = [for (final p in worldPts) cam.toCam(p.$1, p.$2, z)];
-  final pts = _projectPoly(cam, vs);
+  final pts = _projectPoly(cam, vs, near: f.near);
   if (pts == null || !_onScreen(pts, f.screen)) return;
   final depth = _polyDepth(vs);
   if (!depth.isFinite) return;
@@ -1195,6 +1306,7 @@ void _addPolyline3D(
 }) {
   if (pts.length < 2) return;
   final cam = f.cam;
+  final near = f.near;
   final path = Path();
   var count = 0;
   var depthSum = 0.0;
@@ -1202,14 +1314,14 @@ void _addPolyline3D(
   void seg(_P3 p1, _P3 p2) {
     var a = cam.toCam(p1.$1, p1.$2, p1.$3);
     var b = cam.toCam(p2.$1, p2.$2, p2.$3);
-    final aIn = a.dep >= _Cam.near;
-    final bIn = b.dep >= _Cam.near;
+    final aIn = a.dep >= near;
+    final bIn = b.dep >= near;
     if (!aIn && !bIn) return;
     if (aIn != bIn) {
-      final t = (_Cam.near - a.dep) / (b.dep - a.dep);
+      final t = (near - a.dep) / (b.dep - a.dep);
       final c = _V(
         a.lat + (b.lat - a.lat) * t,
-        _Cam.near,
+        near,
         a.dz + (b.dz - a.dz) * t,
         a.hdep + (b.hdep - a.hdep) * t,
       );
@@ -1238,7 +1350,7 @@ void _addPolyline3D(
   if (!depth.isFinite) return;
   final mid = pts[pts.length ~/ 2];
   final mc = cam.toCam(mid.$1, mid.$2, mid.$3);
-  final w = depthN > 0 && mc.dep > _Cam.near
+  final w = depthN > 0 && mc.dep > near
       ? (widthWorld * cam.focal / mc.dep).clamp(minPx, maxPx).toDouble()
       : widthWorld;
   items.add(
@@ -1358,8 +1470,8 @@ bool _addSphere(
   if (radius <= 0.01) return false;
   final cam = f.cam;
   final v = cam.toCam(wx, wy, wz);
-  if (v.dep < _Cam.near * 0.5) return false;
-  final scale = cam.focal / math.max(v.dep, _Cam.near * 0.5);
+  if (v.dep < f.near * 0.5) return false;
+  final scale = cam.focal / math.max(v.dep, f.near * 0.5);
   final r = radius * scale;
   if (r < minRadiusPx) return false;
   final c = cam.project(v);
@@ -1433,7 +1545,7 @@ void _addGlow(
 }) {
   final cam = f.cam;
   final v = cam.toCam(wx, wy, wz);
-  if (v.dep < _Cam.near) return;
+  if (v.dep < f.near) return;
   final c = cam.project(v);
   final r = radius * cam.focal / v.dep;
   if (r < 0.4) return;

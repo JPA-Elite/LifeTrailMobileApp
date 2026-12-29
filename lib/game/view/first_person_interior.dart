@@ -66,6 +66,7 @@ void _renderInterior(
   HelperNpc? helper,
 }) {
   final layout = world.layout;
+  final theme = interiorThemeFor(layout.id);
   final w = f.screen.width;
   final h = f.screen.height;
   final horizonY = f.horizonY;
@@ -77,8 +78,10 @@ void _renderInterior(
   if (openAir) {
     _paintSky(canvas, f, stars: true);
   } else {
-    // Ceiling and floor base. Tilting up or down slides the horizon, so the
-    // ceiling or the floor can fill the whole screen.
+    // Interior mood: distance haze uses the room's own colour instead of
+    // the outdoor sky so far walls melt into a warm/cool wash.
+    f.interiorHaze = theme.haze;
+    f.fogScale = 1.1;
     final wall = Color(layout.wallColor);
     final ceilingTop = Color.lerp(wall, const Color(0xFF14100E), 0.48)!;
     final ceilingLow = Color.lerp(wall, const Color(0xFF14100E), 0.26)!;
@@ -103,6 +106,7 @@ void _renderInterior(
       Rect.fromLTWH(0, groundTop, w, h - groundTop),
       Paint()..color = Color(layout.floorColor),
     );
+    _paintInteriorFloorPattern(canvas, f, layout);
     // Subtle darkening toward the horizon for depth.
     if (horizonY > 0 && horizonY < h) {
       final shadeRect = Rect.fromLTWH(0, groundTop, w, (h - groundTop) * 0.35);
@@ -122,6 +126,7 @@ void _renderInterior(
   }
 
   _paintGroundLayers(canvas, f, _interiorGroundSpecs(layout));
+  _paintInteriorGroundLighting(canvas, f, layout, theme);
 
   final items = <_Item>[];
   if (openAir) {
@@ -130,7 +135,7 @@ void _renderInterior(
       _addAmusementParkInterior(items, f, layout);
     }
   } else {
-    _addInteriorWalls(items, f, layout);
+    _addInteriorWalls(items, f, layout, theme);
   }
 
   for (final prop in layout.props) {
@@ -140,14 +145,18 @@ void _renderInterior(
     _addInteriorNpc(items, f, npc);
   }
   if (helper != null) _addHelper(items, f, helper);
+  _addInteriorAtmosphere(items, f, layout, theme);
+  _addInteriorHeroes(items, f, layout, theme);
   _addDoorMarkers(items, f, layout);
 
   _paintItems(canvas, items);
+  _paintInteriorOverlay(canvas, f, layout, theme, openAir: openAir);
 }
 
 List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
   final panels = <_Panel>[];
   final lit = f.windowsLit;
+  final theme = interiorThemeFor(layout.id);
   const frame = Color(0xFF5A4636);
   final frameLight = _mix(frame, Colors.white, 0.26);
   final glass = lit ? const Color(0xFF1D2748) : const Color(0xFFB9DCF2);
@@ -184,37 +193,113 @@ List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
         bias: 0.06,
       ),
     );
-    // Glass panes (slightly lighter lower half reads as reflected sky).
-    panels.add(_Panel(u: x0, z: z, w: ww, h: h, color: glass, bias: 0.09));
-    panels.add(
-      _Panel(
-        u: x0,
-        z: z + h * 0.56,
-        w: ww,
-        h: h * 0.44,
-        color: glassLow,
-        bias: 0.10,
-      ),
-    );
-    // Mullions.
-    panels.add(
-      _Panel(u: x0 + ww / 2 - 2, z: z, w: 4, h: h, color: frame, bias: 0.11),
-    );
-    panels.add(
-      _Panel(u: x0, z: z + h / 2 - 2, w: ww, h: 4, color: frame, bias: 0.11),
-    );
-    // Slanted reflection streaks on the upper-left pane.
-    for (final k in [0.10, 0.17]) {
+    if (theme.stainedGlass) {
+      // Leaded stained glass: jewel panes in a grid with dark cames.
+      const jewel = [
+        Color(0xFFB84A6A),
+        Color(0xFFE0B84A),
+        Color(0xFF5D74C4),
+        Color(0xFF4FA890),
+        Color(0xFF8A5BB8),
+        Color(0xFFD97B4A),
+      ];
+      const cols = 3;
+      const rows = 3;
+      final pw = ww / cols;
+      final ph = h / rows;
+      final idx = (win.x.round() ~/ 17) % jewel.length;
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          final baseC = jewel[(idx + r * 2 + c) % jewel.length];
+          final pc = lit
+              ? _mix(baseC, const Color(0xFF141B36), 0.45)
+              : _mix(baseC, Colors.white, 0.16 + ((r + c) % 3) * 0.07);
+          panels.add(
+            _Panel(
+              u: x0 + c * pw + 1,
+              z: z + r * ph + 1,
+              w: pw - 2,
+              h: ph - 2,
+              color: pc,
+              bias: 0.09 + r * 0.001,
+            ),
+          );
+        }
+      }
+      // Soft highlight across the upper panes.
       panels.add(
         _Panel(
-          u: x0 + ww * k,
-          z: z + h * 0.58,
-          w: ww * 0.045,
+          u: x0 + 3,
+          z: z + h * 0.56,
+          w: ww * 0.16,
           h: h * 0.34,
-          color: Colors.white.withValues(alpha: k < 0.15 ? 0.22 : 0.14),
-          bias: 0.12,
+          color: Colors.white.withValues(alpha: lit ? 0.07 : 0.18),
+          bias: 0.102,
         ),
       );
+      for (var c = 1; c < cols; c++) {
+        panels.add(
+          _Panel(
+            u: x0 + c * pw - 1.5,
+            z: z,
+            w: 3,
+            h: h,
+            color: frame,
+            bias: 0.105,
+          ),
+        );
+      }
+      for (var r = 1; r < rows; r++) {
+        panels.add(
+          _Panel(
+            u: x0,
+            z: z + r * ph - 1.5,
+            w: ww,
+            h: 3,
+            color: frame,
+            bias: 0.106,
+          ),
+        );
+      }
+      panels.add(
+        _Panel(u: x0 + ww / 2 - 2, z: z, w: 4, h: h, color: frame, bias: 0.11),
+      );
+      panels.add(
+        _Panel(u: x0, z: z + h / 2 - 2, w: ww, h: 4, color: frame, bias: 0.111),
+      );
+    } else {
+      // Glass panes (slightly lighter lower half reads as reflected sky).
+      panels.add(_Panel(u: x0, z: z, w: ww, h: h, color: glass, bias: 0.09));
+      panels.add(
+        _Panel(
+          u: x0,
+          z: z + h * 0.56,
+          w: ww,
+          h: h * 0.44,
+          color: glassLow,
+          bias: 0.10,
+        ),
+      );
+      // Mullions.
+      panels.add(
+        _Panel(u: x0 + ww / 2 - 2, z: z, w: 4, h: h, color: frame, bias: 0.11),
+      );
+      panels.add(
+        _Panel(u: x0, z: z + h / 2 - 2, w: ww, h: 4, color: frame, bias: 0.11),
+      );
+      // Slanted reflection streaks on the upper-left pane.
+      for (final k in [0.10, 0.17]) {
+        panels.add(
+          _Panel(
+            u: x0 + ww * k,
+            z: z + h * 0.58,
+            w: ww * 0.045,
+            h: h * 0.34,
+            color: Colors.white.withValues(alpha: k < 0.15 ? 0.22 : 0.14),
+            bias: 0.12,
+          ),
+        );
+      }
     }
     // Light lip along the top of the casing.
     panels.add(
@@ -278,10 +363,19 @@ List<_Panel> _windowPanels(InteriorLayout layout, _Frame f) {
   return panels;
 }
 
-void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
+void _addInteriorWalls(
+  List<_Item> items,
+  _Frame f,
+  InteriorLayout layout, [
+  InteriorTheme? themeOverride,
+]) {
   const thick = InteriorWorld.wallThickness;
+  final theme = themeOverride ?? interiorThemeFor(layout.id);
+  final finish = _wallFinishForTheme(theme);
   final w = layout.width;
   final h = layout.height;
+  final wd = w.toDouble();
+  final hd = h.toDouble();
   final wall = Color(layout.wallColor);
   final trim = Color(layout.trimColor);
   final cornice = Color.lerp(trim, Colors.white, 0.4)!;
@@ -304,9 +398,18 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
+      finish: finish,
       panels: [
-        _Panel(u: 0, z: 50, w: w, h: 5, color: chairRail, bias: 0.03),
+        ..._interiorWallPanels(
+          wall: 'back',
+          len: wd,
+          layout: layout,
+          theme: theme,
+          wallColor: wall,
+          trim: trim,
+        ),
         ..._windowPanels(layout, f),
+        _Panel(u: 0, z: 50, w: wd, h: 5, color: chairRail, bias: 0.03),
       ],
     );
   }
@@ -324,7 +427,18 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
-      panels: [_Panel(u: 0, z: 50, w: h, h: 5, color: chairRail, bias: 0.03)],
+      finish: finish,
+      panels: [
+        ..._interiorWallPanels(
+          wall: 'left',
+          len: hd,
+          layout: layout,
+          theme: theme,
+          wallColor: wall,
+          trim: trim,
+        ),
+        _Panel(u: 0, z: 50, w: hd, h: 5, color: chairRail, bias: 0.03),
+      ],
     );
   }
   // Right wall: inner face at x = w - thick, facing west.
@@ -341,7 +455,18 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
-      panels: [_Panel(u: 0, z: 50, w: h, h: 5, color: chairRail, bias: 0.03)],
+      finish: finish,
+      panels: [
+        ..._interiorWallPanels(
+          wall: 'right',
+          len: hd,
+          layout: layout,
+          theme: theme,
+          wallColor: wall,
+          trim: trim,
+        ),
+        _Panel(u: 0, z: 50, w: hd, h: 5, color: chairRail, bias: 0.03),
+      ],
     );
   }
   // Front (bottom) wall with the doorway gap.
@@ -350,7 +475,15 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
     const doorH = 88.0;
     final frontShade = _faceShade(front);
     final frontFog = cam.depthOf(cx, h - thick);
-    final rail = _Panel(u: 0, z: 50, w: w, h: 5, color: chairRail, bias: 0.03);
+    final frontDecor = _interiorWallPanels(
+      wall: 'front',
+      len: wd,
+      layout: layout,
+      theme: theme,
+      wallColor: wall,
+      trim: trim,
+    );
+    final rail = _Panel(u: 0, z: 50, w: wd, h: 5, color: chairRail, bias: 0.03);
     final leftSpans = _addWall3(
       items,
       f,
@@ -362,8 +495,9 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
-      uEnd: cx - doorHalf,
-      panels: [rail],
+      finish: finish,
+      uEnd: (cx - doorHalf).toDouble(),
+      panels: [...frontDecor, rail],
     );
     final rightSpans = _addWall3(
       items,
@@ -376,8 +510,9 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       corniceH: 8,
       plinth: trim,
       plinthH: 14,
-      uStart: cx + doorHalf,
-      panels: [rail],
+      finish: finish,
+      uStart: (cx + doorHalf).toDouble(),
+      panels: [...frontDecor, rail],
     );
     // Chunk depth under a doorway trim strip so it stays attached to the
     // wall chunk it covers from every viewing angle.
@@ -494,6 +629,8 @@ void _addInteriorWalls(List<_Item> items, _Frame f, InteriorLayout layout) {
       plinthH: 6,
     );
   }
+
+  _addInteriorWallDecor3D(items, f, layout, theme);
 }
 
 /// Footprint of a furniture block in the first-person room: the top-down

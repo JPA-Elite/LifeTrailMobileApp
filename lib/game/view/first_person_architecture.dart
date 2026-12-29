@@ -1316,17 +1316,22 @@ void _addTowerInFront(
   LocationModel loc,
   int seed,
 ) {
-  final near = math.min(
-    f.cam.depthOf(face.ax, face.ay),
-    f.cam.depthOf(face.bx, face.by),
-  );
-  final prev = f.objectDepth;
-  f.objectDepth = near - 0.5;
+  // The tower's faces sort on their own depth like the rest of the wall,
+  // so a gate or prop standing in front of it stays in front when the
+  // player looks along the wall at an angle.
   _addChurchTower(items, f, face, spec, loc, seed);
-  f.objectDepth = prev;
 }
 
 // --- Facade assembly -------------------------------------------------------
+
+/// Exterior walls and painted facades sort this many depth units farther
+/// away than their true mean depth. A gate stands 26 units in front of its
+/// wall; seen obliquely, a wide wall strip's mean depth can otherwise be
+/// nearer than the mean depth of a gate piece in front of it and the wall
+/// paints over the gate. Pushing the wall back (rather than pulling the gate
+/// forward) keeps trees, lamps and people in front of the gate correctly
+/// sorted.
+const double _wallSortPush = 12.0;
 
 /// Buildings that have a generated front facade texture in
 /// `assets/images/facades/<id>_front.png`. Side and rear walls keep the
@@ -1376,7 +1381,7 @@ void _addFacadeTexture(
   // own depth like the drawn wall chunks. One depth for the whole face let a
   // strip beside the doorway paint over the entrance gate when the player
   // stood in front of the gate and looked along the wall.
-  const strip = 24.0;
+  const strip = 12.0;
   final count = math.max(1, (len / strip).ceil());
   for (var i = 0; i < count; i++) {
     final t0 = i / count;
@@ -1396,7 +1401,15 @@ void _addFacadeTexture(
     final uvs = [Offset(u0, 1), Offset(u1, 1), Offset(u1, 0), Offset(u0, 0)];
     final depth = _polyDepth(vs);
     if (!depth.isFinite) continue;
-    _addTexturedQuad(items, f, vs, uvs, img, darken: darken, sortDepth: depth);
+    _addTexturedQuad(
+      items,
+      f,
+      vs,
+      uvs,
+      img,
+      darken: darken,
+      sortDepth: depth + _wallSortPush,
+    );
   }
 }
 
@@ -1664,6 +1677,8 @@ void _addFacade(
     plinthH: 11,
     panels: panels,
     finish: spec.finish,
+    chunk: 12,
+    depthBias: -_wallSortPush,
   );
 
   if (!doorFace) return;
@@ -2375,9 +2390,12 @@ void _addChurchTower(
     f: f,
     seed: seed + 5,
   );
-  const signZ = 94.0;
+  // Kept above the gate's gothic arch apex (128) and clear of the hovering
+  // entry arrow so the gate never crosses the lettering when seen obliquely.
+  const signZ = 142.0;
   const signH = 18.0;
   const signW = 66.0;
+  const roseZ = 184.0;
   front.add(
     _Panel(
       u: halfW - signW / 2 - 5,
@@ -2499,12 +2517,30 @@ void _addChurchTower(
       _BoxSide.left: sidePanels(),
       _BoxSide.right: sidePanels(),
     },
+    chunk: 8,
+    // The tower face stands just behind the entrance gate line; nudging its
+    // sort depth back like the wall keeps the gate and its arch in front of
+    // it while the tower still sorts in front of the church wall it
+    // protrudes from.
+    depthBias: -_wallSortPush,
     drawTop: false,
   );
-  final frontPt = l.xy(s1, 0);
-  final frontDepth = f.objectDepth ?? f.cam.depthOf(frontPt.$1, frontPt.$2);
+  // Depth of the front face at its nearest point across a horizontal span,
+  // so badges and signs mounted on the tower stay in front of every chunk
+  // of the face when the player looks along the wall at an angle.
+  double frontSpanDepth(double halfSpan) {
+    final a = l.xy(s1, -halfSpan);
+    final b = l.xy(s1, halfSpan);
+    return _wallSortPush +
+        math.min(
+          f.cam.depthOf(a.$1, a.$2),
+          f.cam.depthOf(b.$1, b.$2),
+        );
+  }
+
+  final frontDepth = frontSpanDepth(20);
   // Stained rose window above the door.
-  final roseC = l.p(s1 + 0.15, 0, 154);
+  final roseC = l.p(s1 + 0.15, 0, roseZ);
   _addDisc3D(
     items,
     f,
@@ -2529,7 +2565,7 @@ void _addChurchTower(
   ];
   for (var i = 0; i < 6; i++) {
     final a = i * math.pi / 3;
-    final pc = l.p(s1 + 0.2, math.cos(a) * 9.5, 154 + math.sin(a) * 9.5);
+    final pc = l.p(s1 + 0.2, math.cos(a) * 9.5, roseZ + math.sin(a) * 9.5);
     _addDisc3D(
       items,
       f,
@@ -2550,7 +2586,7 @@ void _addChurchTower(
     wx: textP.$1,
     wy: textP.$2,
     wz: textP.$3,
-    wallDepth: frontDepth,
+    wallDepth: frontSpanDepth(signW / 2 + 2),
     text: loc.name,
     width: signW,
     height: signH,

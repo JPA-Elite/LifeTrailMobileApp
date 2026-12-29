@@ -13,6 +13,7 @@ import '../weather.dart';
 import '../world/entrance_gate.dart';
 import '../world/helper_npc.dart';
 import '../world/interior_data.dart';
+import '../world/interior_theme.dart';
 import '../world/interior_world.dart';
 import '../world/map_data.dart';
 import '../world/pedestrian.dart';
@@ -26,6 +27,11 @@ part 'first_person_lots.dart';
 part 'first_person_props.dart';
 part 'first_person_vehicles.dart';
 part 'first_person_interior.dart';
+part 'first_person_interior_decor.dart';
+part 'first_person_interior_atmos.dart';
+part 'first_person_interior_walls.dart';
+part 'first_person_interior_overlay.dart';
+part 'first_person_interior_heroes.dart';
 part 'first_person_rides.dart';
 part 'first_person_arms.dart';
 
@@ -580,17 +586,31 @@ class _Frame {
   /// simpler geometry when the object is far away.
   double? objectDistance;
 
+  /// Interior-only haze colour and strength. When [interiorHaze] is set the
+  /// room fades toward its own mood colour instead of the outdoor sky.
+  Color? interiorHaze;
+  double fogScale = 1.0;
+
+  /// Near-plane clip distance for this frame. Entrance gates lower it while
+  /// they draw so the gate pillars and arch stay visible when the eye comes
+  /// right up to the gate line or stands in the doorway court behind it.
+  double near = _Cam.near;
+
+  /// Active distance-haze colour (interior mood colour or sky fog).
+  Color get haze => interiorHaze ?? fog;
+
   /// Screen y where the sky meets the ground/ceiling.
   double get horizonY => cam.horizonY;
 
   /// Distance haze amount for [depth] (0 = clear, up to 0.8 = heavy).
-  double fogAmount(double depth) => ((depth - 420.0) / 1900.0).clamp(0.0, 0.8);
+  double fogAmount(double depth) =>
+      (((depth - 420.0) / 1900.0) * fogScale).clamp(0.0, 0.8);
 
   /// Distance haze: far surfaces fade toward the horizon colour.
   Color fogged(Color color, double depth) {
     final t = fogAmount(depth);
     if (t <= 0) return color;
-    return Color.lerp(color, fog, t)!;
+    return Color.lerp(color, haze, t)!;
   }
 
   bool get windowsLit =>
@@ -694,22 +714,26 @@ class _Frame {
 
 /// Clips a camera-space polygon against the near plane and projects it to
 /// screen space. Returns null when nothing is left in front of the camera.
-List<Offset>? _projectPoly(_Cam cam, List<_V> vs) {
+List<Offset>? _projectPoly(
+  _Cam cam,
+  List<_V> vs, {
+  double near = _Cam.near,
+}) {
   final out = <Offset>[];
   final n = vs.length;
   for (var i = 0; i < n; i++) {
     final a = vs[i];
     final b = vs[(i + 1) % n];
-    final aIn = a.dep >= _Cam.near;
-    final bIn = b.dep >= _Cam.near;
+    final aIn = a.dep >= near;
+    final bIn = b.dep >= near;
     if (aIn) out.add(cam.project(a));
     if (aIn != bIn) {
-      final t = (_Cam.near - a.dep) / (b.dep - a.dep);
+      final t = (near - a.dep) / (b.dep - a.dep);
       out.add(
         cam.project(
           _V(
             a.lat + (b.lat - a.lat) * t,
-            _Cam.near,
+            near,
             a.dz + (b.dz - a.dz) * t,
             a.hdep + (b.hdep - a.hdep) * t,
           ),
@@ -1069,6 +1093,7 @@ class _PerspectiveImageItem implements _Item {
     required this.darken,
     required this.fogColor,
     required this.fogAmount,
+    this.clip,
   });
 
   final Float64List transform;
@@ -1079,6 +1104,12 @@ class _PerspectiveImageItem implements _Item {
   final Color fogColor;
   final double fogAmount;
 
+  /// Screen-space quad the image is clipped to. The homography maps the
+  /// whole picture through the quad, so a piece that only shows a slice of
+  /// the picture (a facade strip) must stay inside its own slice or it
+  /// paints over whatever stands in front of the wall.
+  final Path? clip;
+
   @override
   void paint(Canvas canvas) {
     final paint = _spritePaint(
@@ -1088,6 +1119,8 @@ class _PerspectiveImageItem implements _Item {
       fogAmount: fogAmount,
     );
     canvas.save();
+    final clip = this.clip;
+    if (clip != null) canvas.clipPath(clip);
     canvas.transform(transform);
     canvas.drawImage(image.image, Offset.zero, paint);
     canvas.restore();
@@ -1497,6 +1530,7 @@ bool _addTexturedQuad(
     _PerspectiveImageItem(
       transform: m,
       image: image,
+      clip: Path()..addPolygon([tl, tr, br, bl], true),
       depth: depth,
       darken: darken,
       fogColor: f.fog,
@@ -2381,7 +2415,7 @@ void _addWallQuad(
     cam.toCam(x1, y1, z1),
     cam.toCam(x0, y0, z1),
   ];
-  final pts = _projectPoly(cam, vs);
+  final pts = _projectPoly(cam, vs, near: f.near);
   if (pts == null || !_onScreen(pts, f.screen)) return;
   final depth = (sortDepth ?? f.objectDepth ?? _polyDepth(vs)) - bias;
   if (!depth.isFinite) return;

@@ -424,6 +424,8 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
         id: 'home',
         title: 'Home',
         floorColor: 0xFFE8D5B7,
+        floorStyle: FloorStyle.wood,
+        floorAccent: 0xFFC99A62,
         wallColor: 0xFFE6B8AF,
         trimColor: 0xFFC79A6B,
         entryMessage: 'You step inside. It smells like home.',
@@ -462,6 +464,16 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
             h: 300,
             color: 0xFFA9B7C9,
           ),
+          // Hanging lamps: living room, dining table and bedroom corner.
+          InteriorFloorMark(FloorMarkKind.lamp, x: 246, y: 430, w: 220, h: 140),
+          InteriorFloorMark(
+            FloorMarkKind.lamp,
+            x: 1290,
+            y: 545,
+            w: 220,
+            h: 140,
+          ),
+          InteriorFloorMark(FloorMarkKind.lamp, x: 110, y: 315, w: 180, h: 110),
         ],
         props: [
           InteriorProp(

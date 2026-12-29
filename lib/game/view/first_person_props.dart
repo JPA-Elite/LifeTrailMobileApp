@@ -1036,7 +1036,7 @@ void _addGateArch(
         plinthH: 3,
         cornice: _tone(theme.accent, 0.16),
         corniceH: 3,
-        chunk: 24,
+        chunk: 8,
       );
     case GateArch.timber:
       final wood = theme.cap;
@@ -1055,7 +1055,7 @@ void _addGateArch(
         plinth: _tone(wood, -0.3),
         plinthH: 3,
         finish: _WallFinish.wood,
-        chunk: 24,
+        chunk: 8,
       );
       for (final side in const [-1.0, 1.0]) {
         _addPolyline3D(
@@ -1232,13 +1232,19 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
   final y = gate.gateY;
   // Keep the gate while any part of it is still in front of the camera, even
   // if its centre point sits just behind the near plane.
-  if (!_inView(f, x, y, 150, maxDistance: 1500)) return;
+  if (!_inView(f, x, y, 150, maxDistance: 2300)) return;
   // Every part of the gate sorts on its own depth, like the walls around it.
   // One depth for the whole gate let the wall or facade on the near side
   // cover a pillar, arch or leaf when the player looked at the gate from an
   // angle. Clear any shared depth inherited from the caller.
   final prevDepth = f.objectDepth;
   f.objectDepth = null;
+  // Gate parts sit right on the gate line the player walks through and
+  // stands beside in the doorway court. They use a tighter near plane while
+  // drawing so the pillars and arch do not disappear when the eye comes
+  // within the normal near distance of the gate.
+  final prevNear = f.near;
+  f.near = 1.5;
   final offset = EntranceGate.openHalf + EntranceGate.pillarW / 2 + 1;
   // Local frame along the gate line: s runs from pillar to pillar.
   final l = gate.doorOnLeft ? _Local(x, y, 0, 1) : _Local(x, y, 1, 0);
@@ -1262,6 +1268,7 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       plinth: theme.pillarShade,
       plinthH: 9,
       topColor: _tone(theme.pillar, 0.14),
+      chunk: 8,
       drawTop: true,
     );
     // Pillar cap slab.
@@ -1279,6 +1286,7 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       topColor: _tone(theme.cap, 0.22),
       plinth: _tone(theme.cap, -0.24),
       plinthH: 2,
+      chunk: 8,
       drawTop: true,
     );
     final pillar = l.xy(side * offset, 0);
@@ -1306,6 +1314,7 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       topColor: _tone(theme.metal, 0.24),
       plinth: _tone(theme.metal, -0.25),
       plinthH: 1.6,
+      chunk: 8,
     );
     _addOrientedBox(
       items,
@@ -1319,6 +1328,7 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       z1: 14,
       color: theme.metal,
       topColor: _tone(theme.metal, 0.2),
+      chunk: 8,
     );
     for (final k in const [0.3, 0.65]) {
       final post = l.xy(
@@ -1420,36 +1430,41 @@ void _addGate(List<_Item> items, _Frame f, EntranceGate gate) {
       theme.metal,
       panels: panels,
       wall: false,
-      chunk: 24,
+      chunk: 8,
     );
-    final tips = <(_P3, _P3)>[];
+    // Each spear tip gets its own local depth: one shared depth for the whole
+    // leaf let a wall on the near side hide the tips on the far side.
     for (var i = 0; i < bars; i++) {
       final along = u0 + leafW * (i / (bars - 1)) + 1.6;
       if (gate.doorOnLeft) {
         final tipY = y - gap / 2 + along;
-        tips.add(((x, tipY - 2.6, barH), (x, tipY, barH + 9)));
-        tips.add(((x, tipY, barH + 9), (x, tipY + 2.6, barH)));
+        _addPolyline3D(
+          items,
+          f,
+          [(x, tipY - 2.6, barH), (x, tipY, barH + 9), (x, tipY + 2.6, barH)],
+          color: theme.accent,
+          widthWorld: 2.2,
+          minPx: 1,
+          maxPx: 3.6,
+          bias: 0.3,
+        );
       } else {
         final tipX = x - gap / 2 + along;
-        tips.add(((tipX - 2.6, y, barH), (tipX, y, barH + 9)));
-        tips.add(((tipX, y, barH + 9), (tipX + 2.6, y, barH)));
+        _addPolyline3D(
+          items,
+          f,
+          [(tipX - 2.6, y, barH), (tipX, y, barH + 9), (tipX + 2.6, y, barH)],
+          color: theme.accent,
+          widthWorld: 2.2,
+          minPx: 1,
+          maxPx: 3.6,
+          bias: 0.3,
+        );
       }
-    }
-    if (tips.isNotEmpty) {
-      _addLineBatch3D(
-        items,
-        f,
-        tips,
-        color: theme.accent,
-        widthWorld: 2.2,
-        minPx: 1,
-        maxPx: 3.6,
-        sortDepth: f.objectDepth ?? f.cam.depthOf(x, y),
-        bias: 0.3,
-      );
     }
   }
   f.objectDepth = prevDepth;
+  f.near = prevNear;
 }
 
 // ---------------------------------------------------------------------------

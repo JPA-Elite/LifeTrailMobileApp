@@ -6,8 +6,11 @@ import '../player/stick_figure.dart';
 import '../../models/prop_features.dart';
 import 'interactable.dart';
 import 'interior_data.dart';
+import 'interior_theme.dart';
 import 'life_world.dart';
 import 'top_view_props.dart';
+
+part 'interior_top_theme.dart';
 
 /// The scene *inside* a building: a room with walls, furniture and a doorway
 /// back out to the town. Built from an [InteriorLayout].
@@ -62,8 +65,9 @@ class InteriorWorld extends LifeWorld {
   Future<void> onLoad() async {
     final w = layout.width;
     final h = layout.height;
+    final theme = interiorThemeFor(layout.id);
 
-    add(_FloorBackdrop(layout: layout));
+    add(_FloorBackdrop(layout: layout, theme: theme));
 
     // Back wall along the top, then thinner side walls and a bottom wall
     // split by the doorway so the player can stand in the exit.
@@ -107,12 +111,18 @@ class InteriorWorld extends LifeWorld {
 
     // Interior partition walls: these split the floor into separate rooms
     // and block movement just like the outer walls.
+    // Theme-dressed wall faces, wallpaper, wainscot, framed art, shelves,
+    // signage and ceiling-adjacent trim drawn over the flat wall paint.
+    // Windows (priority 1) stay untouched, props (50+) draw above it.
+    add(InteriorWallThemeBlock(layout: layout, theme: theme));
+
     for (final wall in layout.walls) {
       _addSolid(
         InteriorWallBlock(
           wall: wall,
           wallColor: layout.wallColor,
           trimColor: layout.trimColor,
+          theme: theme,
         ),
       );
     }
@@ -160,6 +170,12 @@ class InteriorWorld extends LifeWorld {
 
     _exitDoor = ExitDoor(layout: layout, at: doorPosition);
     add(_exitDoor!);
+
+    // Signature per-venue hero landmark and the small living details
+    // (candle flames, steam wisps) that bring the room to life above the
+    // furniture layer and below the player.
+    add(InteriorHeroBlock(layout: layout, theme: theme));
+    add(InteriorAmbienceBlock(layout: layout, theme: theme));
 
     // Furniture art loads in the background (same pattern as TownWorld
     // lot sprites): gameplay / collision never waits for image decodes,
@@ -270,6 +286,7 @@ class ExitDoor extends PositionComponent implements Interactable {
 
   @override
   void render(Canvas canvas) {
+    final theme = interiorThemeFor(layout.id);
     final opening = Paint()..color = const Color(0xFF3A2C26);
     canvas.drawRect(Rect.fromLTWH(0, 0, size.x, size.y), opening);
     // Daylight spilling through the doorway.
@@ -281,6 +298,48 @@ class ExitDoor extends PositionComponent implements Interactable {
       Rect.fromLTWH(0, 0, size.x, 8),
       Paint()..color = const Color(0xFF241A15),
     );
+    if (theme.exitSign) {
+      // Soft green emergency glow washing the threshold and jambs.
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 0, size.x, size.y));
+      final glow = Rect.fromCenter(
+        center: Offset(size.x / 2, 18),
+        width: size.x * 0.9,
+        height: 64,
+      );
+      canvas.drawRect(
+        glow,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            glow.center,
+            glow.width * 0.5,
+            [
+              const Color(0xFF6BFFA8).withValues(alpha: 0.26),
+              const Color(0xFF6BFFA8).withValues(alpha: 0.0),
+            ],
+          ),
+      );
+      canvas.restore();
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(size.x / 2, 28),
+            width: 74,
+            height: 24,
+          ),
+          const Radius.circular(5),
+        ),
+        Paint()..color = const Color(0xFF123B25),
+      );
+      drawCenteredLabel(
+        canvas,
+        Vector2(size.x, 44),
+        'EXIT',
+        color: const Color(0xFFB8FFD2),
+        fontSize: 17,
+      );
+      return;
+    }
     drawCenteredLabel(canvas, size, 'EXIT', color: Colors.white, fontSize: 20);
   }
 }
@@ -291,11 +350,13 @@ class InteriorWallBlock extends PositionComponent {
   final InteriorWall wall;
   final int wallColor;
   final int trimColor;
+  final InteriorTheme? theme;
 
   InteriorWallBlock({
     required this.wall,
     required this.wallColor,
     required this.trimColor,
+    this.theme,
   }) : super(
          position: Vector2(wall.x, wall.y),
          size: Vector2(wall.w, wall.h),
@@ -306,6 +367,11 @@ class InteriorWallBlock extends PositionComponent {
   void render(Canvas canvas) {
     final rect = Rect.fromLTWH(0, 0, size.x, size.y);
     final trim = Color(trimColor);
+    final themed = theme;
+    final wains = themed?.wainscot ?? WainscotKind.none;
+    final band = themed != null && wains != WainscotKind.none
+        ? (themed.wainscotColor ?? trim)
+        : trim;
     // Soft shadow cast onto the floor below and to the right.
     canvas.drawRect(
       rect.shift(const Offset(2, 5)),
@@ -316,24 +382,46 @@ class InteriorWallBlock extends PositionComponent {
       rect,
       Paint()..color = _mixColor(Color(wallColor), Colors.black, 0.08),
     );
+    // A subtle tonal edge on one face keeps partitions from looking flat.
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, [
+          Colors.white.withValues(alpha: 0.08),
+          Colors.black.withValues(alpha: 0.06),
+        ]),
+    );
     // Light top edge.
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.x, math.min(3, size.y)),
       Paint()..color = Colors.white.withAlpha(160),
     );
-    // Thin accent band along the wall, echoing the building's trim.
+    // Thin accent band along the wall, echoing the themed wainscot/trim.
     if (size.x >= size.y) {
       final y = (size.y - 5) / 2;
       canvas.drawRect(
         Rect.fromLTWH(3, y, size.x - 6, 5),
-        Paint()..color = trim,
+        Paint()..color = band,
       );
+      // Little panel ticks so the band reads as wainscoting from above.
+      final tick = Paint()
+        ..color = _mixColor(band, Colors.black, 0.22)
+        ..strokeWidth = 1.2;
+      for (double x = 12; x < size.x - 8; x += 26) {
+        canvas.drawLine(Offset(x, y), Offset(x, y + 5), tick);
+      }
     } else {
       final x = (size.x - 5) / 2;
       canvas.drawRect(
         Rect.fromLTWH(x, 3, 5, size.y - 6),
-        Paint()..color = trim,
+        Paint()..color = band,
       );
+      final tick = Paint()
+        ..color = _mixColor(band, Colors.black, 0.22)
+        ..strokeWidth = 1.2;
+      for (double y = 12; y < size.y - 8; y += 26) {
+        canvas.drawLine(Offset(x, y), Offset(x + 5, y), tick);
+      }
     }
     // Dark edge so the wall separates cleanly from the floor tile.
     canvas.drawRect(
@@ -3419,9 +3507,10 @@ Color _mixColor(Color a, Color b, double t) => Color.lerp(a, b, t)!;
 /// costs a single draw call.
 class _FloorBackdrop extends PositionComponent {
   final InteriorLayout layout;
+  final InteriorTheme theme;
   ui.Picture? _picture;
 
-  _FloorBackdrop({required this.layout})
+  _FloorBackdrop({required this.layout, required this.theme})
     : super(
         position: Vector2.zero(),
         size: Vector2(layout.width, layout.height),
@@ -3441,8 +3530,23 @@ class _FloorBackdrop extends PositionComponent {
     for (final p in layout.paths) {
       _paintPath(c, p);
     }
+    // Rugs, markings and stains go down first.
     for (final mark in layout.floorMarks) {
+      if (mark.kind == FloorMarkKind.lamp) continue;
       _paintFloorMark(c, mark);
+    }
+    // Then the venue's lighting mood: window shafts, skylight patches,
+    // neon spill and a soft edge vignette from the theme palette.
+    _paintTopFloorLighting(c, layout, theme);
+    // Lamp pools and their hanging shades sit above the floor lighting.
+    var lampCount = 0;
+    for (final mark in layout.floorMarks) {
+      if (mark.kind != FloorMarkKind.lamp) continue;
+      _paintTopLampMark(c, mark, layout, theme);
+      lampCount++;
+    }
+    if (lampCount == 0 && !_topOpenAir(layout.id)) {
+      _paintTopFallbackLamps(c, layout, theme);
     }
     for (final label in layout.roomLabels) {
       c.save();
@@ -3993,39 +4097,7 @@ class _FloorBackdrop extends PositionComponent {
         }
         break;
       case FloorMarkKind.lamp:
-        final c = rect.center;
-        final radius = math.max(rect.width, rect.height) / 2;
-        canvas.drawOval(
-          rect,
-          Paint()
-            ..shader = ui.Gradient.radial(
-              c,
-              radius,
-              [
-                color.withValues(alpha: 0.34),
-                color.withValues(alpha: 0.12),
-                color.withValues(alpha: 0.0),
-              ],
-              const [0.0, 0.5, 1.0],
-            ),
-        );
-        // Hanging lamp shade seen from above.
-        canvas.drawCircle(
-          Offset(c.dx + 2, c.dy + 3),
-          20,
-          Paint()..color = const Color(0x33000000),
-        );
-        canvas.drawCircle(c, 18, Paint()..color = const Color(0xFF3A3F45));
-        canvas.drawCircle(c, 14, Paint()..color = const Color(0xFFF5D27A));
-        canvas.drawCircle(c, 6, Paint()..color = const Color(0xFFFFF3C4));
-        canvas.drawCircle(
-          c,
-          18,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.5
-            ..color = const Color(0xFF23272B),
-        );
+        // Lamp marks are painted in a themed pass of their own.
         break;
       case FloorMarkKind.rug:
         // A woven rug with a darker border, cream inner trim and a diamond
