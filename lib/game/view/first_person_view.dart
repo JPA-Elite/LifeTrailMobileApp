@@ -248,31 +248,74 @@ class FirstPersonView {
     _lastBorderRippleTime = double.negativeInfinity;
   }
 
-  /// Draws the player's hand torch and its soft beam over the first-person
-  /// view. Called on top of the night darkening so the lit area stays bright.
+  /// Cuts the flashlight pool out of the night darkening layer, in the
+  /// first-person view. Drawn with [BlendMode.dstOut] on the tint layer so
+  /// the real environment shows through only where the beam lands: a bright
+  /// pool ahead of the player with a narrow cone coming from the hand.
+  void paintFlashlightCutout(Canvas canvas, Size screen, double amount) {
+    final t = amount.clamp(0.0, 1.0).toDouble();
+    if (t <= 0.01 || screen.width <= 0 || screen.height <= 0) return;
+    final w = screen.width;
+    final h = screen.height;
+    // Main beam pool: an upright ellipse slightly below the horizon, where
+    // the torch points ahead of the player.
+    _paintLightEllipse(
+      canvas,
+      center: Offset(w * 0.5, h * 0.58),
+      rx: w * 0.34,
+      ry: h * 0.32,
+      amount: t,
+    );
+    // Short near-field cone from the torch in the hand, so the ground right
+    // in front of the player is lit too.
+    _paintLightEllipse(
+      canvas,
+      center: Offset(w * 0.5, h * 0.84),
+      rx: w * 0.20,
+      ry: h * 0.20,
+      amount: t * 0.9,
+    );
+  }
+
+  /// Soft elliptical light hole erased from the night layer. White near the
+  /// centre (full cut), fading to clear at the edge.
+  void _paintLightEllipse(
+    Canvas canvas, {
+    required Offset center,
+    required double rx,
+    required double ry,
+    required double amount,
+  }) {
+    if (rx <= 0 || ry <= 0 || amount <= 0.01) return;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(1.0, ry / rx);
+    final rect = Rect.fromCircle(center: Offset.zero, radius: rx);
+    canvas.drawCircle(
+      Offset.zero,
+      rx,
+      Paint()
+        ..blendMode = BlendMode.dstOut
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: amount),
+            Colors.white.withValues(alpha: 0.92 * amount),
+            Colors.white.withValues(alpha: 0.45 * amount),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.42, 0.72, 1.0],
+        ).createShader(rect),
+    );
+    canvas.restore();
+  }
+
+  /// Draws the player's hand torch over the first-person view. Called on top
+  /// of the night darkening layer, after the light hole is cut out.
   void paintFlashlightOverlay(Canvas canvas, Size screen, double amount) {
     final t = amount.clamp(0.0, 1.0).toDouble();
     if (t <= 0.01 || screen.width <= 0 || screen.height <= 0) return;
     final w = screen.width;
     final h = screen.height;
-    // A broad warm pool centred where the beam points, added gently so the
-    // scene keeps its colours.
-    final center = Offset(w * 0.5, h * 0.52);
-    final radius = math.max(w, h) * 0.62;
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..blendMode = BlendMode.screen
-        ..shader = RadialGradient(
-          colors: [
-            Color.fromRGBO(255, 238, 186, 0.46 * t),
-            Color.fromRGBO(255, 238, 186, 0.16 * t),
-            Color.fromRGBO(255, 238, 186, 0.0),
-          ],
-          stops: const [0.0, 0.46, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius)),
-    );
     // Visible hand torch at the lower centre-right, pointing into the view.
     final lens = Offset(w * 0.56, h * 0.78);
     final grip = Offset(w * 0.61, h * 0.90);

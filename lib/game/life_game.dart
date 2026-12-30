@@ -2426,6 +2426,40 @@ class LifeGame extends FlameGame {
     }
   }
 
+  /// Erases a soft pool of night darkening around the player in the top
+  /// view, so the flashlight lights the ground and buildings close around
+  /// the player, like a real torch in a dark town.
+  void _paintTopViewFlashlightCutout(
+    Canvas canvas,
+    Size size,
+    Vector2 playerPos,
+    double amount,
+  ) {
+    final zoom = camera.viewfinder.zoom;
+    final cam = camera.viewfinder.position;
+    final center = Offset(
+      size.width / 2 + (playerPos.x - cam.x) * zoom,
+      size.height / 2 + (playerPos.y - cam.y) * zoom,
+    );
+    final radius = min(size.width, size.height) * 0.30 *
+        (0.92 + 0.08 * amount);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..blendMode = BlendMode.dstOut
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: amount),
+            Colors.white.withValues(alpha: 0.92 * amount),
+            Colors.white.withValues(alpha: 0.45 * amount),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.42, 0.72, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+  }
+
   @override
   void render(Canvas canvas) {
     final hero = player;
@@ -2486,24 +2520,51 @@ class LifeGame extends FlameGame {
     } else {
       super.render(canvas);
     }
+    final nightSize = Size(canvasSize.x, canvasSize.y);
+    final flash =
+        (hero != null && _flashlightVisual > 0.01 && !_emergencyLocked)
+        ? _flashlightVisual
+        : 0.0;
     if (nightAlpha > 0.01) {
-      final size = canvasSize;
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.x, size.y),
-        Paint()..color = dayNightTint.withValues(alpha: nightAlpha),
-      );
+      if (flash <= 0.01) {
+        canvas.drawRect(
+          Rect.fromLTWH(0, 0, nightSize.width, nightSize.height),
+          Paint()..color = dayNightTint.withValues(alpha: nightAlpha),
+        );
+      } else {
+        // Night darkening layer with the flashlight pool cut out, so the
+        // real scene stays bright near the player and dark farther away.
+        final full = Rect.fromLTWH(
+          0,
+          0,
+          nightSize.width,
+          nightSize.height,
+        );
+        canvas.saveLayer(full, Paint());
+        canvas.drawRect(
+          full,
+          Paint()..color = dayNightTint.withValues(alpha: nightAlpha),
+        );
+        if (firstPerson) {
+          _firstPersonView.paintFlashlightCutout(
+            canvas,
+            nightSize,
+            flash,
+          );
+        } else {
+          _paintTopViewFlashlightCutout(
+            canvas,
+            nightSize,
+            hero!.position,
+            flash,
+          );
+        }
+        canvas.restore();
+      }
     }
-    // The player's flashlight lights the first-person view on top of the
-    // night darkening so the beam stays bright where the player points.
-    if (firstPerson &&
-        hero != null &&
-        _flashlightVisual > 0.01 &&
-        !_emergencyLocked) {
-      _firstPersonView.paintFlashlightOverlay(
-        canvas,
-        Size(canvasSize.x, canvasSize.y),
-        _flashlightVisual,
-      );
+    // The player's hand torch shows on top of the night darkening.
+    if (firstPerson && hero != null && flash > 0.01) {
+      _firstPersonView.paintFlashlightOverlay(canvas, nightSize, flash);
     }
     // Weather sits on top of the scene and the night tint. Only outdoors:
     // closed rooms hide the sky and keep their own light. In the first-person

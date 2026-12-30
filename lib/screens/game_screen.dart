@@ -354,12 +354,71 @@ class _GameScreenState extends ConsumerState<GameScreen>
     );
   }
 
-  /// View switch under the HUD cards.
+  /// View switch under the HUD cards, plus the night flashlight toggle.
   Widget _leftControls(LifeGame? game) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
-    children: [_viewToggleButton(game)],
+    children: [
+      _viewToggleButton(game),
+      if (_canShowFlashlightToggle(game)) ...[
+        const SizedBox(height: 8),
+        _flashlightToggleButton(game!),
+      ],
+    ],
   );
+
+  bool _canShowFlashlightToggle(LifeGame? game) =>
+      game != null &&
+      game.isReady &&
+      game.canUseFlashlight &&
+      !game.isRiding;
+
+  /// Small icon-only flashlight switch shown only at night. It replaces the
+  /// old bottom text prompt so the view keeps more free space.
+  Widget _flashlightToggleButton(LifeGame game) {
+    final on = game.playerFlashlight;
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: on ? 'Flashlight on. Tap to switch it off.' : 'Flashlight off. Tap to switch it on.',
+      child: Tooltip(
+        message: on ? 'Turn flashlight off' : 'Turn flashlight on',
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Ink(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: on
+                    ? const [Color(0xFFFFD25E), Color(0xFFD99416)]
+                    : const [Color(0xE62A3350), Color(0xE6171D33)],
+              ),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: on ? 0.70 : 0.28),
+                width: 1.2,
+              ),
+            ),
+            child: InkWell(
+              key: const ValueKey('flashlight_toggle'),
+              onTap: _toggleFlashlight,
+              customBorder: const CircleBorder(),
+              child: Icon(
+                on ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
+                color: on ? const Color(0xFF2A1F08) : Colors.white,
+                size: 24,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   /// Starts the matching cutscene for the first stat that is at zero.
   void _startEmergencyForZeroStats() {
@@ -1691,7 +1750,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
       game.setPlayerOutfit(gs.player.shirtIndex, gs.player.shortsIndex);
     }
     final rainPrompt = _rainPrompt(game);
-    final flashlightPrompt = _flashlightPrompt(game);
 
     return PopScope(
       canPop: false,
@@ -1793,7 +1851,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     : null,
                 stopRequested: game?.stopRideRequested ?? false,
               ),
-            if (!_emergency && (rainPrompt != null || flashlightPrompt != null))
+            if (!_emergency && rainPrompt != null)
               Positioned(
                 left: 0,
                 right: 0,
@@ -1802,15 +1860,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   child: SafeArea(
                     top: false,
                     minimum: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ?flashlightPrompt,
-                        if (flashlightPrompt != null && rainPrompt != null)
-                          const SizedBox(height: 6),
-                        ?rainPrompt,
-                      ],
-                    ),
+                    child: rainPrompt,
                   ),
                 ),
               ),
@@ -1989,99 +2039,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
     return null;
   }
 
-  /// Night-only flashlight prompt. Shown only when the game is in the night
-  /// period, so the tool is never offered during the day. The chip switches
-  /// between asking to turn it on and offering to turn it off.
-  Widget? _flashlightPrompt(LifeGame? game) {
-    if (game == null ||
-        !game.isReady ||
-        !game.canUseFlashlight ||
-        game.isRiding) {
-      return null;
-    }
-    final on = game.playerFlashlight;
-    return _nightPromptChip(
-      key: const ValueKey('flashlight_prompt'),
-      actionKey: const ValueKey('flashlight_action'),
-      icon: on ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
-      text: on
-          ? 'Flashlight on. Tap to put it away.'
-          : 'It is night. Turn on the flashlight?',
-      action: on ? 'TURN OFF' : 'TURN ON',
-      onTap: _toggleFlashlight,
-    );
-  }
-
   void _toggleFlashlight() {
     final game = _game;
     if (game == null) return;
     if (!game.canUseFlashlight) return;
     game.setPlayerFlashlight(!game.playerFlashlight);
     _syncState(() {});
-  }
-
-  Widget _nightPromptChip({
-    required Key key,
-    required Key actionKey,
-    required IconData icon,
-    required String text,
-    required String action,
-    required VoidCallback onTap,
-  }) {
-    return Container(
-      key: key,
-      constraints: const BoxConstraints(maxWidth: 340),
-      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
-      decoration: BoxDecoration(
-        color: const Color(0xD91E2A4A),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0x55FFFFFF), width: 1),
-        boxShadow: const [
-          BoxShadow(color: Colors.black38, blurRadius: 5, offset: Offset(0, 2)),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: const Color(0xFFFFE08A), size: 15),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          Material(
-            color: const Color(0xFFE0A21A),
-            borderRadius: BorderRadius.circular(11),
-            child: InkWell(
-              key: actionKey,
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(11),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                child: Text(
-                  action,
-                  style: const TextStyle(
-                    color: Color(0xFF1F1A17),
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _rainPromptChip({
