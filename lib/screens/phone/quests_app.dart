@@ -104,9 +104,16 @@ class _QuestsAppState extends ConsumerState<QuestsApp> {
                   Icons.check_circle_rounded,
                   Icons.lock_rounded,
                 ];
+                final accents = [
+                  _cAvailable,
+                  _cActive,
+                  _cCompleted,
+                  _cLocked,
+                ];
                 return _TabChip(
                   icon: icons[i],
                   label: _tabs[i],
+                  accent: accents[i],
                   selected: _tab == i,
                   onTap: () => setState(() => _tab = i),
                 );
@@ -137,41 +144,46 @@ class _QuestsAppState extends ConsumerState<QuestsApp> {
 
 /// Pill-shaped tab used by the mission log's horizontal tab strip.
 class _TabChip extends StatelessWidget {
-  const _TabChip({required this.icon, required this.label, required this.selected, required this.onTap});
+  const _TabChip({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.selected,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String label;
+  final Color accent;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final fill = selected ? kPhoneInk : kPhonePanelSoft;
+    final fg = selected ? accent : kPhoneMuted;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
         decoration: BoxDecoration(
-          color: fill,
+          color: selected ? accent.withValues(alpha: 0.2) : kPhonePanelSoft,
           borderRadius: BorderRadius.circular(12),
-          border: selected
-              ? null
-              : Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          border: Border.all(
+            color: selected
+                ? accent.withValues(alpha: 0.65)
+                : Colors.white.withValues(alpha: 0.08),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 15,
-              color: selected ? kPhoneAmber : kPhoneMuted.withValues(alpha: 0.9),
-            ),
+            Icon(icon, size: 15, color: fg),
             const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
-                color: selected ? kPhoneAmber : kPhoneMuted.withValues(alpha: 0.9),
+                color: fg,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
               ),
@@ -253,15 +265,22 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-Chip _chip(String label, Color color) {
-  return Chip(
-    label: Text(label, style: const TextStyle(color: Color(0xFF07110B), fontSize: 9.5, fontWeight: FontWeight.w800)),
-    avatar: Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-    backgroundColor: color.withValues(alpha: 0.14),
-    side: BorderSide.none,
-    padding: EdgeInsets.zero,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    visualDensity: VisualDensity.compact,
+Widget _chip(String label, Color color) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: color.withValues(alpha: 0.38)),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: color,
+        fontSize: 9.5,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
   );
 }
 
@@ -387,6 +406,7 @@ class _QuestCard extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
                 decoration: BoxDecoration(
@@ -419,10 +439,14 @@ class _QuestCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (quest.rewardMoney > 0)
+              if (quest.rewardMoney > 0) ...[
+                const SizedBox(width: 7),
                 _chip('₱${quest.rewardMoney}', _cAvailable),
-              if (quest.rewardRelationship > 0)
+              ],
+              if (quest.rewardRelationship > 0) ...[
+                const SizedBox(width: 7),
                 _chip('+${quest.rewardRelationship} ${_npcName}', _cCompleted),
+              ],
             ],
           ),
           const SizedBox(height: 9),
