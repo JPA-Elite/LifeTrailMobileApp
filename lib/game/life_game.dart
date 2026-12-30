@@ -1254,6 +1254,28 @@ class LifeGame extends FlameGame {
     hero.moveInput = Vector2.zero();
   }
 
+  /// In first person, leaves a live-gate lot automatically once the player
+  /// walks through the open exit gate. In top view those lots use the
+  /// "Leave ..." button instead. Returns true on the frame the scene changes.
+  bool _updateAutoGateExit(PlayerComponent hero, InteriorWorld room) {
+    final layout = room.layout;
+    if (!liveGateLotIds.contains(layout.id)) return false;
+    if (!firstPerson) return false;
+    if (_emergencyLocked) return false;
+    final feet = hero.feetRect;
+    final doorway = Rect.fromLTWH(
+      layout.width / 2 - layout.doorWidth / 2,
+      layout.height - InteriorWorld.wallThickness,
+      layout.doorWidth,
+      InteriorWorld.wallThickness,
+    );
+    if (!feet.overlaps(doorway)) return false;
+    _autoEnterCooldown = 0.8;
+    hero.moveInput = Vector2.zero();
+    unawaited(exitLocation());
+    return true;
+  }
+
   /// Walks the player through an open gate into the doorway, then swaps to
   /// the interior scene. Returns true on the frame the scene changes.
   bool _updateAutoBuilding(PlayerComponent hero, TownWorld town, double dt) {
@@ -2121,8 +2143,12 @@ class LifeGame extends FlameGame {
       _updateTransportOnFoot(hero, t, dt);
     } else if (world is InteriorWorld) {
       world.playerPosition = hero.position;
-      // Exiting goes through the interaction button ("Leave ...") that sits
-      // above RUN and PHONE. Walking into the closed door does nothing.
+      // Closed buildings exit through the interaction button ("Leave ...")
+      // that sits above RUN and PHONE. Walking into the closed door does
+      // nothing. In first person the live-gate lots have an open gate, so
+      // walking through it leaves automatically; in top view they show the
+      // "Leave ..." button instead.
+      if (_updateAutoGateExit(hero, world)) return;
     }
 
     // Keep the figure inside the current scene.
@@ -2186,6 +2212,15 @@ class LifeGame extends FlameGame {
       if (solid is Interactable) consider(solid as Interactable);
     }
     for (final target in world.interactables()) {
+      // In first person the live-gate lots exit automatically through the
+      // open gate, so their doorway offers no "Leave ..." button. Top view
+      // keeps the button.
+      if (firstPerson &&
+          world is InteriorWorld &&
+          liveGateLotIds.contains(world.layout.id) &&
+          target is ExitDoor) {
+        continue;
+      }
       consider(target);
     }
     if (world is TownWorld) {

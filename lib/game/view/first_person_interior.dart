@@ -201,6 +201,91 @@ void _addClosedDoor(
   q(hx - 2.2, hx + 2.2, 39.8, 44.2, brass, 0.05);
 }
 
+/// The town lot that the room [id] belongs to, or null when there is none.
+LocationModel? _doorwayTownLocation(String id) {
+  for (final l in buildTownLocations()) {
+    if (l.id == id) return l;
+  }
+  return null;
+}
+
+/// Paints the real town view through the open exit gate. The outdoor
+/// first-person renderer runs with a camera at the player's eye mapped
+/// into town coordinates and clipped to the gate opening. The player sees
+/// the actual street or park outside this lot (paths, rides, people and
+/// traffic) instead of a flat sky, and the view shifts with the player's
+/// position and look direction.
+void _paintLiveGate(
+  Canvas canvas,
+  _Frame f,
+  InteriorLayout layout,
+  TownWorld town,
+) {
+  final loc = _doorwayTownLocation(layout.id);
+  if (loc == null) return;
+  const thick = InteriorWorld.wallThickness;
+  final cx = layout.width / 2;
+  final wallY = layout.height - thick;
+  const doorH = 88.0;
+  final doorHalf = layout.doorWidth / 2;
+  // Only paint when the room's exit side faces the camera.
+  final front = _Face(0, wallY, layout.width, wallY, 0, -1);
+  if (!front.faces(f.cam)) return;
+  final vs = [
+    f.cam.toCam(cx - doorHalf, wallY, 0),
+    f.cam.toCam(cx + doorHalf, wallY, 0),
+    f.cam.toCam(cx + doorHalf, wallY, doorH),
+    f.cam.toCam(cx - doorHalf, wallY, doorH),
+  ];
+  final pts = _projectPoly(f.cam, vs);
+  if (pts == null || !_onScreen(pts, f.screen)) return;
+  // Map the interior eye onto the town around this lot's real door: the
+  // room's outer front wall sits on the door line, and the room's outward
+  // (+y) direction points to the outside.
+  final ox = loc.doorOutX;
+  final oy = loc.doorOutY;
+  final bx = oy;
+  final by = -ox;
+  final eye = f.cam;
+  // Scale the room onto the real lot footprint and keep the outdoor camera
+  // in the back part of the lot. Without this the camera lands right in the
+  // outside area, and people and cars passing by sit on the lens and look
+  // huge through the gate.
+  final sx = loc.w / layout.width;
+  final sy = loc.h / layout.height;
+  final dx =
+      ((eye.x - cx) * sx).clamp(-loc.w * 0.35, loc.w * 0.35).toDouble();
+  final dy = ((eye.y - layout.height) * sy)
+      .clamp(-loc.h.toDouble(), -loc.h * 0.45)
+      .toDouble();
+  final tx = loc.doorX + ox * dy + bx * dx;
+  final ty = loc.doorY + oy * dy + by * dx;
+  final tfx = ox * eye.fy + bx * eye.fx;
+  final tfy = oy * eye.fy + by * eye.fx;
+  final tyaw = math.atan2(tfx, -tfy);
+  final townCam = _Cam(
+    x: tx,
+    y: ty,
+    yaw: tyaw,
+    pitch: eye.pitch,
+    focal: eye.focal,
+    cx: eye.cx,
+    horizon: eye.horizon,
+    eyeZ: eye.eyeZ,
+  );
+  final townFrame = _Frame(
+    cam: townCam,
+    screen: f.screen,
+    time: f.time,
+    period: f.period,
+    weather: f.weather,
+  );
+  canvas.save();
+  canvas.clipPath(Path()..addPolygon(pts, true));
+  _renderTown(canvas, townFrame, town, skipLocationId: layout.id);
+  canvas.restore();
+}
+
 void _renderInterior(
   Canvas canvas,
   _Frame f,
@@ -275,6 +360,11 @@ void _renderInterior(
   final items = <_Item>[];
   if (openAir) {
     _addOpenLotPerimeter(items, f, layout);
+    // The live-gate lots keep a real front wall around their open exit gate
+    // so the sides of the gate do not float in empty sky.
+    if (liveGateLotIds.contains(layout.id)) {
+      _addFrontWall(items, f, layout, theme, closedDoor: false);
+    }
     if (layout.id == 'amusement') {
       _addAmusementParkInterior(items, f, layout);
     }
@@ -293,6 +383,14 @@ void _renderInterior(
   _addInteriorHeroes(items, f, layout, theme);
   _addDoorMarkers(items, f, layout);
 
+  // The open-air exit gate shows the live town outside, behind the room
+  // objects, so it paints first.
+  final liveGate =
+      openAir &&
+      town != null &&
+      liveGateLotIds.contains(layout.id) &&
+      _doorwayTownLocation(layout.id) != null;
+  if (liveGate) _paintLiveGate(canvas, f, layout, town);
   _paintItems(canvas, items);
   _paintInteriorOverlay(canvas, f, layout, theme, openAir: openAir);
 }
@@ -524,8 +622,6 @@ void _addInteriorWalls(
   final trim = Color(layout.trimColor);
   final cornice = Color.lerp(trim, Colors.white, 0.4)!;
   final chairRail = _mix(trim, Colors.white, 0.28);
-  final doorHalf = layout.doorWidth / 2;
-  final cx = w / 2;
   final cam = f.cam;
 
   // Back wall (top of the map): inner face at y = thick, facing the room.
@@ -617,6 +713,56 @@ void _addInteriorWalls(
     );
   }
   // Front (bottom) wall with the doorway gap.
+  _addFrontWall(items, f, layout, theme);
+
+  // Partition walls inside the room.
+  final partition = _mix(wall, Colors.black, 0.06);
+  for (final spec in layout.walls) {
+    final rect = Rect.fromLTWH(spec.x, spec.y, spec.w, spec.h);
+    // Low floor dividers: at full wall height these partitions filled the
+    // view from the doorway in shops whose entrance faces one, hiding every
+    // piece of furniture behind them. Even at waist height they still hid
+    // 40-unit counters and chairs, so they stay a low curb that marks the
+    // blocked line while keeping the whole room visible.
+    _addRectBlock(
+      items,
+      f,
+      rect,
+      0,
+      22,
+      partition,
+      cornice: cornice,
+      corniceH: 3,
+      plinth: trim,
+      plinthH: 6,
+    );
+  }
+
+  _addInteriorWallDecor3D(items, f, layout, theme);
+}
+
+/// Front (exit) wall with the doorway opening. Closed buildings fill the
+/// doorway with a closed door; open-air live-gate lots leave the opening
+/// clear so the live town shows through the gate.
+void _addFrontWall(
+  List<_Item> items,
+  _Frame f,
+  InteriorLayout layout,
+  InteriorTheme theme, {
+  bool closedDoor = true,
+}) {
+  const thick = InteriorWorld.wallThickness;
+  final finish = _wallFinishForTheme(theme);
+  final w = layout.width;
+  final h = layout.height;
+  final wd = w.toDouble();
+  final wall = Color(layout.wallColor);
+  final trim = Color(layout.trimColor);
+  final cornice = Color.lerp(trim, Colors.white, 0.4)!;
+  final chairRail = _mix(trim, Colors.white, 0.28);
+  final doorHalf = layout.doorWidth / 2;
+  final cx = w / 2;
+  final cam = f.cam;
   final front = _Face(0, h - thick, w, h - thick, 0, -1);
   if (front.faces(cam)) {
     const doorH = 88.0;
@@ -726,44 +872,22 @@ void _addInteriorWalls(
       sortDepth: frontFog,
       fogDepth: frontFog,
     );
-    // The exit stays shut: a closed door fills the doorway opening.
-    _addClosedDoor(
-      items,
-      f,
-      front,
-      layout,
-      theme,
-      cx,
-      doorHalf,
-      doorH,
-      frontFog,
-    );
+    // Closed buildings keep the exit shut: a closed door fills the doorway
+    // opening. Open-air live-gate lots leave it clear for the live view.
+    if (closedDoor) {
+      _addClosedDoor(
+        items,
+        f,
+        front,
+        layout,
+        theme,
+        cx,
+        doorHalf,
+        doorH,
+        frontFog,
+      );
+    }
   }
-
-  // Partition walls inside the room.
-  final partition = _mix(wall, Colors.black, 0.06);
-  for (final spec in layout.walls) {
-    final rect = Rect.fromLTWH(spec.x, spec.y, spec.w, spec.h);
-    // Low floor dividers: at full wall height these partitions filled the
-    // view from the doorway in shops whose entrance faces one, hiding every
-    // piece of furniture behind them. Even at waist height they still hid
-    // 40-unit counters and chairs, so they stay a low curb that marks the
-    // blocked line while keeping the whole room visible.
-    _addRectBlock(
-      items,
-      f,
-      rect,
-      0,
-      22,
-      partition,
-      cornice: cornice,
-      corniceH: 3,
-      plinth: trim,
-      plinthH: 6,
-    );
-  }
-
-  _addInteriorWallDecor3D(items, f, layout, theme);
 }
 
 /// Footprint of a furniture block in the first-person room: the top-down
@@ -884,14 +1008,15 @@ void _addDoorMarkers(List<_Item> items, _Frame f, InteriorLayout layout) {
   final y = layout.height - thick;
   // Open-air lots have no wall behind the exit, so its marker and label sit
   // low over the exit mat instead of floating at doorway height in the sky.
-  final openAir = _isOpenLot(layout.id);
-  _addMarker(items, f, cx, y, openAir ? 26 : 100);
+  // The live-gate lots have a front wall, so they use the wall height.
+  final lowMarker = _isOpenLot(layout.id) && !liveGateLotIds.contains(layout.id);
+  _addMarker(items, f, cx, y, lowMarker ? 26 : 100);
   _addLabel(
     items,
     f,
     cx,
     y,
-    openAir ? 46 : 122,
+    lowMarker ? 46 : 122,
     'EXIT',
     color: const Color(0xFFE7FFF0),
     background: const Color(0xB31E5B3D),
@@ -932,6 +1057,7 @@ void _addOpenLotPerimeter(List<_Item> items, _Frame f, InteriorLayout layout) {
   block(Rect.fromLTWH(0, 0, w, thick));
   block(Rect.fromLTWH(0, 0, thick, h));
   block(Rect.fromLTWH(w - thick, 0, thick, h));
+  if (liveGateLotIds.contains(layout.id)) return;
   final cx = w / 2;
   final doorHalf = layout.doorWidth / 2;
   block(Rect.fromLTRB(0, h - thick, cx - doorHalf, h));

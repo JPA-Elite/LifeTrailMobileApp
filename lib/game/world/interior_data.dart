@@ -3,6 +3,11 @@
 // Each location gets its own room: size, colours, furniture (props) and the
 // doorway the player leaves through. The room is built by `InteriorWorld`.
 
+/// Open-air places whose exit gate stays open to the live town. These lots
+/// leave automatically when the player walks through the gate; they have no
+/// "Leave ..." interaction button.
+const Set<String> liveGateLotIds = {'amusement', 'beach', 'fishing'};
+
 /// Floor finish painted under the room by `InteriorWorld`.
 enum FloorStyle {
   /// Plain flat colour (the home keeps its original look).
