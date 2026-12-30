@@ -5,25 +5,43 @@ class QuestObjective {
   final String description;
   final bool done;
 
+  /// Game event that advances this objective, e.g. `venue.school.attend_class`
+  /// or `activity.cook_dinner`. Null for hand-written story objectives.
+  final String? event;
+
+  /// How many times [event] must happen before the objective is done.
+  final int count;
+
   const QuestObjective({
     required this.id,
     required this.description,
     this.done = false,
+    this.event,
+    this.count = 1,
   });
 
-  QuestObjective copyWith({bool? done}) =>
-      QuestObjective(id: id, description: description, done: done ?? this.done);
+  QuestObjective copyWith({bool? done}) => QuestObjective(
+    id: id,
+    description: description,
+    done: done ?? this.done,
+    event: event,
+    count: count,
+  );
 
   factory QuestObjective.fromJson(Map<String, dynamic> json) => QuestObjective(
     id: json['id'] as String,
     description: json['description'] as String? ?? '',
     done: json['done'] as bool? ?? false,
+    event: json['event'] as String?,
+    count: (json['count'] as num?)?.toInt() ?? 1,
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'description': description,
     'done': done,
+    if (event != null) 'event': event,
+    if (count != 1) 'count': count,
   };
 }
 
@@ -46,6 +64,16 @@ class QuestModel {
   final int requiresCharm;
   final int requiresStrength;
 
+  /// Town building this quest belongs to (e.g. `school`, `home`), or null for
+  /// a hand-written story quest.
+  final String? buildingId;
+
+  /// Difficulty of a building quest: `easy`, `medium` or `hard`.
+  final String? tier;
+
+  /// Number of completed quests needed before this quest unlocks.
+  final int requiresCompleted;
+
   const QuestModel({
     required this.id,
     required this.title,
@@ -63,6 +91,9 @@ class QuestModel {
     this.requiresIntelligence = 0,
     this.requiresCharm = 0,
     this.requiresStrength = 0,
+    this.buildingId,
+    this.tier,
+    this.requiresCompleted = 0,
   });
 
   bool get isComplete =>
@@ -83,6 +114,12 @@ class QuestModel {
     }
     for (final f in requiresFlags) {
       if ((flags[f] ?? 0) == 0) return false;
+    }
+    if (requiresCompleted > 0) {
+      final done = quests.values
+          .where((q) => q.status == QuestStatus.completed)
+          .length;
+      if (done < requiresCompleted) return false;
     }
     if (relationship < requiresRelationship) return false;
     if (day < requiresDay) return false;
@@ -112,6 +149,9 @@ class QuestModel {
     requiresIntelligence: requiresIntelligence,
     requiresCharm: requiresCharm,
     requiresStrength: requiresStrength,
+    buildingId: buildingId,
+    tier: tier,
+    requiresCompleted: requiresCompleted,
   );
 
   factory QuestModel.fromJson(Map<String, dynamic> json) => QuestModel(
@@ -139,6 +179,10 @@ class QuestModel {
     requiresIntelligence: (json['requiresIntelligence'] as num?)?.toInt() ?? 0,
     requiresCharm: (json['requiresCharm'] as num?)?.toInt() ?? 0,
     requiresStrength: (json['requiresStrength'] as num?)?.toInt() ?? 0,
+    buildingId: json['buildingId'] as String?,
+    tier: json['tier'] as String?,
+    requiresCompleted:
+        (json['requiresCompleted'] as num?)?.toInt() ?? 0,
   );
 
   Map<String, dynamic> toJson() => {
@@ -158,5 +202,8 @@ class QuestModel {
     'requiresIntelligence': requiresIntelligence,
     'requiresCharm': requiresCharm,
     'requiresStrength': requiresStrength,
+    if (buildingId != null) 'buildingId': buildingId,
+    if (tier != null) 'tier': tier,
+    if (requiresCompleted != 0) 'requiresCompleted': requiresCompleted,
   };
 }

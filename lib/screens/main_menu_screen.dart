@@ -115,20 +115,24 @@ class _MainMenuState extends ConsumerState<MainMenuScreen> {
     final questsRaw = data['quests'] is Map
         ? Map<String, dynamic>.from(data['quests'] as Map)
         : const <String, dynamic>{};
+    // Building quests are generated per save, so restore every saved quest
+    // as it was: completed ones stay in the log and active ones keep their
+    // progress in flags.
     final quests = <String, QuestModel>{};
-    for (final entry in GameDataService().quests.entries) {
-      final saved = questsRaw[entry.key];
-      if (saved is Map) {
-        try {
-          quests[entry.key] = QuestModel.fromJson(
-            Map<String, dynamic>.from(saved),
-          );
-          continue;
-        } catch (_) {
-          // Fall back to the catalog definition for this quest.
-        }
+    for (final entry in questsRaw.entries) {
+      final saved = entry.value;
+      if (saved is! Map) continue;
+      try {
+        quests[entry.key] = QuestModel.fromJson(
+          Map<String, dynamic>.from(saved),
+        );
+      } catch (_) {
+        // Skip a damaged quest instead of losing the whole save.
       }
-      quests[entry.key] = entry.value;
+    }
+    // Any hand-written catalog quest not in the save is still offered.
+    for (final entry in GameDataService().quests.entries) {
+      quests.putIfAbsent(entry.key, () => entry.value);
     }
 
     final flags = <String, int>{};

@@ -190,6 +190,7 @@ flutter:
     - assets/images/supermarket_produce.png
     - assets/data/npcs/
     - assets/data/quests/
+    - assets/data/quests/buildings/
     - assets/data/items/
     - assets/data/dialogue/
     - assets/data/locations/

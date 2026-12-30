@@ -4,6 +4,7 @@ import '../models/npc_model.dart';
 import '../models/quest_model.dart';
 import '../models/item_model.dart';
 import '../models/location_dialogue.dart';
+import 'quest_board_service.dart';
 
 class GameDataService {
   static final GameDataService _instance = GameDataService._();
@@ -26,6 +27,7 @@ class GameDataService {
     items = await _loadItems();
     dialogues = await _loadDialogues();
     quizBySubject = await _loadQuiz();
+    await QuestBoardService().loadAll();
     _ready = true;
   }
 

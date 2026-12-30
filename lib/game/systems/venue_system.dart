@@ -89,6 +89,23 @@ String? venueUnavailableReason(
 
 String _hoursFor(String venueId) => LocationHours.label(venueId);
 
+/// Reports a successful venue action to the quest board. Records the exact
+/// action, a generic `any` event for the building, and short aliases for the
+/// rotating feature actions (daily boards, bookstore events, repair jobs…).
+void _recordVenueEvents(GameState gs, Venue? venue, VenueAction action) {
+  final id = venue?.id;
+  if (id == null || id.isEmpty) return;
+  gs.recordEvent('venue.$id.${action.id}');
+  gs.recordEvent('venue.$id.any');
+  final a = action.id;
+  if (a.startsWith('daily_')) gs.recordEvent('venue.$id.daily');
+  if (a.startsWith('event_')) gs.recordEvent('venue.$id.event');
+  if (a.startsWith('job_')) gs.recordEvent('venue.$id.job');
+  if (a.startsWith('challenge_')) gs.recordEvent('venue.$id.challenge');
+  if (a.startsWith('club_')) gs.recordEvent('venue.$id.club');
+  if (a.startsWith('chalk_')) gs.recordEvent('venue.$id.chalk');
+}
+
 /// Applies a venue action to the live game state.
 ///
 /// All checks happen before anything is spent, so a failed attempt is a
@@ -112,6 +129,7 @@ VenueActionOutcome applyVenueAction(
       );
     }
     if (action.minutes > 0) gs.advanceMinutes(action.minutes);
+    _recordVenueEvents(gs, venue, action);
     return VenueActionOutcome(
       ok: true,
       message: action.blurb,
@@ -127,6 +145,7 @@ VenueActionOutcome applyVenueAction(
         message: result.reason ?? 'The teller shakes her head.',
       );
     }
+    _recordVenueEvents(gs, venue, action);
     return VenueActionOutcome(
       ok: true,
       message: '${action.blurb} ${result.reason ?? ''}'.trim(),
@@ -184,6 +203,7 @@ VenueActionOutcome applyVenueAction(
       if (quest?.status == QuestStatus.active) {
         gs.completeObjective('missing_wallet', 'search_plaza');
         gs.addItem('wallet_maria', 1);
+        _recordVenueEvents(gs, venue, action);
         return VenueActionOutcome(
           ok: true,
           message:
@@ -193,6 +213,7 @@ VenueActionOutcome applyVenueAction(
           minutes: action.minutes,
         );
       }
+      _recordVenueEvents(gs, venue, action);
       return VenueActionOutcome(
         ok: true,
         message:
@@ -208,6 +229,7 @@ VenueActionOutcome applyVenueAction(
     case VenueSpecial.bookRoom:
       gs.sleep();
       gs.changeHealth(action.health);
+      _recordVenueEvents(gs, venue, action);
       return VenueActionOutcome(
         ok: true,
         message:
@@ -281,6 +303,7 @@ VenueActionOutcome applyVenueAction(
     gs.setFlag(dayKey, gs.time.day);
   }
 
+  _recordVenueEvents(gs, venue, action);
   final elapsed = (gs.time.day * 1440 + gs.time.minutes) - minutesBefore;
   return VenueActionOutcome(
     ok: true,

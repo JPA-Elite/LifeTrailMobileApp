@@ -1120,6 +1120,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       gs.flags['window_gaze_day'] = gs.time.day;
       gs.advanceMinutes(5);
       gs.addHappiness(1);
+      gs.recordEvent('activity.telescope');
     }
     _showScene<void>(
       scene: const TelescopeViewScreen(),
@@ -2796,42 +2797,6 @@ class _LocationPanel extends ConsumerWidget {
             );
           }),
         );
-        break;
-      case 'plaza':
-        children.add(
-          btn('Ask vendor about the wallet', () {
-            if (gs.quests['missing_wallet']?.status != QuestStatus.active) {
-              onMessage('Vendor: "Come back if you have a reason."');
-              return;
-            }
-            gs.completeObjective('missing_wallet', 'talk_vendor');
-            onMessage('Vendor: "Yes! Someone left a wallet here."');
-          }),
-        );
-        children.add(
-          btn('Return wallet to Maria (needs wallet)', () {
-            if (!gs.hasItems({'wallet_maria': 1})) {
-              onMessage('You do not have the wallet yet.');
-              return;
-            }
-            gs.removeItem('wallet_maria', 1);
-            gs.completeObjective('missing_wallet', 'return_wallet');
-            AudioService().coins();
-            onMessage('Maria is delighted! Reward paid, relationship up.');
-          }),
-        );
-        break;
-      case 'park':
-        if (gs.quests['gym_initiation']?.status == QuestStatus.active) {
-          children.add(
-            btn('Spar with Ben', () {
-              gs.applyActivity('exercise');
-              gs.adjustRelationship('ben', 2);
-              gs.completeObjective('gym_initiation', 'spar_ben');
-              onMessage('You spar with Ben. He nods, impressed.');
-            }),
-          );
-        }
         break;
       case 'workplace':
         children.add(

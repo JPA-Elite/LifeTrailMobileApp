@@ -1,12 +1,16 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/player_model.dart';
 import '../../models/game_time.dart';
 import '../../models/npc_model.dart';
 import '../../models/quest_model.dart';
+import '../../models/building_quest.dart';
 import '../../models/item_model.dart';
 import '../../models/cooking.dart';
 import '../../services/game_data_service.dart';
+import '../../services/quest_board_service.dart';
 import '../systems/core_systems.dart';
 import 'game_snapshot.dart';
 
@@ -57,7 +61,124 @@ class GameState extends ChangeNotifier {
     // show their real names and effects.
     _registerCustomMealItems();
     _checkQuestUnlocks();
+    ensureDailyQuests();
     notifyListeners();
+  }
+
+  // --- Daily building quest board ----------------------------------------
+
+  /// How many new building quests appear each morning, at most.
+  static const int dailyQuestCount = 5;
+
+  /// Completed quests needed before a hard quest unlocks.
+  static const int hardQuestRequiresCompleted = 2;
+
+  int get completedQuestCount =>
+      quests.values.where((q) => q.status == QuestStatus.completed).length;
+
+  String objectiveProgressKey(String questId, String objectiveId) =>
+      'qp_${questId}_$objectiveId';
+
+  /// How many times the player has done the action of an objective.
+  int objectiveProgress(String questId, String objectiveId) =>
+      flags[objectiveProgressKey(questId, objectiveId)] ?? 0;
+
+  /// Adds the day's new building quests (up to [dailyQuestCount]) once per
+  /// day. Finished quests stay in the Completed tab and are never offered
+  /// again; unfinished quests stay on the board until they are completed.
+  void ensureDailyQuests({Random? random}) {
+    final pool = QuestBoardService().byBuilding;
+    if (pool.isEmpty) return;
+    final day = time.day;
+    if ((flags['quest_board_day'] ?? 0) == day) return;
+    flags['quest_board_day'] = day;
+    _generateDailyQuests(random ?? Random());
+    notifyListeners();
+  }
+
+  /// Each morning mixes two easy jobs, two medium jobs and one hard job, so
+  /// there is always a beginner-friendly mission on the board.
+  static const List<String> dailyTierSlots = [
+    'easy',
+    'easy',
+    'medium',
+    'medium',
+    'hard',
+  ];
+
+  void _generateDailyQuests(Random random) {
+    final pool = QuestBoardService().byBuilding;
+    final buildings = QuestBoardService.buildingIds
+        .where((id) => (pool[id]?.isNotEmpty ?? false))
+        .toList();
+    if (buildings.isEmpty) return;
+    final picked = <QuestModel>[];
+    final usedNow = <String>{};
+
+    QuestTemplate? pick(String? tier) {
+      for (var attempt = 0; attempt < 120; attempt++) {
+        final building = buildings[random.nextInt(buildings.length)];
+        final list = pool[building]!;
+        final template = list[random.nextInt(list.length)];
+        if (tier != null && template.tier != tier) continue;
+        if (quests.containsKey(template.id) || usedNow.contains(template.id)) {
+          continue;
+        }
+        return template;
+      }
+      return null;
+    }
+
+    for (final tier in dailyTierSlots) {
+      if (picked.length >= dailyQuestCount) break;
+      // Fall back to any tier when a small pool has no quest of that tier.
+      final template = pick(tier) ?? pick(null);
+      if (template == null) break;
+      usedNow.add(template.id);
+      final locked =
+          template.requiresCompleted > 0 &&
+          completedQuestCount < template.requiresCompleted;
+      picked.add(
+        template.toQuestModel(
+          status: locked ? QuestStatus.locked : QuestStatus.available,
+        ),
+      );
+    }
+    for (final q in picked) {
+      quests[q.id] = q;
+    }
+  }
+
+  /// Records that the player did a real game action, e.g.
+  /// `venue.school.attend_class` or `activity.cook_dinner`. Every active quest
+  /// objective with the same [eventKey] moves one step forward.
+  void recordEvent(String eventKey) {
+    if (eventKey.isEmpty) return;
+    final questIds = <String>[];
+    for (final entry in quests.entries) {
+      final q = entry.value;
+      if (q.status != QuestStatus.active) continue;
+      if (q.objectives.any((o) => !o.done && o.event == eventKey)) {
+        questIds.add(entry.key);
+      }
+    }
+    if (questIds.isEmpty) return;
+    var changed = false;
+    for (final id in questIds) {
+      final q = quests[id];
+      if (q == null || q.status != QuestStatus.active) continue;
+      for (final o in q.objectives) {
+        if (o.done || o.event != eventKey) continue;
+        final key = objectiveProgressKey(id, o.id);
+        final next = (flags[key] ?? 0) + 1;
+        flags[key] = next;
+        changed = true;
+        if (next >= o.count) {
+          completeObjective(id, o.id);
+        }
+      }
+    }
+    if (changed) notifyListeners();
   }
 
   void markLoaded() {
@@ -267,6 +388,7 @@ class GameState extends ChangeNotifier {
       return;
     }
     player = next;
+    recordEvent('activity.wardrobe');
     notifyListeners();
   }
 
@@ -327,6 +449,7 @@ class GameState extends ChangeNotifier {
     // Stat gains from activities can satisfy a quest gate (e.g. park gym
     // raising Strength to 14 unlocks the Gym Initiation quest).
     _checkQuestUnlocks();
+    recordEvent('activity.$activityId');
     notifyListeners();
   }
 
@@ -434,6 +557,7 @@ class GameState extends ChangeNotifier {
     if (strong) {
       completeObjective('study_group', 'ace_quiz');
     }
+    recordEvent('activity.quiz');
     _checkQuestUnlocks();
     notifyListeners();
     final reward = strong
@@ -490,6 +614,8 @@ class GameState extends ChangeNotifier {
       if (next.rewardFlag != null) setFlag(next.rewardFlag!);
     }
     quests[questId] = next;
+    // A finished quest can unlock a locked hard quest.
+    _checkQuestUnlocks();
     notifyListeners();
   }
 
@@ -590,6 +716,7 @@ class GameState extends ChangeNotifier {
       happiness: player.happiness + meal.happiness,
     );
     _checkQuestUnlocks();
+    recordEvent('activity.eat_cooked');
     notifyListeners();
     return true;
   }
@@ -657,6 +784,9 @@ class GameState extends ChangeNotifier {
       flags['weekly_attendance_checked'] = 0;
     }
     _checkQuestUnlocks();
+    recordEvent('activity.sleep');
+    // A new morning brings up to five new building quests.
+    ensureDailyQuests();
     notifyListeners();
   }
 

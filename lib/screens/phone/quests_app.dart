@@ -2,17 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../game/state/game_state.dart';
+import '../../game/systems/core_systems.dart';
 import '../../models/quest_model.dart';
 import 'phone_ui.dart';
 
-/// The in-game phone's Mission Log: the player's personal quest journal. It
-/// tracks every mission — available, active, completed and locked — with
-/// objective checklists, rewards and the requirements that gate each one.
+/// The in-game phone's Mission Log: the player's personal quest journal.
+/// Every morning the town adds up to five new building missions: easy jobs
+/// pay a little, medium jobs pay a fair amount and hard jobs pay big. A
+/// finished mission stays in Completed and never comes back; an unfinished
+/// mission stays on the board until it is done.
 const Color _cAvailable = kPhoneAmber;
 const Color _cActive = kPhoneBlue;
 const Color _cCompleted = kPhoneGreen;
 const Color _cFailed = kPhoneRose;
 const Color _cLocked = kPhoneMuted;
+const Color _cEasy = kPhoneGreen;
+const Color _cMedium = kPhoneAmber;
+const Color _cHard = kPhoneRose;
 
 String _questStatusLabel(QuestStatus s) {
   switch (s) {
@@ -26,6 +32,28 @@ String _questStatusLabel(QuestStatus s) {
       return 'Failed';
     case QuestStatus.locked:
       return 'Locked';
+  }
+}
+
+String _tierLabel(String? tier) {
+  switch (tier) {
+    case 'medium':
+      return 'Medium';
+    case 'hard':
+      return 'Hard';
+    default:
+      return 'Easy';
+  }
+}
+
+Color _tierColor(String? tier) {
+  switch (tier) {
+    case 'medium':
+      return _cMedium;
+    case 'hard':
+      return _cHard;
+    default:
+      return _cEasy;
   }
 }
 
@@ -60,32 +88,38 @@ class _QuestsAppState extends ConsumerState<QuestsApp> {
     }
   }
 
-  Color _statusColor(QuestStatus s) {
-    switch (s) {
-      case QuestStatus.available:
-        return _cAvailable;
-      case QuestStatus.active:
-        return _cActive;
-      case QuestStatus.completed:
-        return _cCompleted;
-      case QuestStatus.failed:
-        return _cFailed;
-      case QuestStatus.locked:
-        return _cLocked;
+  int _tabCount(GameState gs, int tab) {
+    switch (tab) {
+      case 0:
+        return gs.quests.values
+            .where((q) => q.status == QuestStatus.available)
+            .length;
+      case 1:
+        return gs.quests.values
+            .where((q) => q.status == QuestStatus.active)
+            .length;
+      case 2:
+        return gs.quests.values
+            .where((q) => q.status == QuestStatus.completed)
+            .length;
+      default:
+        return gs.quests.values
+            .where((q) => q.status == QuestStatus.locked)
+            .length;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final ref = this.ref;
     final gs = ref.watch(gameStateProvider);
     final quests = _filtered(gs);
-    final activeCount = gs.quests.values.where((q) => q.status == QuestStatus.active).length;
+    final activeCount = _tabCount(gs, 1);
+    final doneCount = _tabCount(gs, 2);
 
     return PhoneAppScaffold(
       title: 'Mission Log',
       subtitle:
-          '${gs.time.weekdayLabel}, Day ${gs.time.day} · $activeCount active',
+          'Day ${gs.time.day} · $activeCount active · $doneCount completed',
       icon: Icons.campaign_rounded,
       accent: _cActive,
       child: Column(
@@ -96,7 +130,7 @@ class _QuestsAppState extends ConsumerState<QuestsApp> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _tabs.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 7),
+              separatorBuilder: (_, _) => const SizedBox(width: 7),
               itemBuilder: (_, i) {
                 final icons = [
                   Icons.task_alt_rounded,
@@ -110,9 +144,10 @@ class _QuestsAppState extends ConsumerState<QuestsApp> {
                   _cCompleted,
                   _cLocked,
                 ];
+                final count = _tabCount(gs, i);
                 return _TabChip(
                   icon: icons[i],
-                  label: _tabs[i],
+                  label: count > 0 ? '${_tabs[i]} $count' : _tabs[i],
                   accent: accents[i],
                   selected: _tab == i,
                   onTap: () => setState(() => _tab = i),
@@ -127,11 +162,10 @@ class _QuestsAppState extends ConsumerState<QuestsApp> {
                 : ListView.separated(
                     padding: const EdgeInsets.only(bottom: 14),
                     itemCount: quests.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 9),
+                    separatorBuilder: (_, _) => const SizedBox(height: 9),
                     itemBuilder: (_, i) => _QuestCard(
                       gs: gs,
                       quest: quests[i],
-                      statusColor: _statusColor(quests[i].status),
                       onStart: () => gs.startQuest(quests[i].id),
                     ),
                   ),
@@ -209,26 +243,29 @@ class _EmptyState extends StatelessWidget {
     switch (tab) {
       case 'Available':
         icon = Icons.task_alt_rounded;
-        title = 'No quests ready to start';
-        message = 'Keep exploring town and raising your stats — new missions will unlock as you meet people and grow.';
+        title = 'No new missions right now';
+        message =
+            'New town missions arrive every morning, up to 5 a day. Sleep at home to get the next set.';
         accent = _cAvailable;
         break;
       case 'Active':
         icon = Icons.play_circle_rounded;
         title = 'No active missions';
-        message = 'Pick an available quest from the list to begin your next objective.';
+        message =
+            'Accept a mission from Available. It stays here until you finish all its steps.';
         accent = _cActive;
         break;
       case 'Completed':
         icon = Icons.check_circle_rounded;
-        title = 'No completed quests yet';
+        title = 'No completed missions yet';
         message = 'Finish missions to see your story and rewards here.';
         accent = _cCompleted;
         break;
       default:
         icon = Icons.lock_rounded;
-        title = 'No locked quests';
-        message = 'All currently known missions are open to you.';
+        title = 'No locked missions';
+        message =
+            'Complete 2 missions to unlock hard missions with big rewards.';
         accent = _cLocked;
         break;
     }
@@ -257,7 +294,11 @@ class _EmptyState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(color: kPhoneMuted.withValues(alpha: 0.9), fontSize: 12, height: 1.5),
+            style: TextStyle(
+              color: kPhoneMuted.withValues(alpha: 0.9),
+              fontSize: 12,
+              height: 1.5,
+            ),
           ),
         ],
       ),
@@ -285,41 +326,47 @@ Widget _chip(String label, Color color) {
 }
 
 class _QuestCard extends StatelessWidget {
-  const _QuestCard({required this.gs, required this.quest, required this.statusColor, required this.onStart});
+  const _QuestCard({
+    required this.gs,
+    required this.quest,
+    required this.onStart,
+  });
 
   final GameState gs;
   final QuestModel quest;
-  final Color statusColor;
   final VoidCallback onStart;
 
-  String get _npcName {
-    final npcId = quest.npcId;
-    if (npcId == null) return 'Personal mission';
-    if (npcId.isEmpty) return 'Personal mission';
-    return gs.npcs[quest.npcId]?.name ?? 'Someone in town';
+  Color get _statusColor {
+    switch (quest.status) {
+      case QuestStatus.available:
+        return _cAvailable;
+      case QuestStatus.active:
+        return _cActive;
+      case QuestStatus.completed:
+        return _cCompleted;
+      case QuestStatus.failed:
+        return _cFailed;
+      case QuestStatus.locked:
+        return _cLocked;
+    }
+  }
+
+  String get _buildingName {
+    final id = quest.buildingId;
+    if (id == null || id.isEmpty) return 'Town';
+    return LocationHours.name(id);
   }
 
   int get _doneCount => quest.objectives.where((o) => o.done).length;
 
-  List<Widget> _requirementChips() {
-    final out = <Widget>[];
-    if (quest.requiresDay > 0) out.add(_chip('Day ${quest.requiresDay}+', _cLocked));
-    if (quest.requiresRelationship > 0) {
-      out.add(_chip('Relationship ${quest.requiresRelationship}+', _cLocked));
-    }
-    if (quest.requiresIntelligence > 0) {
-      out.add(_chip('Int ${quest.requiresIntelligence}+', _cLocked));
-    }
-    if (quest.requiresCharm > 0) out.add(_chip('Charm ${quest.requiresCharm}+', _cLocked));
-    if (quest.requiresStrength > 0) out.add(_chip('Str ${quest.requiresStrength}+', _cLocked));
-    if (quest.requiresQuest != null) {
-      final req = gs.quests[quest.requiresQuest];
-      out.add(_chip('Complete: ${req?.title ?? quest.requiresQuest}', _cLocked));
-    }
-    return out;
+  int _progress(QuestObjective o) {
+    if (o.done) return o.count;
+    final p = gs.objectiveProgress(quest.id, o.id);
+    return p > o.count ? o.count : p;
   }
 
   Widget _objectiveRow(QuestObjective o) {
+    final progress = _progress(o);
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
       child: Row(
@@ -332,7 +379,9 @@ class _QuestCard extends StatelessWidget {
               color: o.done ? kPhoneGreen : kPhonePanelSoft,
               borderRadius: BorderRadius.circular(6),
               border: Border.all(
-                color: o.done ? kPhoneGreen : Colors.white.withValues(alpha: 0.15),
+                color: o.done
+                    ? kPhoneGreen
+                    : Colors.white.withValues(alpha: 0.15),
               ),
             ),
             child: Center(
@@ -357,33 +406,105 @@ class _QuestCard extends StatelessWidget {
               ),
             ),
           ),
+          if (o.count > 1 || !o.done) ...[
+            const SizedBox(width: 8),
+            Text(
+              '$progress/${o.count}',
+              style: TextStyle(
+                color: o.done ? kPhoneGreen : kPhoneMuted,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _actionButton(BuildContext context) {
-    final label = switch (quest.status) {
-      QuestStatus.available => 'Accept Mission',
-      QuestStatus.active => 'In Progress',
-      QuestStatus.completed => 'Claim Reward',
-      QuestStatus.failed => 'Failed',
-      QuestStatus.locked => 'Locked',
-    };
-    final enabled = quest.status == QuestStatus.available;
-    return SizedBox(
-      width: double.infinity,
-      child: PhoneButton(
-        label: label,
-        onPressed: enabled ? onStart : null,
-        color: enabled ? statusColor : kPhonePanelSoft,
-        enabled: enabled,
-      ),
-    );
+  Widget _footer() {
+    switch (quest.status) {
+      case QuestStatus.available:
+        return PhoneButton(
+          label: 'Accept Mission',
+          icon: Icons.flag_rounded,
+          onPressed: onStart,
+          color: _statusColor,
+          enabled: true,
+        );
+      case QuestStatus.active:
+        return Row(
+          children: [
+            const Icon(Icons.play_circle_rounded, size: 15, color: _cActive),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                'In progress. Finish the steps above.',
+                style: TextStyle(
+                  color: kPhoneMuted.withValues(alpha: 0.95),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        );
+      case QuestStatus.completed:
+        return Row(
+          children: [
+            const Icon(
+              Icons.check_circle_rounded,
+              size: 15,
+              color: kPhoneGreen,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                quest.rewardMoney > 0
+                    ? 'Completed. Reward ₱${quest.rewardMoney} paid.'
+                    : 'Completed. Reward paid.',
+                style: const TextStyle(
+                  color: kPhoneGreen,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        );
+      case QuestStatus.failed:
+        return const Text(
+          'This mission failed.',
+          style: TextStyle(color: _cFailed, fontSize: 11),
+        );
+      case QuestStatus.locked:
+        final need = quest.requiresCompleted;
+        final got = gs.completedQuestCount;
+        return Row(
+          children: [
+            const Icon(Icons.lock_rounded, size: 15, color: _cLocked),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                need > 0
+                    ? 'Unlocks after you complete $need quests ($got/$need).'
+                    : 'Locked for now.',
+                style: TextStyle(
+                  color: kPhoneMuted.withValues(alpha: 0.95),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final tier = quest.tier;
+    final hasTier = tier != null && tier.isNotEmpty;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
@@ -408,16 +529,22 @@ class _QuestCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4.5,
+                ),
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.16),
+                  color: _statusColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: statusColor.withValues(alpha: 0.5), width: 1),
+                  border: Border.all(
+                    color: _statusColor.withValues(alpha: 0.5),
+                    width: 1,
+                  ),
                 ),
                 child: Text(
                   _questStatusLabel(quest.status),
                   style: TextStyle(
-                    color: statusColor,
+                    color: _statusColor,
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
                   ),
@@ -428,24 +555,26 @@ class _QuestCard extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              const Icon(Icons.person_rounded, size: 14, color: kPhoneMuted),
-              const SizedBox(width: 7),
               Expanded(
-                child: Text(
-                  'Given by ${_npcName}',
-                  style: TextStyle(
-                    color: kPhoneMuted.withValues(alpha: 0.9),
-                    fontSize: 10.5,
-                  ),
+                child: Wrap(
+                  spacing: 7,
+                  runSpacing: 5,
+                  children: [
+                    _chip(_buildingName, kPhoneBlue),
+                    if (hasTier) _chip(_tierLabel(tier), _tierColor(tier)),
+                  ],
                 ),
               ),
               if (quest.rewardMoney > 0) ...[
                 const SizedBox(width: 7),
-                _chip('₱${quest.rewardMoney}', _cAvailable),
+                _chip('₱${quest.rewardMoney}', _cCompleted),
               ],
               if (quest.rewardRelationship > 0) ...[
                 const SizedBox(width: 7),
-                _chip('+${quest.rewardRelationship} ${_npcName}', _cCompleted),
+                _chip(
+                  '+${quest.rewardRelationship} ${_npcName()}',
+                  _cCompleted,
+                ),
               ],
             ],
           ),
@@ -458,41 +587,39 @@ class _QuestCard extends StatelessWidget {
               height: 1.5,
             ),
           ),
-          if (quest.status == QuestStatus.locked && _requirementChips().isNotEmpty) ...[
-            const SizedBox(height: 11),
-            Text(
-              'Unlocks when:',
-              style: TextStyle(color: kPhoneMuted, fontSize: 10, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 7,
-              runSpacing: 6,
-              children: _requirementChips(),
-            ),
-          ],
           const SizedBox(height: 11),
           Row(
             children: [
               Text(
-                'Objectives',
-                style: TextStyle(color: kPhoneMuted, fontSize: 10, fontWeight: FontWeight.w700),
+                'Steps',
+                style: TextStyle(
+                  color: kPhoneMuted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Spacer(),
               Text(
                 '$_doneCount/${quest.objectives.length}',
-                style: TextStyle(color: kPhoneMuted.withValues(alpha: 0.8), fontSize: 10),
+                style: TextStyle(
+                  color: kPhoneMuted.withValues(alpha: 0.8),
+                  fontSize: 10,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          ...quest.objectives.map((o) => _objectiveRow(o)),
+          ...quest.objectives.map(_objectiveRow),
           const SizedBox(height: 11),
-          _actionButton(context),
+          _footer(),
         ],
       ),
     );
   }
-}
 
-// ===== QUESTS DONE =====
+  String _npcName() {
+    final npcId = quest.npcId;
+    if (npcId.isEmpty) return 'Friend';
+    return gs.npcs[npcId]?.name ?? 'Friend';
+  }
+}
