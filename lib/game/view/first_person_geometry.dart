@@ -505,6 +505,16 @@ List<(double, double, double)> _addWall3(
   final spans = <(double, double, double)>[];
   double wx(double u) => face.ax + ux * u;
   double wy(double u) => face.ay + uy * u;
+  // Trim bands are batched per face (3 draw items instead of 3 per chunk).
+  final corniceQuads = <(List<_P3>, Color)>[];
+  final lipQuads = <(List<_P3>, Color)>[];
+  final plinthQuads = <(List<_P3>, Color)>[];
+  List<_P3> band(double c0, double c1, double za, double zb) => [
+    (wx(c0), wy(c0), za),
+    (wx(c1), wy(c1), za),
+    (wx(c1), wy(c1), zb),
+    (wx(c0), wy(c0), zb),
+  ];
 
   for (var i = 0; i < chunks; i++) {
     final c0 = a + span * i / chunks;
@@ -537,49 +547,62 @@ List<(double, double, double)> _addWall3(
       }
     }
     if (showCornice) {
-      _addWallQuad(
-        items,
-        f,
-        face,
-        c0,
-        c1,
-        z1 - corniceH,
-        z1,
+      corniceQuads.add((
+        band(c0, c1, z1 - corniceH, z1),
         _shaded(cornice, shade),
-        bias: 0.04 + depthBias,
-        sortDepth: chunkDepth,
-        fogDepth: fogDepth,
-      );
+      ));
       // A thin bright lip under the cornice reads as a beveled overhang.
       if (fogDepth < 1100) {
-        _addWallQuad(
-          items,
-          f,
-          face,
-          c0,
-          c1,
-          z1 - corniceH,
-          z1 - corniceH + math.min(2.2, corniceH * 0.35),
+        lipQuads.add((
+          band(
+            c0,
+            c1,
+            z1 - corniceH,
+            z1 - corniceH + math.min(2.2, corniceH * 0.35),
+          ),
           _tone(_shaded(cornice, shade), 0.25),
-          bias: 0.05 + depthBias,
-          sortDepth: chunkDepth,
-          fogDepth: fogDepth,
-        );
+        ));
       }
     }
     if (showPlinth) {
-      _addWallQuad(
+      plinthQuads.add((
+        band(c0, c1, z0, math.min(z1, z0 + plinthH)),
+        _shaded(plinth, shade),
+      ));
+    }
+  }
+  if (corniceQuads.isNotEmpty || lipQuads.isNotEmpty || plinthQuads.isNotEmpty) {
+    // Use the farthest chunk depth so the face trim still sits behind every
+    // object standing in front of the wall.
+    var trimDepth = fogDepth;
+    for (final s in spans) {
+      if (s.$3 > trimDepth) trimDepth = s.$3;
+    }
+    if (corniceQuads.isNotEmpty) {
+      _addPolyBatch(
         items,
         f,
-        face,
-        c0,
-        c1,
-        z0,
-        math.min(z1, z0 + plinthH),
-        _shaded(plinth, shade),
+        corniceQuads,
+        sortDepth: trimDepth,
         bias: 0.04 + depthBias,
-        sortDepth: chunkDepth,
-        fogDepth: fogDepth,
+      );
+    }
+    if (lipQuads.isNotEmpty) {
+      _addPolyBatch(
+        items,
+        f,
+        lipQuads,
+        sortDepth: trimDepth,
+        bias: 0.05 + depthBias,
+      );
+    }
+    if (plinthQuads.isNotEmpty) {
+      _addPolyBatch(
+        items,
+        f,
+        plinthQuads,
+        sortDepth: trimDepth,
+        bias: 0.04 + depthBias,
       );
     }
   }

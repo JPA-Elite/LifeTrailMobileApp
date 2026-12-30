@@ -500,8 +500,17 @@ void _paintLiveDoorway(
   final bx = oy;
   final by = -ox;
   final eye = f.cam;
-  final dx = eye.x - cx;
-  final dy = eye.y - layout.height;
+  // Scale the room onto the real lot footprint and keep the outdoor camera
+  // in the back part of the building. Without this the camera lands in the
+  // street or nearby lots, and people and cars passing by sit right on the
+  // lens and look huge through the doorway.
+  final sx = loc.w / layout.width;
+  final sy = loc.h / layout.height;
+  final dx =
+      ((eye.x - cx) * sx).clamp(-loc.w * 0.35, loc.w * 0.35).toDouble();
+  final dy = ((eye.y - layout.height) * sy)
+      .clamp(-loc.h.toDouble(), -loc.h * 0.45)
+      .toDouble();
   final tx = loc.doorX + ox * dy + bx * dx;
   final ty = loc.doorY + oy * dy + by * dx;
   final tfx = ox * eye.fy + bx * eye.fx;
@@ -877,6 +886,7 @@ void _addInteriorWalls(
       plinth: trim,
       plinthH: 14,
       finish: finish,
+      chunk: 64,
       panels: [
         ..._interiorWallPanels(
           wall: 'back',
@@ -906,6 +916,7 @@ void _addInteriorWalls(
       plinth: trim,
       plinthH: 14,
       finish: finish,
+      chunk: 64,
       panels: [
         ..._interiorWallPanels(
           wall: 'left',
@@ -934,6 +945,7 @@ void _addInteriorWalls(
       plinth: trim,
       plinthH: 14,
       finish: finish,
+      chunk: 64,
       panels: [
         ..._interiorWallPanels(
           wall: 'right',
@@ -974,6 +986,7 @@ void _addInteriorWalls(
       plinth: trim,
       plinthH: 14,
       finish: finish,
+      chunk: 64,
       uEnd: (cx - doorHalf).toDouble(),
       panels: [...frontDecor, rail],
     );
@@ -989,6 +1002,7 @@ void _addInteriorWalls(
       plinth: trim,
       plinthH: 14,
       finish: finish,
+      chunk: 64,
       uStart: (cx + doorHalf).toDouble(),
       panels: [...frontDecor, rail],
     );
@@ -1904,21 +1918,20 @@ double _addHomeBed(List<_Item> items, _Frame f, Rect rect) {
       bias: innerNear ? farBias : nearBias,
     );
 
-    // Plank lines on both faces.
+    // Plank lines on both faces, one batch per face to keep draw items low.
     const planks = 6;
     for (final inner in const [true, false]) {
       final s = inner ? s1 : s0;
       final off = inner ? 0.3 : -0.3;
       final faceBias = (inner == innerNear) ? nearBias : farBias;
+      final lines = <(List<_P3>, Color)>[];
       for (var i = 1; i < planks; i++) {
         final u = i / planks;
         final t = t0 + (t1 - t0) * u;
         final zTop = topAt(u) - 1.6;
         final zBot = baseZ + 2.0;
         if (zTop <= zBot) continue;
-        _addWorldPoly(
-          items,
-          f,
+        lines.add((
           [
             wp(s + off, t - 0.45, zBot),
             wp(s + off, t + 0.45, zBot),
@@ -1926,9 +1939,15 @@ double _addHomeBed(List<_Item> items, _Frame f, Rect rect) {
             wp(s + off, t - 0.45, zTop),
           ],
           inner ? woodDark : woodDeep,
-          bias: faceBias + 0.008,
-        );
+        ));
       }
+      _addPolyBatch(
+        items,
+        f,
+        lines,
+        sortDepth: f.objectDepth!,
+        bias: faceBias + 0.008,
+      );
     }
 
     // Lighter top rim following the arch.
@@ -1971,20 +1990,6 @@ double _addHomeBed(List<_Item> items, _Frame f, Rect rect) {
     bias: headNear ? 0.05 : 0.10,
   );
 
-  // Low frame rail under the mattress. It stays inside the sheet drape, so
-  // the wood base does not show on the long sides.
-  block(
-    12,
-    len - 16,
-    -hw + 10,
-    hw - 10,
-    0,
-    12,
-    woodDark,
-    plinth: woodDeep,
-    plinthH: 5,
-    bias: 0.07,
-  );
   // Mattress in a white sheet. The sheet hangs down to the floor over the
   // full footprint, so it hides the frame rail and the post feet.
   block(
