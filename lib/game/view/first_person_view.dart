@@ -2138,7 +2138,8 @@ List<_GroundSpec> _buildTownGround() {
   const dashLength = 90.0;
   const gap = 70.0;
   for (final top in kHighwayTops) {
-    final bottom = top + kHighwayHeight;
+    final asphaltTop = top - kHighwayWiden;
+    final bottom = top + kHighwayHeight + kHighwayWiden;
     final centreY = top + kHighwayHeight / 2;
     for (var x = 40.0; x < kWorldWidth - dashLength; x += dashLength + gap) {
       out.add(
@@ -2149,7 +2150,7 @@ List<_GroundSpec> _buildTownGround() {
         ),
       );
     }
-    for (final y in [top + 12, bottom - 20]) {
+    for (final y in [asphaltTop + 12, bottom - 20]) {
       out.add(
         _GroundSpec(Rect.fromLTWH(0, y, kWorldWidth, 6), shoulderColor, 101),
       );
@@ -2158,7 +2159,12 @@ List<_GroundSpec> _buildTownGround() {
       for (var x = left + 14; x < left + kCrossStreetWidth - 14; x += 34) {
         out.add(
           _GroundSpec(
-            Rect.fromLTWH(x, top + 6, 20, kHighwayHeight - 12),
+            Rect.fromLTWH(
+            x,
+            asphaltTop + 6,
+            20,
+            kHighwayHeight + kHighwayWiden * 2 - 12,
+          ),
             dashColor,
             103,
           ),

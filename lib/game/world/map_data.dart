@@ -9,8 +9,11 @@ const double kWorldHeight = 3000;
 // --- Highways -------------------------------------------------------------
 
 /// Five parallel town bands, each split by its own east-west highway.
-/// Each highway is 200px wide (25% wider than the earlier 160px road).
+/// Each highway is 200px wide at its core. The drawn asphalt grows by
+/// [kHighwayWiden] on each side into the sidewalk, so the road looks wider
+/// in both views while the outer corridor and its centre stay the same.
 const double kHighwayHeight = 200;
+const double kHighwayWiden = 16;
 const double kSidewalkHeight = 46;
 const List<double> kHighwayTops = [380, 1000, 1655, 2295];
 
@@ -126,23 +129,23 @@ List<TownStrip> buildTownRoads() => [
   for (final top in kHighwayTops) ...[
     TownStrip(
       x: 0,
-      y: top,
+      y: top - kHighwayWiden,
       w: kWorldWidth,
-      h: kHighwayHeight,
+      h: kHighwayHeight + kHighwayWiden * 2,
       color: 0xFF4A4A4A,
     ),
     TownStrip(
       x: 0,
       y: top - kSidewalkHeight,
       w: kWorldWidth,
-      h: kSidewalkHeight,
+      h: kSidewalkHeight - kHighwayWiden,
       color: 0xFFC9C4B8,
     ),
     TownStrip(
       x: 0,
-      y: top + kHighwayHeight,
+      y: top + kHighwayHeight + kHighwayWiden,
       w: kWorldWidth,
-      h: kSidewalkHeight,
+      h: kSidewalkHeight - kHighwayWiden,
       color: 0xFFC9C4B8,
     ),
   ],
