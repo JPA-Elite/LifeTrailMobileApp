@@ -295,7 +295,7 @@ class ExitDoor extends PositionComponent implements Interactable {
   );
 
   @override
-  Future<void> onInteract(LifeInteractContext ctx) => ctx.exitLocation();
+  Future<void> onInteract(LifeInteractContext ctx) async => ctx.exitLocation();
 
   @override
   void render(Canvas canvas) {

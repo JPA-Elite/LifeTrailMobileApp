@@ -52,491 +52,153 @@ double _propHeight(InteriorProp p) {
   return 34;
 }
 
-Color _outsideGlow(DayPeriod period) => switch (period) {
-  DayPeriod.morning => const Color(0xFFEAF3FF),
-  DayPeriod.afternoon => const Color(0xFFD6ECFF),
-  DayPeriod.evening => const Color(0xFFFFB27A),
-  DayPeriod.night => const Color(0xFF2A3566),
+/// Door assembly rectangle (in pixels) inside each building's front facade
+/// picture `assets/images/facades/<id>_front.png`. The interior exit door
+/// uses this crop so it has the same colour and design as the outside door.
+const Map<String, (double, double, double, double)> _facadeDoorRects = {
+  'home': (631, 215, 759, 508),
+  'repair': (664, 291, 782, 529),
+  'bookstore': (612, 424, 769, 609),
+  'supermarket': (613, 321, 820, 556),
+  'pizzahut': (636, 349, 827, 612),
+  'hospital': (575, 380, 730, 515),
+  'restaurant': (592, 307, 755, 590),
+  'laundry': (635, 305, 823, 562),
+  'school': (700, 435, 812, 578),
+  'church': (632, 397, 848, 626),
+  'workplace': (686, 323, 872, 610),
+  'bank': (688, 272, 842, 608),
+  'mall': (649, 452, 824, 566),
+  'police': (560, 419, 722, 572),
+  'computer': (618, 435, 774, 611),
+  'hotel': (645, 458, 817, 636),
 };
 
-/// Applies the day period tint to an outdoor colour seen through a doorway.
-Color _doorwayTone(Color c, DayPeriod period) => switch (period) {
-  DayPeriod.night => Color.lerp(c, const Color(0xFF141C38), 0.58)!,
-  DayPeriod.evening => Color.lerp(c, const Color(0xFFC06A3C), 0.18)!,
-  DayPeriod.morning => Color.lerp(c, const Color(0xFFEAF3FF), 0.05)!,
-  DayPeriod.afternoon => c,
-};
-
-/// Paints what is outside the exit door as a perspective street scene on the
-/// doorway plane. The scene is built from the town map data around each
-/// building's real doorway (road, trees, lamps and other lots), so every
-/// building shows its own surroundings instead of a flat colour.
-void _addDoorwayView(
+/// Paints the building exit as a closed door in the doorway opening. Every
+/// interior keeps its exit shut; tapping the door or pushing into it asks
+/// the player to confirm before leaving.
+void _addClosedDoor(
   List<_Item> items,
   _Frame f,
   _Face front,
   InteriorLayout layout,
+  InteriorTheme theme,
   double cx,
   double doorHalf,
   double doorH,
   double frontFog,
 ) {
-  final period = f.period;
-  final night = period == DayPeriod.night;
+  final shade = _faceShade(front);
   final xL = cx - doorHalf;
   final xR = cx + doorHalf;
-  final wallY = front.ay - 0.02;
-  const eye = 62.0;
-  const viewDist = 160.0;
-
-  void quad(
-    double x0,
-    double x1,
-    double z0,
-    double z1,
-    Color color,
-    double bias,
-  ) {
-    final a = x0.clamp(xL, xR).toDouble();
-    final b = x1.clamp(xL, xR).toDouble();
-    final c = z0.clamp(0.0, doorH).toDouble();
-    final d = z1.clamp(0.0, doorH).toDouble();
-    if (b <= a + 0.05 || d <= c + 0.05) return;
+  // Use the painted outside door when its facade picture is ready, so the
+  // exit looks exactly like the building entrance seen from the street.
+  final facade = _assetImage('facades/${layout.id}_front.png');
+  final rect = _facadeDoorRects[layout.id];
+  if (facade != null &&
+      rect != null &&
+      facade.width > 0 &&
+      facade.height > 0 &&
+      front.length > 0.001) {
+    final (px0, py0, px1, py1) = rect;
+    final u0 = (px0 / facade.width).clamp(0.0, 1.0).toDouble();
+    final u1 = (px1 / facade.width).clamp(0.0, 1.0).toDouble();
+    final v0 = (py0 / facade.height).clamp(0.0, 1.0).toDouble();
+    final v1 = (py1 / facade.height).clamp(0.0, 1.0).toDouble();
+    final cam = f.cam;
+    final ux = (front.bx - front.ax) / front.length;
+    final uy = (front.by - front.ay) / front.length;
+    double wx(double u) => front.ax + ux * u;
+    double wy(double u) => front.ay + uy * u;
+    final vs = [
+      cam.toCam(wx(xL), wy(xL), 0),
+      cam.toCam(wx(xR), wy(xR), 0),
+      cam.toCam(wx(xR), wy(xR), doorH),
+      cam.toCam(wx(xL), wy(xL), doorH),
+    ];
+    // Looking at the front wall from inside flips left and right, so mirror
+    // the crop: the door keeps the same look as it has from the street.
+    final uvs = [
+      Offset(u1, v1),
+      Offset(u0, v1),
+      Offset(u0, v0),
+      Offset(u1, v0),
+    ];
+    final darken = ((1 - shade) * 1.15).clamp(0.0, 0.4).toDouble();
+    if (_addTexturedQuad(
+      items,
+      f,
+      vs,
+      uvs,
+      facade,
+      darken: darken,
+      sortDepth: frontFog,
+      depthBias: 0.03,
+    )) {
+      return;
+    }
+  }
+  final trim = Color(layout.trimColor);
+  final wood = _mix(
+    _mix(trim, const Color(0xFF6E4B2E), 0.55),
+    const Color(0xFF3A2616),
+    0.25,
+  );
+  final leaf = _shaded(wood, shade);
+  final leafLight = _shaded(_mix(wood, Colors.white, 0.10), shade);
+  final leafDark = _shaded(_mix(wood, Colors.black, 0.28), shade);
+  void q(double u0, double u1, double z0, double z1, Color c, double bias) {
     _addWallQuad(
       items,
       f,
       front,
-      a,
-      b,
+      u0,
+      u1,
+      z0,
+      z1,
       c,
-      d,
-      color,
       bias: bias,
       sortDepth: frontFog,
       fogDepth: frontFog,
     );
   }
 
-  /// Clamped polygon on the doorway plane (door coordinates u across, z up).
-  void poly(List<(double, double)> pts, Color color, double bias) {
-    if (pts.length < 3) return;
-    final world = <(double, double, double)>[
-      for (final p in pts)
-        (
-          p.$1.clamp(xL, xR).toDouble(),
-          wallY,
-          p.$2.clamp(0.0, doorH).toDouble(),
-        ),
-    ];
-    _addWorldPoly(
-      items,
-      f,
-      world,
-      color,
-      bias: bias,
-      sortDepth: frontFog,
-      fog: false,
-    );
-  }
+  // Door leaf fills the opening.
+  q(xL, xR, 0, doorH, leaf, 0.03);
+  // Dark gaps at the edges so the leaf reads apart from the casing.
+  q(xL, xL + 2.2, 0, doorH, leafDark, 0.031);
+  q(xR - 2.2, xR, 0, doorH, leafDark, 0.031);
+  q(xL, xR, doorH - 2.2, doorH, leafDark, 0.031);
+  q(xL, xR, 0, 3.0, leafDark, 0.031);
 
-  // Fall back to the old sky tint when a room has no town lot (tests).
-  final loc = _doorwayTownLocation(layout.id);
-  if (loc == null) {
-    quad(xL, xR, 0, doorH, _outsideGlow(period), 0.04);
-    return;
-  }
-  final doorX = loc.doorX;
-  final doorY = loc.doorY;
-  final ox = loc.doorOutX;
-  final oy = loc.doorOutY;
-  final rx = -oy;
-  final ry = ox;
-  double fwdOf(double x, double y) => (x - doorX) * ox + (y - doorY) * oy;
-  double latOf(double x, double y) => (x - doorX) * rx + (y - doorY) * ry;
-  double kAt(double fwd) => viewDist / (viewDist + fwd);
-  double zAt(double worldZ, double fwd) => eye + (worldZ - eye) * kAt(fwd);
-
-  // --- Sky backdrop (vertical bands from horizon glow to zenith). ----------
-  final skyTop = f.skyTop;
-  final skyLow = f.skyHorizon;
-  const skyBands = 14;
-  for (var i = 0; i < skyBands; i++) {
-    final t0 = i / skyBands;
-    final t1 = (i + 1) / skyBands;
-    final c = Color.lerp(skyLow, skyTop, ((t0 + t1) * 0.5).clamp(0.0, 1.0))!;
-    quad(xL, xR, doorH * t0, doorH * t1, c, 0.001 + i * 0.00002);
-  }
-  // Stars and a moon on clear nights.
-  if (night) {
-    final clearSky =
-        f.weather == TownWeather.sunny ||
-        f.weather == TownWeather.windy ||
-        f.weather == TownWeather.spring;
-    if (clearSky) {
-      for (var i = 0; i < 16; i++) {
-        final sx = xL + doorHalf * 2 * ((i * 47 + 13) % 97) / 97;
-        final sz = 63.5 + ((i * 29 + 7) % 53) / 53 * (doorH - 67);
-        final twinkle = 0.55 + 0.45 * math.sin(f.time * 1.7 + i * 1.9);
-        quad(
-          sx,
-          sx + 0.9,
-          sz,
-          sz + 0.9,
-          Colors.white.withValues(alpha: 0.75 * twinkle),
-          0.002,
-        );
-      }
-      final moon = <(double, double)>[];
-      final mcx = cx + doorHalf * 0.42;
-      const mcz = 80.0;
-      for (var i = 0; i < 12; i++) {
-        final a = i * 2 * math.pi / 12;
-        moon.add((mcx + math.cos(a) * 4.6, mcz + math.sin(a) * 4.6));
-      }
-      poly(moon, const Color(0xFFF4F0D4), 0.0025);
-    }
-  }
-
-  // --- Ground: grass, sidewalk and road strips sampled from the town. -----
-  const grass = Color(0xFF6FA35A);
-  Color surfaceAt(double x, double y) {
-    for (final s in buildTownRoads()) {
-      if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) {
-        return Color(s.color);
-      }
-    }
-    return grass;
-  }
-
-  final groundSteps = [
-    0.0,
-    10.0,
-    22.0,
-    40.0,
-    64.0,
-    98.0,
-    145.0,
-    215.0,
-    320.0,
-    470.0,
-    680.0,
+  // Recessed panels: two low, two mid, one tall upper panel.
+  final u0 = xL + 4.5;
+  final u1 = xR - 4.5;
+  final uw = u1 - u0;
+  final panels = <(double, double, double, double)>[
+    (0.0, 0.46, 5.0, 21.0),
+    (0.54, 1.0, 5.0, 21.0),
+    (0.0, 0.46, 24.0, 47.0),
+    (0.54, 1.0, 24.0, 47.0),
+    (0.0, 1.0, 50.5, 82.5),
   ];
-  for (var i = 0; i + 1 < groundSteps.length; i++) {
-    final f0 = groundSteps[i];
-    final f1 = groundSteps[i + 1];
-    final mid = (f0 + f1) * 0.5;
-    final surf = surfaceAt(doorX + ox * mid, doorY + oy * mid);
-    final z0 = zAt(0, f0);
-    final z1 = zAt(0, f1);
-    quad(xL, xR, z0, z1, _doorwayTone(surf, period), 0.003 + i * 0.00004);
-    // Dashed lane marks on asphalt.
-    final grey = (surf.r - surf.g).abs() < 0.03 && surf.r < 0.45;
-    if (grey && f1 - f0 > 12) {
-      final zc = (z0 + z1) * 0.5;
-      quad(
-        xL + doorHalf * 0.8,
-        xR - doorHalf * 0.8,
-        zc,
-        zc + 0.8,
-        const Color(0xFFE0D6A4).withValues(alpha: 0.55),
-        0.0038,
-      );
-    }
-  }
-  // Horizon haze line just above the far ground.
-  quad(
-    xL,
-    xR,
-    zAt(0, 680) - 0.4,
-    zAt(0, 680) + 2.0,
-    skyLow.withValues(alpha: 0.5),
-    0.0042,
-  );
-
-  // --- Buildings, trees and lamps beyond the door, far first. -------------
-  final layers = <(double, void Function(double bias))>[];
-  for (final lot in buildTownLocations()) {
-    if (lot.id == layout.id) continue;
-    final corners = <(double, double)>[
-      (lot.x, lot.y),
-      (lot.x + lot.w, lot.y),
-      (lot.x, lot.y + lot.h),
-      (lot.x + lot.w, lot.y + lot.h),
-    ];
-    var latMin = double.infinity, latMax = -double.infinity;
-    var fwdMin = double.infinity, fwdMax = -double.infinity;
-    for (final q in corners) {
-      final fw = fwdOf(q.$1, q.$2);
-      final la = latOf(q.$1, q.$2);
-      if (fw < fwdMin) fwdMin = fw;
-      if (fw > fwdMax) fwdMax = fw;
-      if (la < latMin) latMin = la;
-      if (la > latMax) latMax = la;
-    }
-    if (fwdMax <= 10) continue;
-    final nearF = math.max(fwdMin, 12.0).toDouble();
-    final centerF = fwdOf(lot.x + lot.w / 2, lot.y + lot.h / 2);
-    if (centerF < 18 && (latMax - latMin) > 300) continue;
-    final k = kAt(nearF);
-    final x0 = cx + latMin * k;
-    final x1 = cx + latMax * k;
-    if (x1 < xL - 2 || x0 > xR + 2) continue;
-    final halfView = doorHalf * (viewDist + nearF) / viewDist;
-    if (latMax < -halfView || latMin > halfView) continue;
-    final baseColor = Color(lot.color);
-    final body = _doorwayTone(baseColor, period);
-    final roof = _doorwayTone(_tone(baseColor, -0.32), period);
-    final trim = _doorwayTone(_tone(baseColor, 0.28), period);
-    final bottom = zAt(0, nearF);
-    final top = zAt(112, nearF);
-    final seed = lot.id.codeUnits.fold<int>(0, (a, b) => (a * 33 + b) & 0xffff);
-    layers.add((
-      nearF,
-      (bias) {
-        quad(x0, x1, bottom, top, body, bias);
-        // Roof cap and base strip give the facade depth.
-        quad(x0, x1, top - 4, top, roof, bias + 0.0003);
-        quad(
-          x0,
-          x1,
-          bottom,
-          bottom + 3,
-          _doorwayTone(const Color(0xFFB8B2A4), period),
-          bias + 0.0003,
-        );
-        // Window grid: warm at night, pale glass by day.
-        final cols = ((x1 - x0) / 8).floor().clamp(2, 6);
-        final rows = ((top - bottom) / 9).floor().clamp(1, 3);
-        final gw = (x1 - x0) * 0.72 / cols;
-        final gh = (top - bottom) * 0.46 / rows;
-        for (var r = 0; r < rows; r++) {
-          for (var c = 0; c < cols; c++) {
-            final wx = x0 + (x1 - x0) * 0.14 + c * gw * 1.38;
-            final wz = bottom + (top - bottom) * 0.34 + r * gh * 1.5;
-            final lit = night && ((seed + r * 7 + c * 13) % 5) < 3;
-            final wc = lit
-                ? const Color(0xFFFFD97A)
-                : _doorwayTone(const Color(0xFF9DC6E0), period);
-            quad(wx, wx + gw * 0.8, wz, wz + gh, wc, bias + 0.0006);
-          }
-        }
-        // Entry door at the centre of the ground floor.
-        final dw = (x1 - x0) * 0.14;
-        final dh = (top - bottom) * 0.22;
-        if (dw > 1.5 && dh > 2.0) {
-          quad(
-            (x0 + x1) / 2 - dw / 2,
-            (x0 + x1) / 2 + dw / 2,
-            bottom + 3,
-            bottom + 3 + dh,
-            trim,
-            bias + 0.0007,
-          );
-        }
-      },
-    ));
+  for (final p in panels) {
+    final a = u0 + uw * p.$1;
+    final b = u0 + uw * p.$2;
+    final c = p.$3;
+    final d = p.$4;
+    q(a, b, c, d, leafDark, 0.033);
+    q(a + 1.6, b - 1.6, c + 1.6, d - 1.6, leaf, 0.034);
+    q(a + 1.6, b - 1.6, c + 1.6, d - 4.4, leafLight, 0.035);
   }
 
-  // Street trees and lamps around this doorway.
-  for (final d in buildTownDecorations()) {
-    if (d.kind != 'tree' && d.kind != 'lamp') continue;
-    final fw = fwdOf(d.x, d.y);
-    if (fw < 5 || fw > 620) continue;
-    final la = latOf(d.x, d.y);
-    final halfView = doorHalf * (viewDist + fw) / viewDist;
-    if (la.abs() > halfView * 1.08) continue;
-    final k = kAt(fw);
-    final x = cx + la * k;
-    final groundZ = zAt(0, fw);
-    if (d.kind == 'tree') {
-      final crownZ = zAt(d.size * 0.58, fw);
-      final r = d.size * 0.40 * k;
-      if (r < 0.8) continue;
-      final leaf = _doorwayTone(const Color(0xFF3F7D3A), period);
-      final leafLight = _doorwayTone(const Color(0xFF5FA34E), period);
-      final trunk = _doorwayTone(const Color(0xFF6B4E35), period);
-      layers.add((
-        fw,
-        (bias) {
-          quad(x - r * 0.16, x + r * 0.16, groundZ, crownZ, trunk, bias);
-          final pts = <(double, double)>[];
-          for (var i = 0; i < 9; i++) {
-            final a = i * 2 * math.pi / 9;
-            pts.add((x + math.cos(a) * r, crownZ + math.sin(a) * r * 0.92));
-          }
-          poly(pts, leaf, bias + 0.0003);
-          final lightPts = <(double, double)>[];
-          for (var i = 0; i < 7; i++) {
-            final a = i * 2 * math.pi / 7;
-            lightPts.add((
-              x - r * 0.18 + math.cos(a) * r * 0.62,
-              crownZ + r * 0.22 + math.sin(a) * r * 0.52,
-            ));
-          }
-          poly(lightPts, leafLight, bias + 0.0006);
-        },
-      ));
-    } else {
-      final poleTop = zAt(92, fw);
-      final pole = _doorwayTone(const Color(0xFF4A4F55), period);
-      final pw = math.max(0.55, 1.4 * k);
-      final glowR = 12.0 * k;
-      final lampOn = night || period == DayPeriod.evening;
-      layers.add((
-        fw,
-        (bias) {
-          quad(x - pw, x + pw, groundZ, poleTop, pole, bias);
-          // Cross arm and lamp head.
-          quad(
-            x - glowR * 0.5,
-            x + glowR * 0.5,
-            poleTop - 1.2,
-            poleTop,
-            pole,
-            bias + 0.0003,
-          );
-          final headCx = x;
-          final headCz = poleTop - 1.6;
-          final headR = math.max(1.1, 3.0 * k);
-          quad(
-            headCx - headR,
-            headCx + headR,
-            headCz - headR * 0.5,
-            headCz + headR * 0.5,
-            lampOn ? const Color(0xFFFFE6A0) : const Color(0xFFD8DCE0),
-            bias + 0.0006,
-          );
-          if (lampOn) {
-            final pts = <(double, double)>[];
-            for (var i = 0; i < 10; i++) {
-              final a = i * 2 * math.pi / 10;
-              pts.add((
-                headCx + math.cos(a) * glowR * 0.85,
-                headCz + math.sin(a) * glowR * 0.85,
-              ));
-            }
-            poly(
-              pts,
-              const Color(0xFFFFE6A0).withValues(alpha: night ? 0.30 : 0.18),
-              bias + 0.0004,
-            );
-          }
-        },
-      ));
-    }
-  }
-
-  // Draw far features first with lower bias, near features on top.
-  layers.sort((a, b) => b.$1.compareTo(a.$1));
-  var bias = 0.0045;
-  for (final layer in layers) {
-    layer.$2(bias);
-    bias = math.min(0.036, bias + 0.0006);
-  }
-
-  // Subtle framing shade at the bottom corners so the opening reads as a
-  // deep doorway and the outside feels farther away.
-  quad(
-    xL,
-    xL + doorHalf * 0.16,
-    0,
-    doorH * 0.32,
-    _withAlpha(const Color(0xFF1A1410), 0.10),
-    0.037,
-  );
-  quad(
-    xR - doorHalf * 0.16,
-    xR,
-    0,
-    doorH * 0.32,
-    _withAlpha(const Color(0xFF1A1410), 0.10),
-    0.037,
-  );
-}
-
-/// The town lot that the room [id] belongs to, or null when there is none.
-LocationModel? _doorwayTownLocation(String id) {
-  for (final l in buildTownLocations()) {
-    if (l.id == id) return l;
-  }
-  return null;
-}
-
-/// Paints the real town view through the exit doorway. The outdoor
-/// first-person renderer runs with a camera at the player's eye mapped
-/// into town coordinates and clipped to the doorway opening. The player
-/// sees the actual street outside this building (road, trees, other lots,
-/// traffic and people) instead of a painted picture, and the view shifts
-/// with the player's position and look direction.
-void _paintLiveDoorway(
-  Canvas canvas,
-  _Frame f,
-  InteriorLayout layout,
-  TownWorld town,
-) {
-  final loc = _doorwayTownLocation(layout.id);
-  if (loc == null) return;
-  const thick = InteriorWorld.wallThickness;
-  final cx = layout.width / 2;
-  final wallY = layout.height - thick;
-  const doorH = 88.0;
-  final doorHalf = layout.doorWidth / 2;
-  // Only paint when the room's front wall faces the camera.
-  final front = _Face(0, wallY, layout.width, wallY, 0, -1);
-  if (!front.faces(f.cam)) return;
-  final vs = [
-    f.cam.toCam(cx - doorHalf, wallY, 0),
-    f.cam.toCam(cx + doorHalf, wallY, 0),
-    f.cam.toCam(cx + doorHalf, wallY, doorH),
-    f.cam.toCam(cx - doorHalf, wallY, doorH),
-  ];
-  final pts = _projectPoly(f.cam, vs);
-  if (pts == null || !_onScreen(pts, f.screen)) return;
-  // Map the interior eye onto the town around this building's real door:
-  // the room's outer front wall sits on the door line, and the room's
-  // outward (+y) direction points to the street.
-  final ox = loc.doorOutX;
-  final oy = loc.doorOutY;
-  final bx = oy;
-  final by = -ox;
-  final eye = f.cam;
-  // Scale the room onto the real lot footprint and keep the outdoor camera
-  // in the back part of the building. Without this the camera lands in the
-  // street or nearby lots, and people and cars passing by sit right on the
-  // lens and look huge through the doorway.
-  final sx = loc.w / layout.width;
-  final sy = loc.h / layout.height;
-  final dx =
-      ((eye.x - cx) * sx).clamp(-loc.w * 0.35, loc.w * 0.35).toDouble();
-  final dy = ((eye.y - layout.height) * sy)
-      .clamp(-loc.h.toDouble(), -loc.h * 0.45)
-      .toDouble();
-  final tx = loc.doorX + ox * dy + bx * dx;
-  final ty = loc.doorY + oy * dy + by * dx;
-  final tfx = ox * eye.fy + bx * eye.fx;
-  final tfy = oy * eye.fy + by * eye.fx;
-  final tyaw = math.atan2(tfx, -tfy);
-  final townCam = _Cam(
-    x: tx,
-    y: ty,
-    yaw: tyaw,
-    pitch: eye.pitch,
-    focal: eye.focal,
-    cx: eye.cx,
-    horizon: eye.horizon,
-    eyeZ: eye.eyeZ,
-  );
-  final townFrame = _Frame(
-    cam: townCam,
-    screen: f.screen,
-    time: f.time,
-    period: f.period,
-    weather: f.weather,
-  );
-  canvas.save();
-  canvas.clipPath(Path()..addPolygon(pts, true));
-  _renderTown(canvas, townFrame, town, skipLocationId: layout.id);
-  canvas.restore();
+  // Brass backplate and lever handle on the right side.
+  final hx = xR - 11.0;
+  final brass = _shaded(const Color(0xFFC9A24B), shade);
+  final brassDark = _shaded(const Color(0xFF8A6A2C), shade);
+  q(hx - 3.0, hx + 3.0, 36.0, 49.0, brassDark, 0.045);
+  q(hx - 8.5, hx + 2.4, 42.0, 45.2, brass, 0.048);
+  q(hx - 2.2, hx + 2.2, 39.8, 44.2, brass, 0.05);
 }
 
 void _renderInterior(
@@ -611,15 +273,13 @@ void _renderInterior(
   _paintInteriorGroundLighting(canvas, f, layout, theme);
 
   final items = <_Item>[];
-  final liveDoorway =
-      !openAir && town != null && _doorwayTownLocation(layout.id) != null;
   if (openAir) {
     _addOpenLotPerimeter(items, f, layout);
     if (layout.id == 'amusement') {
       _addAmusementParkInterior(items, f, layout);
     }
   } else {
-    _addInteriorWalls(items, f, layout, theme, liveDoorway);
+    _addInteriorWalls(items, f, layout, theme);
   }
 
   for (final prop in layout.props) {
@@ -633,8 +293,6 @@ void _renderInterior(
   _addInteriorHeroes(items, f, layout, theme);
   _addDoorMarkers(items, f, layout);
 
-  // The real outside view sits behind every room object, so it paints first.
-  if (liveDoorway) _paintLiveDoorway(canvas, f, layout, town);
   _paintItems(canvas, items);
   _paintInteriorOverlay(canvas, f, layout, theme, openAir: openAir);
 }
@@ -854,7 +512,6 @@ void _addInteriorWalls(
   _Frame f,
   InteriorLayout layout, [
   InteriorTheme? themeOverride,
-  bool liveDoorway = false,
 ]) {
   const thick = InteriorWorld.wallThickness;
   final theme = themeOverride ?? interiorThemeFor(layout.id);
@@ -1069,26 +726,17 @@ void _addInteriorWalls(
       sortDepth: frontFog,
       fogDepth: frontFog,
     );
-    // The opening: the real street outside this building, seen through the
-    // doorway (sky, road, trees, lamps and the buildings across the street).
-    // When the live town view is available it is painted separately; this
-    // painted version stays as the fallback for rooms without a town lot.
-    if (!liveDoorway) {
-      _addDoorwayView(items, f, front, layout, cx, doorHalf, doorH, frontFog);
-    }
-    // A soft shaft of outside light falling on the floor in the doorway.
-    _addWorldPoly(
+    // The exit stays shut: a closed door fills the doorway opening.
+    _addClosedDoor(
       items,
       f,
-      [
-        (cx - doorHalf, h - thick, 1.6),
-        (cx + doorHalf, h - thick, 1.6),
-        (cx + doorHalf * 0.72, h - thick - 42, 1.6),
-        (cx - doorHalf * 0.72, h - thick - 42, 1.6),
-      ],
-      _withAlpha(_outsideGlow(f.period), 0.20),
-      bias: 0.6,
-      fog: false,
+      front,
+      layout,
+      theme,
+      cx,
+      doorHalf,
+      doorH,
+      frontFog,
     );
   }
 

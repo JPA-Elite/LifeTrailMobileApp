@@ -205,12 +205,6 @@ class LifeGame extends FlameGame {
   double _entryIntentTime = 0;
   double _entryBlockedCooldown = 0;
 
-  // --- Automatic building exit state ----------------------------------------
-  bool _autoExitArmed = false;
-  double _autoExitIntentTime = 0;
-  double _autoExitArmTime = 0;
-  bool _autoExitWasPushing = false;
-
   // --- Hailing and public transport state ----------------------------------
   RidePhase _ridePhase = RidePhase.idle;
   double _hailGestureTimer = 0;
@@ -839,10 +833,6 @@ class LifeGame extends FlameGame {
     _autoEnterTime = 0;
     _entryIntentId = null;
     _entryIntentTime = 0;
-    _autoExitArmed = false;
-    _autoExitIntentTime = 0;
-    _autoExitArmTime = 0;
-    _autoExitWasPushing = false;
     final layout = buildInterior(locationId, day: gameDay);
     // Townspeople who are inside this building right now carry over as
     // visitors, with their look, activity and identity intact.
@@ -888,10 +878,6 @@ class LifeGame extends FlameGame {
     _entryIntentId = null;
     _entryIntentTime = 0;
     _autoEnterCooldown = 0.7;
-    _autoExitArmed = false;
-    _autoExitIntentTime = 0;
-    _autoExitArmTime = 0;
-    _autoExitWasPushing = false;
     _interiorId = null;
     _activeWorld = townWorld;
     miniMapScene.value = buildMiniMapScene(null);
@@ -1026,10 +1012,6 @@ class LifeGame extends FlameGame {
     _autoEnterTime = 0;
     _entryIntentId = null;
     _entryIntentTime = 0;
-    _autoExitArmed = false;
-    _autoExitIntentTime = 0;
-    _autoExitArmTime = 0;
-    _autoExitWasPushing = false;
     try {
       if (interiorId != null) {
         final layout = buildInterior(interiorId, day: gameDay);
@@ -1303,49 +1285,6 @@ class LifeGame extends FlameGame {
       _autoEnterCooldown = 0.8;
     }
     return false;
-  }
-
-  /// Watches for the player walking into the room's open doorway. After
-  /// entry the exit only arms once the player is not pushing straight down
-  /// into the door, so entering never bounces the player back outside. Once
-  /// armed, a short deliberate push toward the doorway leaves the building.
-  bool _updateAutoExit(PlayerComponent hero, InteriorWorld room, double dt) {
-    final layout = room.layout;
-    final door = room.doorPosition;
-    final dx = hero.position.x - door.x;
-    final inDoorLane = dx.abs() <= layout.doorWidth / 2 - 6;
-    if (!_autoExitArmed) {
-      final pushingDown =
-          hero.isMoving &&
-          inDoorLane &&
-          hero.position.y >= layout.height - 170 &&
-          hero.moveInput.normalized().y >= 0.45;
-      if (!pushingDown) _autoExitArmTime += dt;
-      final walkedIn =
-          hero.position.y <= room.entrySpawn.y - 45 ||
-          dx.abs() > layout.doorWidth / 2 + 24;
-      final released = !pushingDown && _autoExitWasPushing;
-      final settled = !pushingDown && _autoExitArmTime >= 0.3;
-      if (walkedIn || released || settled) _autoExitArmed = true;
-      _autoExitWasPushing = pushingDown;
-      return false;
-    }
-    var intending = false;
-    if (hero.isMoving && inDoorLane && hero.position.y >= layout.height - 160) {
-      final dir = hero.moveInput.normalized();
-      intending = dir.y >= 0.45;
-    }
-    if (!intending) {
-      _autoExitIntentTime = 0;
-      return false;
-    }
-    _autoExitIntentTime += dt;
-    if (_autoExitIntentTime < 0.12) return false;
-    _autoExitIntentTime = 0;
-    _autoExitArmed = false;
-    hero.moveInput = Vector2.zero();
-    unawaited(exitLocation());
-    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -2182,9 +2121,8 @@ class LifeGame extends FlameGame {
       _updateTransportOnFoot(hero, t, dt);
     } else if (world is InteriorWorld) {
       world.playerPosition = hero.position;
-      // Leave a building automatically by walking into its open doorway,
-      // the same way the player walks into one from the street.
-      if (_updateAutoExit(hero, world, dt)) return;
+      // Exiting goes through the interaction button ("Leave ...") that sits
+      // above RUN and PHONE. Walking into the closed door does nothing.
     }
 
     // Keep the figure inside the current scene.

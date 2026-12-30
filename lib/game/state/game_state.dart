@@ -646,13 +646,10 @@ class GameState extends ChangeNotifier {
     final nextDay = time.day + 1;
     final wake = GameTime(day: nextDay, minutes: 7 * 60);
     time = wake;
-    // Sleeping with the rent unpaid is rough: the landlord is knocking and
-    // the worry follows you to bed.
-    final overdue = isDebtOverdue;
     player = player.copyWith(
       energy: PlayerModel.energyMax,
-      health: player.health + (overdue ? -2 : 5),
-      happiness: player.happiness + (overdue ? -3 : 2),
+      health: PlayerModel.healthMax,
+      happiness: PlayerModel.happinessMax,
     );
     weather = WeatherKind.sunny;
     // Summertime Saga: chapter increments, attendance resets weekly

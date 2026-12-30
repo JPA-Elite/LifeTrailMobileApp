@@ -435,16 +435,21 @@ void main() {
       expect(reason, isNull);
     });
 
-    test('sleeping with overdue rent costs health and happiness', () {
+    test('sleeping restores health, energy and happiness to full', () {
       final state = GameState();
-      state.player = state.player.copyWith(health: 80, happiness: 70);
+      state.player = state.player.copyWith(
+        health: 80,
+        energy: 40,
+        happiness: 70,
+      );
       state.time = const GameTime(day: 8, minutes: 22 * 60);
 
       state.sleep();
 
       expect(state.time.minutes, 7 * 60);
-      expect(state.player.health, 78);
-      expect(state.player.happiness, 67);
+      expect(state.player.health, 100);
+      expect(state.player.energy, 100);
+      expect(state.player.happiness, 100);
     });
   });
 
