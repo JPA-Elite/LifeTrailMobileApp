@@ -122,8 +122,8 @@ void main() {
     // Clear routes from the front door to every piece of furniture; the
     // last waypoint is an interaction spot inside its touch halo.
     const routes = <String, List<List<double>>>{
-      'Look out the window': [
-        [800, 220],
+      'Use the telescope': [
+        [800, 292],
       ],
       'Sleep in bed': [
         [800, 415],

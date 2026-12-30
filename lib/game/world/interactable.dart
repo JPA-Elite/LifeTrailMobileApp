@@ -85,10 +85,10 @@ abstract interface class DiningTable {
   bool get opensDiningScene;
 }
 
-/// Opt-in marker for windows that can be looked through. The window view
-/// repaints the neighbourhood for the current DayPeriod.
-abstract interface class WindowView {
-  bool get opensWindowView;
+/// Opt-in marker for the home telescope. Using it opens the full-screen
+/// street view that pans and zooms for the current DayPeriod.
+abstract interface class TelescopeView {
+  bool get opensTelescopeView;
 }
 
 /// Opt-in marker for the main prop of a town building: opens that building's

@@ -11,21 +11,22 @@ import '../game/state/game_state.dart';
 import '../game/systems/core_systems.dart';
 import '../models/game_time.dart';
 
-/// A quiet look through the home's centre window.
+/// A look through the home's standing telescope.
 ///
 /// The view is a live side-view street scene — the shopfronts across the
 /// road, traffic in side profile, people on the pavement and the weather —
-/// keyed to [GameTime.period] and the current weather. The player's own
-/// home is never part of this scene. Drag to look along the street, pinch
-/// or use the buttons to zoom like a telescope.
-class WindowViewScreen extends ConsumerStatefulWidget {
-  const WindowViewScreen({super.key});
+/// keyed to [GameTime.period] and the current weather, seen through a round
+/// brass eyepiece. The player's own home is never part of this scene. Drag
+/// to look along the street, pinch or use the buttons to zoom.
+class TelescopeViewScreen extends ConsumerStatefulWidget {
+  const TelescopeViewScreen({super.key});
 
   @override
-  ConsumerState<WindowViewScreen> createState() => _WindowViewScreenState();
+  ConsumerState<TelescopeViewScreen> createState() =>
+      _TelescopeViewScreenState();
 }
 
-class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
+class _TelescopeViewScreenState extends ConsumerState<TelescopeViewScreen>
     with SingleTickerProviderStateMixin {
   static const double _minZoom = 1.0;
   static const double _maxZoom = 3.2;
@@ -42,7 +43,7 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
   static const Offset _defaultCenter = Offset(0.415, 0.5);
 
   /// Current zoom of the telescope view and the normalised town point at
-  /// the centre of the glass. Both drive drag-pan and pinch-zoom.
+  /// the centre of the lens. Both drive drag-pan and pinch-zoom.
   double _zoom = _minZoom;
   Offset _center = _defaultCenter;
   Size _viewSize = Size.zero;
@@ -123,7 +124,7 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
   Offset _clampCenter(Offset center, double zoom) {
     final size = _viewSize;
     if (size.isEmpty) return center;
-    final glass = _WindowGeometry.glass(size);
+    final glass = _LensGeometry.glass(size);
     if (glass.width <= 0 || glass.height <= 0) return center;
     final viewW = _baseViewWidth / zoom;
     final viewH = viewW * glass.height / glass.width;
@@ -144,7 +145,7 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
 
   void _onScaleUpdate(ScaleUpdateDetails details, Size size) {
     if (!_gestureActive) return;
-    final glass = _WindowGeometry.glass(size);
+    final glass = _LensGeometry.glass(size);
     if (glass.width <= 0 || glass.height <= 0) return;
     final newZoom = (_gestureStartZoom * details.scale)
         .clamp(_minZoom, _maxZoom)
@@ -223,7 +224,7 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
                 child: AnimatedBuilder(
                   animation: _tick,
                   builder: (context, _) => CustomPaint(
-                    painter: _WindowViewPainter(
+                    painter: _TelescopeViewPainter(
                       tick: _tick.value,
                       t: _time,
                       period: period,
@@ -325,7 +326,7 @@ class _WindowViewScreenState extends ConsumerState<WindowViewScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'OUT THE WINDOW',
+                'THROUGH THE TELESCOPE',
                 style: TextStyle(
                   color: Color(0xFFFFF6E3),
                   fontSize: 16,
@@ -759,17 +760,17 @@ class _ZoomControls extends StatelessWidget {
   }
 }
 
-class _WindowGeometry {
-  /// Wooden frame around the window glass, in screen coordinates.
-  static Rect window(Size size) => Rect.fromLTWH(
-    size.width * 0.075,
-    size.height * 0.095,
-    size.width * 0.85,
-    size.height * 0.78,
-  );
-
-  /// The glass pane the view is clipped to.
-  static Rect glass(Size size) => window(size).deflate(24);
+class _LensGeometry {
+  /// Round eyepiece aperture of the telescope, in screen coordinates.
+  /// The live street view is clipped to this circle.
+  static Rect glass(Size size) {
+    final diameter = math.min(size.width * 0.84, size.height * 0.94);
+    return Rect.fromCenter(
+      center: Offset(size.width / 2, size.height / 2),
+      width: diameter,
+      height: diameter,
+    );
+  }
 }
 
 // --- Live town simulation ---------------------------------------------------
@@ -821,7 +822,7 @@ class _SimWalker {
 /// view. Cars and bicycles share one road in two lanes, while townspeople
 /// stroll side to side along the pavement in front of the shopfronts.
 class _TownSim {
-  static const double _street = _WindowViewScreenState._sceneWidth;
+  static const double _street = _TelescopeViewScreenState._sceneWidth;
 
   final math.Random random;
   final List<_SimVehicle> vehicles = [];
@@ -936,8 +937,8 @@ class _TownSim {
 
 // --- Painter ----------------------------------------------------------------
 
-class _WindowViewPainter extends CustomPainter {
-  _WindowViewPainter({
+class _TelescopeViewPainter extends CustomPainter {
+  _TelescopeViewPainter({
     required this.tick,
     required this.t,
     required this.period,
@@ -959,9 +960,9 @@ class _WindowViewPainter extends CustomPainter {
   final _TownSim sim;
   final Map<String, ui.Image> images;
 
-  static const double baseViewWidth = _WindowViewScreenState._baseViewWidth;
-  static const double sceneWidth = _WindowViewScreenState._sceneWidth;
-  static const double sceneHeight = _WindowViewScreenState._sceneHeight;
+  static const double baseViewWidth = _TelescopeViewScreenState._baseViewWidth;
+  static const double sceneWidth = _TelescopeViewScreenState._sceneWidth;
+  static const double sceneHeight = _TelescopeViewScreenState._sceneHeight;
 
   // Side-view layout in scene units. Buildings and props stand at [groundY],
   // the road sits between [curbY] and [roadBottomY], and the near pavement
@@ -984,82 +985,89 @@ class _WindowViewPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     _room(canvas, size);
 
-    final window = _WindowGeometry.window(size);
-    final glass = _WindowGeometry.glass(size);
+    final glass = _LensGeometry.glass(size);
+    final r = glass.width / 2;
+    final centre = glass.center;
 
-    // Casing shadow.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        window.shift(const Offset(8, 10)).inflate(8),
-        const Radius.circular(22),
-      ),
-      Paint()..color = Colors.black.withAlpha(100),
+    // Soft shadow cast by the eyepiece barrel.
+    canvas.drawCircle(
+      centre + const Offset(0, 10),
+      r + 26,
+      Paint()..color = Colors.black.withAlpha(120),
     );
-    // Wooden frame.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(window, const Radius.circular(18)),
+    // Dark metal barrel around the lens.
+    final barrel = glass.inflate(26);
+    canvas.drawCircle(
+      centre,
+      r + 26,
       Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF7A4B2D), Color(0xFF3A2114)],
-        ).createShader(window),
+        ..shader = RadialGradient(
+          colors: const [Color(0xFF343230), Color(0xFF151413)],
+          stops: const [0.78, 1.0],
+        ).createShader(barrel),
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(window.deflate(5), const Radius.circular(14)),
-      Paint()..color = const Color(0xFF25160E),
+    // Brass ring facing the viewer.
+    canvas.drawCircle(
+      centre,
+      r + 9,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 12
+        ..shader = const SweepGradient(
+          colors: [
+            Color(0xFFE9C67F),
+            Color(0xFF8E6932),
+            Color(0xFFD9B265),
+            Color(0xFF6F5126),
+            Color(0xFFE9C67F),
+          ],
+        ).createShader(glass.inflate(20)),
+    );
+    // Dark inner seat where the glass meets the brass.
+    canvas.drawCircle(
+      centre,
+      r + 1,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..color = const Color(0xFF1B1610),
     );
 
-    // The live town moves and zooms inside the clipped glass.
+    // The live town moves and zooms inside the round lens.
+    final lens = Path()..addOval(glass);
     canvas.save();
-    canvas.clipRRect(RRect.fromRectAndRadius(glass, const Radius.circular(8)));
+    canvas.clipPath(lens);
     _town(canvas, glass);
     _weatherOverlay(canvas, glass);
     _glass(canvas, glass);
+    // Telescope vignette: the view falls into shadow at the lens edge.
+    canvas.drawCircle(
+      centre,
+      r,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.transparent,
+            Colors.transparent,
+            const Color(0xFF000000).withAlpha(90),
+            const Color(0xFF000000).withAlpha(225),
+          ],
+          stops: const [0.0, 0.60, 0.86, 1.0],
+        ).createShader(glass),
+    );
+    // Curved glint on the upper-left of the glass.
+    canvas.drawArc(
+      glass.deflate(r * 0.16),
+      -2.55,
+      0.6,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = math.max(4, r * 0.018)
+        ..color = Colors.white.withAlpha(60),
+    );
     canvas.restore();
-
-    // Mullions.
-    final bar = Paint()..color = const Color(0xFF6A4529);
-    final barHi = Paint()
-      ..color = const Color(0xFFB78352)
-      ..strokeWidth = 1.5;
-    canvas.drawRect(
-      Rect.fromLTWH(glass.center.dx - 4, glass.top, 8, glass.height),
-      bar,
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(
-        glass.left,
-        glass.top + glass.height * 0.56,
-        glass.width,
-        7,
-      ),
-      bar,
-    );
-    canvas.drawLine(
-      Offset(glass.center.dx - 1, glass.top),
-      Offset(glass.center.dx - 1, glass.bottom),
-      barHi,
-    );
-    canvas.drawLine(
-      Offset(glass.left, glass.top + glass.height * 0.56 + 2),
-      Offset(glass.right, glass.top + glass.height * 0.56 + 2),
-      barHi,
-    );
-    // Brass latch.
-    canvas.drawCircle(
-      Offset(glass.center.dx, glass.top + glass.height * 0.56 + 4),
-      4,
-      Paint()..color = const Color(0xFFD9B75C),
-    );
-    canvas.drawCircle(
-      Offset(glass.center.dx, glass.top + glass.height * 0.56 + 4),
-      1.5,
-      Paint()..color = const Color(0xFF7A5A1E),
-    );
-
-    _curtains(canvas, window);
-    _sill(canvas, size, window);
   }
 
   void _room(Canvas canvas, Size size) {
@@ -3211,137 +3219,8 @@ class _WindowViewPainter extends CustomPainter {
     );
   }
 
-  void _curtains(Canvas canvas, Rect window) {
-    final fabric = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: _night
-            ? const [Color(0xFF3A1F2E), Color(0xFF251322)]
-            : _evening
-            ? const [Color(0xFF7A3B45), Color(0xFF4A2028)]
-            : const [Color(0xFFB66A5E), Color(0xFF7A3B35)],
-      ).createShader(window);
-    final left = Path()
-      ..moveTo(window.left - 8, window.top - 10)
-      ..lineTo(window.left + window.width * 0.14, window.top - 10)
-      ..quadraticBezierTo(
-        window.left + window.width * 0.08,
-        window.top + window.height * 0.45,
-        window.left + window.width * 0.13,
-        window.bottom + 12,
-      )
-      ..lineTo(window.left - 18, window.bottom + 12)
-      ..close();
-    canvas.drawPath(left, fabric);
-    final right = Path()
-      ..moveTo(window.right + 8, window.top - 10)
-      ..lineTo(window.right - window.width * 0.14, window.top - 10)
-      ..quadraticBezierTo(
-        window.right - window.width * 0.08,
-        window.top + window.height * 0.45,
-        window.right - window.width * 0.13,
-        window.bottom + 12,
-      )
-      ..lineTo(window.right + 18, window.bottom + 12)
-      ..close();
-    canvas.drawPath(right, fabric);
-    // Curtain folds.
-    final fold = Paint()
-      ..color = Colors.black.withAlpha(35)
-      ..strokeWidth = 2;
-    for (var i = 0; i < 3; i++) {
-      final lx = window.left + window.width * (0.03 + i * 0.035);
-      canvas.drawLine(
-        Offset(lx, window.top),
-        Offset(lx - 5, window.bottom),
-        fold,
-      );
-      final rx = window.right - window.width * (0.03 + i * 0.035);
-      canvas.drawLine(
-        Offset(rx, window.top),
-        Offset(rx + 5, window.bottom),
-        fold,
-      );
-    }
-    // Rod.
-    canvas.drawRect(
-      Rect.fromLTWH(window.left - 22, window.top - 18, window.width + 44, 7),
-      Paint()..color = const Color(0xFF4A2E1A),
-    );
-    canvas.drawCircle(
-      Offset(window.left - 24, window.top - 14),
-      5,
-      Paint()..color = const Color(0xFFD9B75C),
-    );
-    canvas.drawCircle(
-      Offset(window.right + 24, window.top - 14),
-      5,
-      Paint()..color = const Color(0xFFD9B75C),
-    );
-  }
-
-  void _sill(Canvas canvas, Size size, Rect window) {
-    final sill = Rect.fromLTWH(
-      window.left - 18,
-      window.bottom - 4,
-      window.width + 36,
-      20,
-    );
-    canvas.drawRect(
-      sill.shift(const Offset(0, 8)),
-      Paint()..color = Colors.black.withAlpha(80),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(sill, const Radius.circular(5)),
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFB78352), Color(0xFF6A4529)],
-        ).createShader(sill),
-    );
-    // Small mug on the sill.
-    final mug = Offset(window.left + window.width * 0.12, window.bottom - 7);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: mug, width: 16, height: 14),
-        const Radius.circular(3),
-      ),
-      Paint()..color = const Color(0xFFE8D1AE),
-    );
-    canvas.drawCircle(
-      mug + const Offset(9, 0),
-      4,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = const Color(0xFFE8D1AE),
-    );
-    // Tiny plant.
-    final pot = Offset(window.right - window.width * 0.12, window.bottom - 8);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: pot, width: 16, height: 13),
-        const Radius.circular(3),
-      ),
-      Paint()..color = const Color(0xFFB7793E),
-    );
-    for (var i = 0; i < 4; i++) {
-      final a = -math.pi / 2 + (i - 1.5) * 0.5;
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: pot + Offset(math.cos(a) * 8, -8 + math.sin(a) * 7),
-          width: 10,
-          height: 5,
-        ),
-        Paint()..color = const Color(0xFF4E7D51),
-      );
-    }
-  }
-
   @override
-  bool shouldRepaint(covariant _WindowViewPainter oldDelegate) =>
+  bool shouldRepaint(covariant _TelescopeViewPainter oldDelegate) =>
       oldDelegate.tick != tick ||
       oldDelegate.period != period ||
       oldDelegate.weather != weather ||

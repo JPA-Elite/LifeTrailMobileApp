@@ -16,7 +16,7 @@ import 'package:lifetrail/screens/cooking_screen.dart';
 import 'package:lifetrail/screens/dining_table_screen.dart';
 import 'package:lifetrail/screens/retro_browser.dart';
 import 'package:lifetrail/screens/tv_screen.dart';
-import 'package:lifetrail/screens/window_view_screen.dart';
+import 'package:lifetrail/screens/telescope_view_screen.dart';
 
 Widget _scene(GameState state, Widget child) {
   return ProviderScope(
@@ -41,7 +41,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Home scene markers', () {
-    testWidgets('the TV, kitchen, table and window trigger from inside', (
+    testWidgets('the TV, kitchen, table and telescope trigger from inside', (
       tester,
     ) async {
       Interactable? nearest;
@@ -68,10 +68,10 @@ void main() {
         game.update(1 / 60);
       }
 
-      // Free floor beneath the centre window, above the TV cabinet.
-      stand(800, 190);
-      expect(nearest?.interactLabel, 'Look out the window');
-      expect((nearest! as WindowView).opensWindowView, isTrue);
+      // Floor in front of the standing telescope under the centre window.
+      stand(800, 292);
+      expect(nearest?.interactLabel, 'Use the telescope');
+      expect((nearest! as TelescopeView).opensTelescopeView, isTrue);
 
       // East of the TV set (screen side), clear of the front door and sofa.
       stand(130, 790);
@@ -89,18 +89,22 @@ void main() {
       expect((nearest! as CookingStation).opensCookingScene, isTrue);
     });
 
-    test('TV, kitchen, table and centre window opt into their scenes', () {
+    test('TV, kitchen, table and telescope opt into their scenes', () {
       final home = buildInterior('home');
       final tv = home.props.firstWhere((prop) => prop.label == 'TV');
       final kitchen = home.props.firstWhere((prop) => prop.label == 'KITCHEN');
       final table = home.props.firstWhere((prop) => prop.label == 'TABLE');
+      final telescope = home.props.firstWhere(
+        (prop) => prop.label == 'TELESCOPE',
+      );
       expect(tv.tvScene, isTrue);
       expect(kitchen.cookScene, isTrue);
       expect(table.diningScene, isTrue);
+      expect(telescope.telescope, isTrue);
       expect(home.props.where((prop) => prop.tvScene), hasLength(1));
       expect(home.props.where((prop) => prop.cookScene), hasLength(1));
       expect(home.props.where((prop) => prop.diningScene), hasLength(1));
-      expect(home.windows.where((window) => window.interactive), hasLength(1));
+      expect(home.props.where((prop) => prop.telescope), hasLength(1));
     });
   });
 
@@ -455,13 +459,13 @@ void main() {
     });
   });
 
-  group('Window view', () {
+  group('Telescope view', () {
     testWidgets('the neighbourhood changes from morning to noon to night', (
       tester,
     ) async {
       await _setPhoneLandscape(tester);
       final state = GameState();
-      await tester.pumpWidget(_scene(state, const WindowViewScreen()));
+      await tester.pumpWidget(_scene(state, const TelescopeViewScreen()));
       await tester.pump();
 
       expect(find.text('Morning light'), findsOneWidget);

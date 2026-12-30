@@ -54,7 +54,7 @@ import 'trash_bin_screen.dart';
 import 'tv_screen.dart';
 import 'venue_scene_screen.dart';
 import 'wardrobe_screen.dart';
-import 'window_view_screen.dart';
+import 'telescope_view_screen.dart';
 
 /// A tracked map pointer: position + landing time for pinch pairing.
 class _TouchDown {
@@ -1112,9 +1112,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
   }
 
-  void _openWindowView() {
-    // A quiet look outside is a real moment: five minutes pass and it lifts
-    // your mood, but only once per day so it cannot be farmed.
+  void _openTelescopeView() {
+    // A quiet look through the telescope is a real moment: five minutes pass
+    // and it lifts your mood, but only once per day so it cannot be farmed.
     final gs = ref.read(gameStateProvider);
     if ((gs.flags['window_gaze_day'] ?? -1) != gs.time.day) {
       gs.flags['window_gaze_day'] = gs.time.day;
@@ -1122,8 +1122,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
       gs.addHappiness(1);
     }
     _showScene<void>(
-      scene: const WindowViewScreen(),
-      barrierLabel: 'Look out the window',
+      scene: const TelescopeViewScreen(),
+      barrierLabel: 'Look through the telescope',
     );
   }
 
@@ -1667,11 +1667,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
         return;
       }
     }
-    // Interactive home window: period-aware neighbourhood view.
-    if (target is WindowView) {
-      final window = target as WindowView;
-      if (window.opensWindowView) {
-        _openWindowView();
+    // Home telescope: period-aware street view through the eyepiece.
+    if (target is TelescopeView) {
+      final telescope = target as TelescopeView;
+      if (telescope.opensTelescopeView) {
+        _openTelescopeView();
         return;
       }
     }

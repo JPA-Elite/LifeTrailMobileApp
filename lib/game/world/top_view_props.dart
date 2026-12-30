@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
@@ -1846,4 +1847,717 @@ void drawTopViewReadingChair(Canvas canvas, Rect rect) {
     lampR * 0.36,
     Paint()..color = const Color(0xFFFFF4C9),
   );
+}
+
+/// Top-down home telescope on its walnut tripod, standing under the centre
+/// window. Drawn like the other top-down furniture: a soft floor shadow,
+/// tapered wooden legs with brass ferrules, a dark steel mount with a
+/// slow-motion knob, and a shaded brass tube with a dew shield, glass
+/// objective, focuser, rubber eyecup and finder scope aimed at the window.
+void drawTopViewTelescope(Canvas canvas, Rect rect) {
+  final r = rect.deflate(2);
+  if (r.width <= 8 || r.height <= 8) return;
+  final w = r.width;
+  final h = r.height;
+  final cx = r.center.dx;
+
+  const brassDark = Color(0xFF3E2B12);
+  const brassShade = Color(0xFF7A5929);
+  const brass = Color(0xFFB88A46);
+  const brassLight = Color(0xFFE7C47E);
+  const brassHi = Color(0xFFF8E7BC);
+  const woodDark = Color(0xFF3A2613);
+  const woodMid = Color(0xFF7C5530);
+  const woodLight = Color(0xFFC1925A);
+  const rubberDark = Color(0xFF0B0C0E);
+  const steelDark = Color(0xFF15181C);
+  const steelMid = Color(0xFF4A515B);
+  const steelHi = Color(0xFFA5AFBC);
+
+  // Soft blurred shadow cast by the whole stand on the floor.
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(cx + 1.4, r.top + h * 0.63),
+      width: w * 0.92,
+      height: h * 0.62,
+    ),
+    Paint()
+      ..color = const Color(0x33000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+  );
+
+  final hub = Offset(cx, r.top + h * 0.55);
+  final legLen = math.min(h * 0.415, w * 0.52);
+
+  // Three walnut legs spread at 120 degrees so none hides behind the tube.
+  // They taper toward black rubber feet with brass ferrules.
+  void drawLeg(double degrees) {
+    final a = degrees * math.pi / 180;
+    final u = Offset(math.cos(a), math.sin(a));
+    final p = Offset(-u.dy, u.dx);
+    final side = (p.dx + p.dy) > 0 ? p : -p;
+    final foot = hub + u * legLen;
+    final halfHub = w * 0.043;
+    final halfFoot = w * 0.025;
+    double halfAt(double t) => halfHub + (halfFoot - halfHub) * t;
+    Offset q(double t, double f) =>
+        hub + u * (legLen * t) + side * (halfAt(t) * f);
+
+    // Shadow on the floor.
+    canvas.drawLine(
+      hub + u * (legLen * 0.08) + const Offset(1.7, 2.8),
+      foot + const Offset(1.7, 2.8),
+      Paint()
+        ..color = const Color(0x2E000000)
+        ..strokeWidth = halfHub + halfFoot + 1.4
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8),
+    );
+
+    final legBody = Path()
+      ..moveTo(q(0.02, -1).dx, q(0.02, -1).dy)
+      ..lineTo(q(0.02, 1).dx, q(0.02, 1).dy)
+      ..lineTo(q(1, 1).dx, q(1, 1).dy)
+      ..lineTo(q(1, -1).dx, q(1, -1).dy)
+      ..close();
+    canvas.drawPath(
+      legBody,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          q(0.5, -1),
+          q(0.5, 1),
+          const [woodDark, woodMid, woodLight, woodMid, woodDark],
+          const [0.0, 0.20, 0.40, 0.72, 1.0],
+        ),
+    );
+    canvas.drawPath(
+      legBody,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = const Color(0x4A1D1208),
+    );
+    // Faint wood grain along the spar.
+    canvas.drawLine(
+      q(0.18, -0.25),
+      q(0.82, -0.34),
+      Paint()
+        ..color = const Color(0x3A2A1808)
+        ..strokeWidth = 0.8
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Brass ferrule near the foot.
+    final ferrule = Path()
+      ..moveTo(q(0.84, -1.08).dx, q(0.84, -1.08).dy)
+      ..lineTo(q(0.84, 1.08).dx, q(0.84, 1.08).dy)
+      ..lineTo(q(0.93, 1.08).dx, q(0.93, 1.08).dy)
+      ..lineTo(q(0.93, -1.08).dx, q(0.93, -1.08).dy)
+      ..close();
+    canvas.drawPath(
+      ferrule,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          q(0.88, -1.08),
+          q(0.88, 1.08),
+          const [
+            brassDark,
+            brassShade,
+            brass,
+            brassHi,
+            brassShade,
+            brassDark,
+          ],
+          const [0.0, 0.18, 0.34, 0.48, 0.72, 1.0],
+        ),
+    );
+
+    // Black rubber foot with a thin brass collar.
+    final footR = w * 0.036;
+    canvas.drawCircle(foot, footR, Paint()..color = rubberDark);
+    canvas.drawCircle(
+      foot,
+      footR,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..color = const Color(0xFF7A5B2C),
+    );
+    canvas.drawCircle(
+      foot + const Offset(-0.6, -0.7),
+      footR * 0.34,
+      Paint()..color = const Color(0x40FFFFFF),
+    );
+  }
+
+  for (final angle in const [100.0, 220.0, 340.0]) {
+    drawLeg(angle);
+  }
+
+  // Alt-azimuth mount head: dark steel yoke under the tube, brass altitude
+  // knobs at both ends and a slow-motion control rod.
+  final yokeRect = Rect.fromCenter(
+    center: hub,
+    width: w * 0.44,
+    height: h * 0.095,
+  );
+  final yokeRR = RRect.fromRectAndRadius(
+    yokeRect,
+    Radius.circular(h * 0.040),
+  );
+  canvas.drawRRect(
+    yokeRR,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFF6E7783), steelMid, Color(0xFF1B1F24), steelDark],
+        stops: [0.0, 0.28, 0.72, 1.0],
+      ).createShader(yokeRect),
+  );
+  canvas.drawRRect(
+    yokeRR,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0x990A0C0F),
+  );
+
+  void brassKnob(Offset center, double radius) {
+    final circle = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.35, -0.4),
+          radius: 1.1,
+          colors: [brassHi, brass, brassShade, brassDark],
+          stops: [0.0, 0.42, 0.78, 1.0],
+        ).createShader(circle),
+    );
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = const Color(0xB3291B08),
+    );
+    canvas.drawCircle(
+      center,
+      radius * 0.28,
+      Paint()..color = const Color(0xFF2A1C0D),
+    );
+  }
+
+  final leftKnob = hub + Offset(-w * 0.225, 0.4);
+  final rightKnob = hub + Offset(w * 0.225, 0.4);
+  brassKnob(leftKnob, w * 0.044);
+  brassKnob(rightKnob, w * 0.044);
+
+  // Slow-motion control rod hanging toward the room, with its own knob.
+  final rodEnd = hub + Offset(w * 0.235, h * 0.17);
+  canvas.drawLine(
+    rightKnob,
+    rodEnd,
+    Paint()
+      ..color = const Color(0xFF1B1F24)
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round,
+  );
+  canvas.drawLine(
+    rightKnob + const Offset(-0.3, -0.3),
+    rodEnd + const Offset(-0.3, -0.3),
+    Paint()
+      ..color = steelHi.withValues(alpha: 0.55)
+      ..strokeWidth = 0.7
+      ..strokeCap = StrokeCap.round,
+  );
+  final rodKnob = Rect.fromCircle(center: rodEnd, radius: w * 0.042);
+  canvas.drawCircle(
+    rodEnd,
+    w * 0.042,
+    Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(-0.35, -0.4),
+        radius: 1.1,
+        colors: [steelHi, steelMid, Color(0xFF1B1F24), steelDark],
+        stops: [0.0, 0.40, 0.78, 1.0],
+      ).createShader(rodKnob),
+  );
+  canvas.drawCircle(
+    rodEnd,
+    w * 0.042,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7
+      ..color = const Color(0xB3000000),
+  );
+
+  // Brass refractor tube, aimed at the window. Everything below is in tube
+  // coordinates.
+  canvas.save();
+  canvas.translate(hub.dx, hub.dy);
+  canvas.rotate(-0.05);
+
+  final top = -h * 0.46;
+  final barrelEnd = h * 0.17;
+  final focusEnd = h * 0.25;
+  final eyeEnd = h * 0.33;
+  final halfTop = w * 0.150;
+  final halfBottom = w * 0.112;
+  double halfAt(double t) => halfTop + (halfBottom - halfTop) * t;
+
+  // Main barrel with cylindrical brass shading.
+  final body = Path()
+    ..moveTo(-halfTop, top)
+    ..lineTo(halfTop, top)
+    ..lineTo(halfBottom, barrelEnd)
+    ..lineTo(-halfBottom, barrelEnd)
+    ..close();
+  final barrelBounds = Rect.fromLTRB(-halfTop, top, halfTop, barrelEnd);
+  canvas.drawPath(
+    body,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Color(0xFF2E200D),
+          Color(0xFF6E4D22),
+          Color(0xFFA87C3B),
+          Color(0xFFF6E4B5),
+          Color(0xFFC89A52),
+          Color(0xFF68481F),
+          Color(0xFF2A1C0A),
+        ],
+        stops: [0.0, 0.15, 0.31, 0.39, 0.60, 0.84, 1.0],
+      ).createShader(barrelBounds),
+  );
+  canvas.drawPath(
+    body,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9
+      ..color = const Color(0x66241507),
+  );
+  // Specular streak along the lit side of the barrel.
+  canvas.drawLine(
+    Offset(-halfAt(0.10) * 0.28, top + h * 0.05),
+    Offset(-halfAt(0.95) * 0.28, barrelEnd - h * 0.04),
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x00FFF7E2), Color(0x66FFF7E2), Color(0x00FFF7E2)],
+      ).createShader(barrelBounds)
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round,
+  );
+  // Faint bounce light on the shaded side.
+  canvas.drawLine(
+    Offset(halfAt(0.10) * 0.80, top + h * 0.06),
+    Offset(halfAt(0.95) * 0.80, barrelEnd - h * 0.04),
+    Paint()
+      ..color = const Color(0x1FFFFFFF)
+      ..strokeWidth = 0.9
+      ..strokeCap = StrokeCap.round,
+  );
+
+  // Raising bands round the barrel.
+  void brassBand(double t0, double t1, {double extra = 0.55}) {
+    final y0 = top + (barrelEnd - top) * t0;
+    final y1 = top + (barrelEnd - top) * t1;
+    final h0 = halfAt(t0) + extra;
+    final h1 = halfAt(t1) + extra;
+    final path = Path()
+      ..moveTo(-h0, y0)
+      ..lineTo(h0, y0)
+      ..lineTo(h1, y1)
+      ..lineTo(-h1, y1)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(-h0, 0),
+          Offset(h0, 0),
+          const [
+            Color(0xFF231607),
+            Color(0xFF6A4A20),
+            Color(0xFFD9B26B),
+            Color(0xFF8A6530),
+            Color(0xFF211406),
+          ],
+          const [0.0, 0.20, 0.38, 0.68, 1.0],
+        ),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = const Color(0x80241507),
+    );
+  }
+
+  brassBand(0.27, 0.305);
+  brassBand(0.60, 0.635);
+
+  // Dew shield just behind the objective.
+  const shieldT = 0.15;
+  final shieldEnd = top + (barrelEnd - top) * shieldT;
+  final shieldHalfTop = halfTop + 0.9;
+  final shieldHalfEnd = halfAt(shieldT) + 0.9;
+  final shield = Path()
+    ..moveTo(-shieldHalfTop, top)
+    ..lineTo(shieldHalfTop, top)
+    ..lineTo(shieldHalfEnd, shieldEnd)
+    ..lineTo(-shieldHalfEnd, shieldEnd)
+    ..close();
+  final shieldBounds = Rect.fromLTRB(
+    -shieldHalfTop,
+    top,
+    shieldHalfTop,
+    shieldEnd,
+  );
+  canvas.drawPath(
+    shield,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Color(0xFF2A1D0C),
+          Color(0xFF6A4A21),
+          Color(0xFFAD8140),
+          Color(0xFFF9E8BB),
+          Color(0xFFC99B54),
+          Color(0xFF64451E),
+          Color(0xFF281B0A),
+        ],
+        stops: [0.0, 0.15, 0.31, 0.39, 0.60, 0.84, 1.0],
+      ).createShader(shieldBounds),
+  );
+  canvas.drawPath(
+    shield,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0x66241507),
+  );
+
+  // Objective lens set in a brass rim.
+  final lensOuter = Rect.fromCenter(
+    center: Offset(0, top + 0.6),
+    width: shieldHalfTop * 2,
+    height: 6.0,
+  );
+  canvas.drawOval(
+    lensOuter,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [brassDark, brassShade, brassLight, brassHi, brass, brassDark],
+        stops: [0.0, 0.20, 0.42, 0.54, 0.76, 1.0],
+      ).createShader(lensOuter),
+  );
+  canvas.drawOval(
+    lensOuter,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7
+      ..color = const Color(0x99241507),
+  );
+  final lensInner = lensOuter.deflate(1.4);
+  canvas.drawOval(
+    lensInner,
+    Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(-0.35, -0.45),
+        radius: 1.1,
+        colors: [Color(0xFF4C80AB), Color(0xFF1A3550), Color(0xFF060C15)],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(lensInner),
+  );
+  canvas.save();
+  canvas.clipPath(Path()..addOval(lensInner));
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(-shieldHalfTop * 0.30, top - 0.4),
+      width: shieldHalfTop * 0.80,
+      height: 1.9,
+    ),
+    Paint()..color = const Color(0x66E4F4FF),
+  );
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(shieldHalfTop * 0.34, top + 1.6),
+      width: shieldHalfTop * 0.62,
+      height: 1.5,
+    ),
+    Paint()..color = const Color(0x3355B7F0),
+  );
+  canvas.restore();
+
+  // Focuser drawtube.
+  final focusHalf = halfBottom * 0.76;
+  final drawtube = Path()
+    ..moveTo(-halfBottom * 0.94, barrelEnd)
+    ..lineTo(halfBottom * 0.94, barrelEnd)
+    ..lineTo(focusHalf, focusEnd)
+    ..lineTo(-focusHalf, focusEnd)
+    ..close();
+  canvas.drawPath(
+    drawtube,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(-halfBottom, 0),
+        Offset(halfBottom, 0),
+        const [
+          Color(0xFF060708),
+          Color(0xFF1D2127),
+          Color(0xFF7C8794),
+          Color(0xFF2C3138),
+          Color(0xFF07080A),
+        ],
+        const [0.0, 0.22, 0.38, 0.72, 1.0],
+      ),
+  );
+  canvas.drawPath(
+    drawtube,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7
+      ..color = const Color(0x99000000),
+  );
+  // Brass collar where the focuser meets the tube.
+  final collarRect = Rect.fromCenter(
+    center: Offset(0, barrelEnd + 0.6),
+    width: halfBottom * 2 + 1.0,
+    height: 2.4,
+  );
+  canvas.drawRRect(
+    RRect.fromRectAndRadius(collarRect, const Radius.circular(1.2)),
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          brassDark,
+          brassShade,
+          brassLight,
+          brassHi,
+          brass,
+          brassShade,
+          brassDark,
+        ],
+        stops: [0.0, 0.18, 0.34, 0.44, 0.62, 0.82, 1.0],
+      ).createShader(collarRect),
+  );
+  // Knurled focus knob on the side.
+  final knobCenter = Offset(halfBottom + w * 0.035, barrelEnd + h * 0.024);
+  final knobR = w * 0.045;
+  final knobCircle = Rect.fromCircle(center: knobCenter, radius: knobR);
+  canvas.drawCircle(
+    knobCenter,
+    knobR,
+    Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(-0.35, -0.4),
+        radius: 1.1,
+        colors: [steelHi, steelMid, Color(0xFF1E2227), steelDark],
+        stops: [0.0, 0.40, 0.78, 1.0],
+      ).createShader(knobCircle),
+  );
+  canvas.drawCircle(
+    knobCenter,
+    knobR,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = const Color(0xAA07080A),
+  );
+  canvas.drawCircle(
+    knobCenter,
+    knobR * 0.40,
+    Paint()..color = const Color(0xFF131519),
+  );
+
+  // Rubber eyecup with the dark eye lens toward the room.
+  final eyeHalfStart = focusHalf * 1.06;
+  final eyeHalfEnd = focusHalf * 1.24;
+  final eyecup = Path()
+    ..moveTo(-eyeHalfStart, focusEnd)
+    ..lineTo(eyeHalfStart, focusEnd)
+    ..lineTo(eyeHalfEnd, eyeEnd)
+    ..lineTo(-eyeHalfEnd, eyeEnd)
+    ..close();
+  canvas.drawPath(
+    eyecup,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(-eyeHalfEnd, 0),
+        Offset(eyeHalfEnd, 0),
+        const [
+          Color(0xFF08090B),
+          Color(0xFF1F2329),
+          Color(0xFF5A626D),
+          Color(0xFF242930),
+          Color(0xFF07080A),
+        ],
+        const [0.0, 0.24, 0.40, 0.74, 1.0],
+      ),
+  );
+  canvas.drawPath(
+    eyecup,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7
+      ..color = const Color(0xB3000000),
+  );
+  final eyeRim = Rect.fromCenter(
+    center: Offset(0, eyeEnd),
+    width: eyeHalfEnd * 2,
+    height: 3.4,
+  );
+  canvas.drawOval(
+    eyeRim,
+    Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFF6A737F), Color(0xFF23272D), Color(0xFF07080A)],
+        stops: [0.0, 0.45, 1.0],
+      ).createShader(eyeRim),
+  );
+  final eyeGlass = eyeRim.deflate(1.1);
+  canvas.drawOval(
+    eyeGlass,
+    Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(-0.3, -0.4),
+        colors: [Color(0xFF315E84), Color(0xFF0A141F)],
+      ).createShader(eyeGlass),
+  );
+
+  // Finder scope on two brackets beside the main tube.
+  final finderCx = w * 0.205;
+  final finderTop = top + h * 0.16;
+  final finderBottom = top + h * 0.40;
+  final fHalfTop = w * 0.030;
+  final fHalfBottom = w * 0.040;
+  double finderHalfAt(double t) => fHalfTop + (fHalfBottom - fHalfTop) * t;
+  for (final t in const [0.34, 0.54]) {
+    final y = top + (barrelEnd - top) * t;
+    final edgeX = halfAt(t);
+    final rect = Rect.fromLTRB(
+      edgeX - 1.6,
+      y - 1.1,
+      finderCx + fHalfTop + 0.4,
+      y + 1.1,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(0.9)),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF8A93A0), steelMid, Color(0xFF121418)],
+          stops: [0.0, 0.45, 1.0],
+        ).createShader(rect),
+    );
+  }
+  final finderBody = Path()
+    ..moveTo(finderCx - fHalfTop, finderTop)
+    ..lineTo(finderCx + fHalfTop, finderTop)
+    ..lineTo(finderCx + fHalfBottom, finderBottom)
+    ..lineTo(finderCx - fHalfBottom, finderBottom)
+    ..close();
+  canvas.drawPath(
+    finderBody,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(finderCx - fHalfBottom, 0),
+        Offset(finderCx + fHalfBottom, 0),
+        const [
+          Color(0xFF060709),
+          Color(0xFF1D2127),
+          Color(0xFF84909D),
+          Color(0xFF2B3037),
+          Color(0xFF050607),
+        ],
+        const [0.0, 0.22, 0.38, 0.72, 1.0],
+      ),
+  );
+  canvas.drawPath(
+    finderBody,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7
+      ..color = const Color(0x8C000000),
+  );
+  void finderBand(double t0, double t1) {
+    final y0 = finderTop + (finderBottom - finderTop) * t0;
+    final y1 = finderTop + (finderBottom - finderTop) * t1;
+    final h0 = finderHalfAt(t0) + 0.45;
+    final h1 = finderHalfAt(t1) + 0.45;
+    final path = Path()
+      ..moveTo(finderCx - h0, y0)
+      ..lineTo(finderCx + h0, y0)
+      ..lineTo(finderCx + h1, y1)
+      ..lineTo(finderCx - h1, y1)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(finderCx - h0, 0),
+          Offset(finderCx + h0, 0),
+          const [
+            Color(0xFF2A1C0B),
+            Color(0xFF6A4A20),
+            Color(0xFFE3BE78),
+            Color(0xFF8A6530),
+            Color(0xFF281B0A),
+          ],
+          const [0.0, 0.20, 0.38, 0.68, 1.0],
+        ),
+    );
+  }
+
+  finderBand(0.10, 0.20);
+  finderBand(0.80, 0.90);
+  final finderLens = Rect.fromCenter(
+    center: Offset(finderCx, finderTop + 0.2),
+    width: (fHalfTop + 0.45) * 2,
+    height: 2.0,
+  );
+  canvas.drawOval(finderLens, Paint()..color = brassDark);
+  canvas.drawOval(
+    finderLens.deflate(0.6),
+    Paint()..color = const Color(0xFF17293C),
+  );
+  canvas.drawOval(
+    Rect.fromCenter(
+      center: Offset(finderCx - 0.6, finderTop + 0.05),
+      width: 1.5,
+      height: 0.7,
+    ),
+    Paint()..color = const Color(0x99E4F4FF),
+  );
+  final finderEye = Rect.fromCenter(
+    center: Offset(finderCx, finderBottom),
+    width: fHalfBottom * 2 + 0.8,
+    height: 2.2,
+  );
+  canvas.drawOval(finderEye, Paint()..color = const Color(0xFF16181C));
+  canvas.drawOval(
+    finderEye.deflate(0.7),
+    Paint()..color = const Color(0xFF050608),
+  );
+
+  canvas.restore();
 }

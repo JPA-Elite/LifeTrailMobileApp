@@ -140,22 +140,9 @@ class InteriorWorld extends LifeWorld {
     }
 
     // Glazed windows sit on the back wall, above every piece of furniture.
-    // The one marked interactive is also a non-solid interaction target;
-    // a small gold trigger marker shows where to stand.
+    // They are purely decorative: the look-out view belongs to the telescope.
     for (final window in layout.windows) {
-      final block = InteriorWindowBlock(spec: window, layout: layout);
-      add(block);
-      if (window.interactive) {
-        _interactables.add(block);
-        add(
-          TriggerMarker(
-            at: Vector2(
-              window.x + window.width / 2,
-              window.y + window.height + 18,
-            ),
-          ),
-        );
-      }
+      add(InteriorWindowBlock(spec: window, layout: layout));
     }
 
     for (final prop in layout.props) {
@@ -452,10 +439,9 @@ class InteriorWallBlock extends PositionComponent {
 /// Hand-drawn with the room's trim colour for the casing and mullions.
 /// The glass is a sky-blue gradient with soft clouds, a hedge line, and
 /// slanted reflection bands so it reads as real glazing rather than a
-/// flat blue rectangle. Sheer drapes hang at the sides. Interactive windows
-/// are non-solid targets handled by GameScreen; the rest are purely visual.
-class InteriorWindowBlock extends PositionComponent
-    implements Interactable, WindowView {
+/// flat blue rectangle. Sheer drapes hang at the sides. Windows are purely
+/// visual; the telescope owns the look-out view.
+class InteriorWindowBlock extends PositionComponent {
   final InteriorWindow spec;
   final InteriorLayout layout;
 
@@ -466,37 +452,6 @@ class InteriorWindowBlock extends PositionComponent
         // Above the wall paint, below furniture (priority 50/101).
         priority: 1,
       );
-
-  @override
-  bool get opensWindowView => spec.interactive;
-
-  @override
-  bool get isSeat => false;
-
-  @override
-  String get interactId =>
-      'window_${layout.id}_${spec.x.toInt()}_${spec.y.toInt()}';
-
-  @override
-  String get interactLabel => 'Look out the window';
-
-  @override
-  Vector2 get interactPosition =>
-      Vector2(position.x + size.x / 2, position.y + size.y + 26);
-
-  /// Extends the glass down to floor level so the player only has to stand
-  /// beneath the window rather than touching the wall itself.
-  @override
-  Rect get touchRect =>
-      Rect.fromLTWH(position.x - 10, position.y - 8, size.x + 20, size.y + 166);
-
-  @override
-  Future<void> onInteract(LifeInteractContext ctx) async {
-    // The full-screen scene is dispatched by GameScreen's WindowView
-    // marker. This fallback only runs if a caller invokes the world
-    // directly (e.g. an engine-level test).
-    ctx.showMessage('You lean closer to the glass and take in the street.');
-  }
 
   static Color _shade(Color c, double amount) => amount >= 0
       ? Color.lerp(c, Colors.black, amount)!
@@ -3223,6 +3178,7 @@ class InteriorPropBlock extends RectangleComponent
         Television,
         CookingStation,
         DiningTable,
+        TelescopeView,
         VenueScenario {
   final InteriorProp prop;
   final String locationId;
@@ -3317,6 +3273,9 @@ class InteriorPropBlock extends RectangleComponent
   @override
   bool get opensDiningScene => prop.diningScene;
 
+  @override
+  bool get opensTelescopeView => prop.telescope;
+
   /// Secondary furniture feature key (from [PropFeatureCatalog] or the
   /// stateful repair-shop scenes) when this prop has no other dedicated scene
   /// or seat action. Home props keep their own scenes and return null here.
@@ -3404,6 +3363,10 @@ class InteriorPropBlock extends RectangleComponent
     // photo art, so outside and inside benches all line up horizontally.
     if (_isBench) {
       drawTopViewBench(canvas, rect);
+      return;
+    }
+    if (prop.telescope) {
+      drawTopViewTelescope(canvas, rect);
       return;
     }
     // Seats, sofas, tables and the other flat furniture use level top-down

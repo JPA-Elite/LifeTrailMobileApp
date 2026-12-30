@@ -233,6 +233,10 @@ class InteriorProp {
   /// When true, interacting opens the dining-table scene.
   final bool diningScene;
 
+  /// When true, interacting opens the full-screen telescope view (the home
+  /// telescope).
+  final bool telescope;
+
   /// When true, interacting opens this building's full-screen venue scene
   /// (the hand-painted "step inside" experience for non-home locations).
   final bool venueScene;
@@ -272,6 +276,7 @@ class InteriorProp {
     this.tvScene = false,
     this.cookScene = false,
     this.diningScene = false,
+    this.telescope = false,
     this.venueScene = false,
     this.atm = false,
     this.art,
@@ -279,9 +284,8 @@ class InteriorProp {
   });
 }
 
-/// A glazed window set into the room's back wall. Decorative unless
-/// [interactive] is true, in which case walking up to it opens the
-/// full-screen neighbourhood view. Windows never collide.
+/// A glazed window set into the room's back wall. Purely decorative:
+/// windows never collide and no longer open the street view.
 class InteriorWindow {
   /// Left edge, in room units along the back wall.
   final double x;
@@ -296,18 +300,12 @@ class InteriorWindow {
   /// Side drapes hanging beside the glass.
   final bool curtains;
 
-  /// True when the player can look through this window. Only the wide
-  /// centre window is interactive: the side windows sit above furniture
-  /// and would steal the interaction from the closet and kitchen.
-  final bool interactive;
-
   const InteriorWindow({
     required this.x,
     this.width = 250,
     this.height = 112,
     this.y = 20,
     this.curtains = true,
-    this.interactive = false,
   });
 }
 
@@ -439,13 +437,7 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
         // a wide centre picture window flanked by two narrower ones.
         windows: [
           InteriorWindow(x: 330, width: 230, curtains: true),
-          InteriorWindow(
-            x: 650,
-            width: 300,
-            height: 120,
-            y: 14,
-            interactive: true,
-          ),
+          InteriorWindow(x: 650, width: 300, height: 120, y: 14),
           InteriorWindow(x: 1040, width: 230, curtains: true),
         ],
         // Studio-style plan read from the top-down view:
@@ -481,6 +473,19 @@ InteriorLayout buildInterior(String locationId, {int day = 1}) {
           InteriorFloorMark(FloorMarkKind.lamp, x: 110, y: 315, w: 180, h: 110),
         ],
         props: [
+          // Standing brass telescope on its tripod, centred under the big
+          // centre window. It owns the look-out view that used to belong to
+          // the window.
+          InteriorProp(
+            x: 766,
+            y: 156,
+            w: 68,
+            h: 84,
+            color: 0xFF6B4A2E,
+            label: 'TELESCOPE',
+            interactLabel: 'Use the telescope',
+            telescope: true,
+          ),
           InteriorProp(
             x: 40,
             y: 158,

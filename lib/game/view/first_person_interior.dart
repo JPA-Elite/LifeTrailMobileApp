@@ -12,6 +12,7 @@ double _propHeight(InteriorProp p) {
   if (label.contains('RUG') || label.contains('MAT')) return 2;
   if (label.contains('WRENCH') || label.contains('MISPLACED BOOK')) return 6;
   if (label.contains('TREE')) return 96;
+  if (label.contains('TELESCOPE')) return 68;
   if (label.contains('BED')) return 46;
   if (label.contains('SOFA') ||
       label.contains('COUCH') ||
@@ -1077,6 +1078,9 @@ double _buildInteriorProp(
   // Small helpers for the keyword groups.
   bool has(List<String> keys) => keys.any(label.contains);
 
+  if (prop.telescope) {
+    return _addHomeTelescope(items, f, rect);
+  }
   if (prop.art == 'home_closet.png') {
     return _addHomeCloset(items, f, rect);
   }
@@ -1990,6 +1994,386 @@ double _addHomeCloset(List<_Item> items, _Frame f, Rect rect) {
 }
 
 /// Blue three-seat sofa with rolled arms, three cushions and cream pillows.
+/// One faceted round segment between two world points, with only the
+/// camera-facing sides drawn so it reads as a solid 3D rod.
+void _addTelescopeTube(
+  List<_Item> items,
+  _Frame f,
+  (double, double, double) a,
+  (double, double, double) b,
+  double ra,
+  double rb,
+  Color color, {
+  int segments = 10,
+  double bias = 0.05,
+}) {
+  final ax = b.$1 - a.$1;
+  final ay = b.$2 - a.$2;
+  final az = b.$3 - a.$3;
+  final len = math.sqrt(ax * ax + ay * ay + az * az);
+  if (len < 0.01) return;
+  final ux = ax / len;
+  final uy = ay / len;
+  final uz = az / len;
+  final useZ = uz.abs() < 0.95;
+  final rx = useZ ? 0.0 : 1.0;
+  final rz = useZ ? 1.0 : 0.0;
+  var e1x = uy * rz;
+  var e1y = uz * rx - ux * rz;
+  var e1z = -uy * rx;
+  final e1len = math.sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+  if (e1len < 0.001) return;
+  e1x /= e1len;
+  e1y /= e1len;
+  e1z /= e1len;
+  final e2x = uy * e1z - uz * e1y;
+  final e2y = uz * e1x - ux * e1z;
+  final e2z = ux * e1y - uy * e1x;
+  final depth = f.objectDepth ?? f.cam.depthOf(b.$1, b.$2);
+  final camX = f.cam.x, camY = f.cam.y, camZ = f.cam.eyeZ;
+  for (var i = 0; i < segments; i++) {
+    final t0 = i * 2 * math.pi / segments;
+    final t1 = (i + 1) * 2 * math.pi / segments;
+    final c0 = math.cos(t0), s0 = math.sin(t0);
+    final c1 = math.cos(t1), s1 = math.sin(t1);
+    (double, double, double) ring(
+      (double, double, double) p,
+      double rad,
+      double c,
+      double s,
+    ) => (
+      p.$1 + (e1x * c + e2x * s) * rad,
+      p.$2 + (e1y * c + e2y * s) * rad,
+      p.$3 + (e1z * c + e2z * s) * rad,
+    );
+    final a0 = ring(a, ra, c0, s0);
+    final a1 = ring(a, ra, c1, s1);
+    final b0 = ring(b, rb, c0, s0);
+    final b1 = ring(b, rb, c1, s1);
+    final cm = math.cos((t0 + t1) / 2);
+    final sm = math.sin((t0 + t1) / 2);
+    final nx = e1x * cm + e2x * sm;
+    final ny = e1y * cm + e2y * sm;
+    final nz = e1z * cm + e2z * sm;
+    final fcx = (a0.$1 + a1.$1 + b0.$1 + b1.$1) / 4;
+    final fcy = (a0.$2 + a1.$2 + b0.$2 + b1.$2) / 4;
+    final fcz = (a0.$3 + a1.$3 + b0.$3 + b1.$3) / 4;
+    if (nx * (camX - fcx) + ny * (camY - fcy) + nz * (camZ - fcz) <= 0) {
+      continue;
+    }
+    final light = 0.55 * nz + 0.35 * cm + 0.10;
+    final col = _tone(color, light.clamp(-0.5, 0.6) * 0.42);
+    _addWorldPoly(items, f, [a0, a1, b1, b0], col, sortDepth: depth, bias: bias);
+  }
+}
+
+/// Flat round cap at the end of a tube, facing [axis].
+void _addTelescopeDisc(
+  List<_Item> items,
+  _Frame f,
+  (double, double, double) centre,
+  (double, double, double) axis,
+  double radius,
+  Color color, {
+  required double depth,
+  double bias = 0.09,
+  int segments = 12,
+}) {
+  final len = math.sqrt(
+    axis.$1 * axis.$1 + axis.$2 * axis.$2 + axis.$3 * axis.$3,
+  );
+  if (len < 0.001) return;
+  final nx = axis.$1 / len;
+  final ny = axis.$2 / len;
+  final nz = axis.$3 / len;
+  if (nx * (f.cam.x - centre.$1) +
+          ny * (f.cam.y - centre.$2) +
+          nz * (f.cam.eyeZ - centre.$3) <=
+      0) {
+    return;
+  }
+  final useZ = nz.abs() < 0.95;
+  final rx = useZ ? 0.0 : 1.0;
+  final rz = useZ ? 1.0 : 0.0;
+  var e1x = ny * rz;
+  var e1y = nz * rx - nx * rz;
+  var e1z = -ny * rx;
+  final e1len = math.sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+  if (e1len < 0.001) return;
+  e1x /= e1len;
+  e1y /= e1len;
+  e1z /= e1len;
+  final e2x = ny * e1z - nz * e1y;
+  final e2y = nz * e1x - nx * e1z;
+  final e2z = nx * e1y - ny * e1x;
+  final pts = <(double, double, double)>[];
+  for (var i = 0; i < segments; i++) {
+    final a = i * 2 * math.pi / segments;
+    final c = math.cos(a) * radius;
+    final s = math.sin(a) * radius;
+    pts.add((
+      centre.$1 + e1x * c + e2x * s,
+      centre.$2 + e1y * c + e2y * s,
+      centre.$3 + e1z * c + e2z * s,
+    ));
+  }
+  _addWorldPoly(items, f, pts, color, sortDepth: depth, bias: bias);
+}
+
+/// Home telescope: a brass refractor on a three-legged walnut tripod,
+/// standing under the centre window and aimed out through the glass.
+double _addHomeTelescope(List<_Item> items, _Frame f, Rect rect) {
+  const wood = Color(0xFF6B4429);
+  const brass = Color(0xFFB88A46);
+  const brassLight = Color(0xFFE4BF78);
+  const brassDark = Color(0xFF7A5730);
+  const darkMetal = Color(0xFF2B2926);
+  const lensGlass = Color(0xFF5E8FB8);
+  final prevDepth = f.objectDepth;
+  final cx = rect.center.dx;
+  final cy = rect.center.dy;
+  final depth = f.cam.depthOf(cx, cy);
+  f.objectDepth = depth;
+
+  // Floor shadow under the stand.
+  _addGroundDisc(
+    items,
+    f,
+    cx: cx,
+    cy: cy + 4,
+    radius: 26,
+    z: 0.4,
+    color: const Color(0x44000000),
+    segments: 18,
+    bias: 0.02,
+  );
+
+  // Tripod: three walnut legs from brass shoes up to the hub.
+  const hubZ = 36.0;
+  final feet = [
+    Offset(cx, cy + 22),
+    Offset(cx - 20, cy - 12),
+    Offset(cx + 20, cy - 12),
+  ];
+  for (var i = 0; i < feet.length; i++) {
+    final foot = feet[i];
+    final hipX = cx + (foot.dx - cx) * 0.14;
+    final hipY = cy + (foot.dy - cy) * 0.14;
+    _addTelescopeTube(
+      items,
+      f,
+      (foot.dx, foot.dy, 2.6),
+      (hipX, hipY, hubZ),
+      2.4,
+      1.7,
+      wood,
+      segments: 7,
+      bias: 0.04 + i * 0.001,
+    );
+    _addCylinder(
+      items,
+      f,
+      cx: foot.dx,
+      cy: foot.dy,
+      radius: 3.0,
+      radiusTop: 2.6,
+      z0: 0,
+      z1: 3.0,
+      color: brassDark,
+      topColor: brass,
+      segments: 8,
+      bias: 0.035,
+    );
+    // Mid-leg spreader brace toward the centre column.
+    _addTelescopeTube(
+      items,
+      f,
+      (
+        foot.dx + (hipX - foot.dx) * 0.5,
+        foot.dy + (hipY - foot.dy) * 0.5,
+        17,
+      ),
+      (cx, cy, 17),
+      0.9,
+      0.9,
+      brassDark,
+      segments: 5,
+      bias: 0.038,
+    );
+  }
+
+  // Brass hub, centre column and mount head.
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 5.2,
+    radiusTop: 4.4,
+    z0: hubZ - 3,
+    z1: hubZ + 4,
+    color: brassDark,
+    topColor: brass,
+    segments: 12,
+    bias: 0.06,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 2.5,
+    radiusTop: 2.2,
+    z0: hubZ + 4,
+    z1: hubZ + 12,
+    color: brass,
+    topColor: brassLight,
+    segments: 12,
+    bias: 0.06,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 4.0,
+    radiusTop: 3.6,
+    z0: hubZ + 12,
+    z1: hubZ + 16,
+    color: brassDark,
+    topColor: brass,
+    segments: 12,
+    bias: 0.065,
+  );
+
+  // Main tube: eyepiece near the player, objective lens aimed up at the
+  // window.
+  final eyePt = (cx, cy + 19.0, 50.0);
+  final lensPt = (cx, cy - 25.0, 58.0);
+  _addTelescopeTube(
+    items,
+    f,
+    eyePt,
+    lensPt,
+    3.6,
+    5.3,
+    brass,
+    segments: 12,
+    bias: 0.08,
+  );
+  (double, double, double) along(double t) => (
+    eyePt.$1 + (lensPt.$1 - eyePt.$1) * t,
+    eyePt.$2 + (lensPt.$2 - eyePt.$2) * t,
+    eyePt.$3 + (lensPt.$3 - eyePt.$3) * t,
+  );
+  for (final t in const [0.22, 0.78]) {
+    final p0 = along(t - 0.05);
+    final p1 = along(t + 0.05);
+    final rad = 3.6 + (5.3 - 3.6) * t + 0.5;
+    _addTelescopeTube(
+      items,
+      f,
+      p0,
+      p1,
+      rad,
+      rad,
+      brassDark,
+      segments: 12,
+      bias: 0.085,
+    );
+  }
+  // Dew shield just behind the objective lens.
+  final shieldA = along(0.86);
+  final lensEnd = (lensPt.$1, lensPt.$2 - 3.0, lensPt.$3 + 0.7);
+  _addTelescopeTube(
+    items,
+    f,
+    shieldA,
+    lensEnd,
+    5.8,
+    5.8,
+    brassLight,
+    segments: 12,
+    bias: 0.088,
+  );
+  _addTelescopeDisc(
+    items,
+    f,
+    lensEnd,
+    (
+      lensPt.$1 - eyePt.$1,
+      lensPt.$2 - eyePt.$2,
+      lensPt.$3 - eyePt.$3,
+    ),
+    4.5,
+    lensGlass,
+    depth: depth,
+    bias: 0.098,
+  );
+  // Eyepiece and rubber eyecup toward the room.
+  final eyeEnd = (cx, cy + 23.5, 49.0);
+  _addTelescopeTube(
+    items,
+    f,
+    eyePt,
+    eyeEnd,
+    2.3,
+    2.0,
+    darkMetal,
+    segments: 10,
+    bias: 0.09,
+  );
+  final eyeCup = (cx, cy + 25.2, 48.7);
+  _addTelescopeTube(
+    items,
+    f,
+    eyeEnd,
+    eyeCup,
+    2.7,
+    2.9,
+    const Color(0xFF141312),
+    segments: 10,
+    bias: 0.093,
+  );
+  _addTelescopeDisc(
+    items,
+    f,
+    eyeCup,
+    (0.0, 1.0, -0.15),
+    2.2,
+    const Color(0xFF0B0C0F),
+    depth: depth,
+    bias: 0.1,
+  );
+  // Small brass finder scope beside the main tube.
+  final finderA = (cx + 4.5, cy + 9.0, 59.5);
+  final finderB = (cx + 4.5, cy - 10.0, 63.6);
+  _addTelescopeTube(
+    items,
+    f,
+    finderA,
+    finderB,
+    1.4,
+    1.7,
+    brassDark,
+    segments: 8,
+    bias: 0.084,
+  );
+  _addTelescopeDisc(
+    items,
+    f,
+    finderB,
+    (0.0, finderB.$2 - finderA.$2, finderB.$3 - finderA.$3),
+    1.35,
+    lensGlass,
+    depth: depth,
+    bias: 0.09,
+  );
+
+  f.objectDepth = prevDepth;
+  return 68;
+}
+
 double _addHomeSofa(List<_Item> items, _Frame f, Rect rect) {
   const blue = Color(0xFF4E6EB8);
   const blueLight = Color(0xFF7592D8);
