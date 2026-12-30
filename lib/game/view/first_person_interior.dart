@@ -154,8 +154,7 @@ void _addDoorwayView(
   double fwdOf(double x, double y) => (x - doorX) * ox + (y - doorY) * oy;
   double latOf(double x, double y) => (x - doorX) * rx + (y - doorY) * ry;
   double kAt(double fwd) => viewDist / (viewDist + fwd);
-  double zAt(double worldZ, double fwd) =>
-      eye + (worldZ - eye) * kAt(fwd);
+  double zAt(double worldZ, double fwd) => eye + (worldZ - eye) * kAt(fwd);
 
   // --- Sky backdrop (vertical bands from horizon glow to zenith). ----------
   final skyTop = f.skyTop;
@@ -210,7 +209,17 @@ void _addDoorwayView(
   }
 
   final groundSteps = [
-    0.0, 10.0, 22.0, 40.0, 64.0, 98.0, 145.0, 215.0, 320.0, 470.0, 680.0,
+    0.0,
+    10.0,
+    22.0,
+    40.0,
+    64.0,
+    98.0,
+    145.0,
+    215.0,
+    320.0,
+    470.0,
+    680.0,
   ];
   for (var i = 0; i + 1 < groundSteps.length; i++) {
     final f0 = groundSteps[i];
@@ -219,14 +228,7 @@ void _addDoorwayView(
     final surf = surfaceAt(doorX + ox * mid, doorY + oy * mid);
     final z0 = zAt(0, f0);
     final z1 = zAt(0, f1);
-    quad(
-      xL,
-      xR,
-      z0,
-      z1,
-      _doorwayTone(surf, period),
-      0.003 + i * 0.00004,
-    );
+    quad(xL, xR, z0, z1, _doorwayTone(surf, period), 0.003 + i * 0.00004);
     // Dashed lane marks on asphalt.
     final grey = (surf.r - surf.g).abs() < 0.03 && surf.r < 0.45;
     if (grey && f1 - f0 > 12) {
@@ -294,7 +296,14 @@ void _addDoorwayView(
         quad(x0, x1, bottom, top, body, bias);
         // Roof cap and base strip give the facade depth.
         quad(x0, x1, top - 4, top, roof, bias + 0.0003);
-        quad(x0, x1, bottom, bottom + 3, _doorwayTone(const Color(0xFFB8B2A4), period), bias + 0.0003);
+        quad(
+          x0,
+          x1,
+          bottom,
+          bottom + 3,
+          _doorwayTone(const Color(0xFFB8B2A4), period),
+          bias + 0.0003,
+        );
         // Window grid: warm at night, pale glass by day.
         final cols = ((x1 - x0) / 8).floor().clamp(2, 6);
         final rows = ((top - bottom) / 9).floor().clamp(1, 3);
@@ -378,7 +387,14 @@ void _addDoorwayView(
         (bias) {
           quad(x - pw, x + pw, groundZ, poleTop, pole, bias);
           // Cross arm and lamp head.
-          quad(x - glowR * 0.5, x + glowR * 0.5, poleTop - 1.2, poleTop, pole, bias + 0.0003);
+          quad(
+            x - glowR * 0.5,
+            x + glowR * 0.5,
+            poleTop - 1.2,
+            poleTop,
+            pole,
+            bias + 0.0003,
+          );
           final headCx = x;
           final headCz = poleTop - 1.6;
           final headR = math.max(1.1, 3.0 * k);
@@ -582,10 +598,12 @@ void _renderInterior(
   }
 
   _paintGroundLayers(canvas, f, _interiorGroundSpecs(layout));
+  _paintInteriorRugPattern(canvas, f, layout);
   _paintInteriorGroundLighting(canvas, f, layout, theme);
 
   final items = <_Item>[];
-  final liveDoorway = !openAir && town != null && _doorwayTownLocation(layout.id) != null;
+  final liveDoorway =
+      !openAir && town != null && _doorwayTownLocation(layout.id) != null;
   if (openAir) {
     _addOpenLotPerimeter(items, f, layout);
     if (layout.id == 'amusement') {
@@ -1271,6 +1289,21 @@ double _buildInteriorProp(
   // Small helpers for the keyword groups.
   bool has(List<String> keys) => keys.any(label.contains);
 
+  if (prop.art == 'home_closet.png') {
+    return _addHomeCloset(items, f, rect);
+  }
+  if (prop.art == 'home_sofa.png') {
+    return _addHomeSofa(items, f, rect);
+  }
+  if (prop.art == 'home_tv.png') {
+    return _addHomeTv(items, f, rect);
+  }
+  if (prop.art == 'home_kitchen.png') {
+    return _addHomeKitchen(items, f, rect);
+  }
+  if (prop.art == 'home_table.png') {
+    return _addHomeTable(items, f, rect);
+  }
   if (has(const ['WATER COOLER'])) {
     return _addInteriorWaterCooler(items, f, rect, body);
   }
@@ -1631,6 +1664,9 @@ double _addInteriorBed(
   String label,
   InteriorProp prop,
 ) {
+  if (prop.art == 'home_bed.png') {
+    return _addHomeBed(items, f, rect);
+  }
   final twin = label.contains('BEDS') || label.contains('RECOVERY');
   final frameCol = _mix(const Color(0xFF6F4F35), body, 0.22);
   final frameDark = _tone(frameCol, -0.26);
@@ -1697,6 +1733,1441 @@ double _addInteriorBed(
     duvetFold: duvetFold,
     withHeadboard: true,
   );
+}
+
+/// Home bed styled after the top-view sprite (assets/images/home_bed.png):
+/// cherry wood corner posts with ball finials, an arched plank headboard and
+/// footboard, a wide cream pillow, a folded grey sheet and a blue duvet.
+double _addHomeBed(List<_Item> items, _Frame f, Rect rect) {
+  const wood = Color(0xFF9C3F32);
+  const woodLight = Color(0xFFC25F49);
+  const woodDark = Color(0xFF70291F);
+  const woodDeep = Color(0xFF4B1912);
+  const sheet = Color(0xFFEDE8E0);
+  const sheetLight = Color(0xFFF8F5F0);
+  const sheetShade = Color(0xFFC6BFB4);
+  const pillow = Color(0xFFF3E1BC);
+  const pillowLight = Color(0xFFFFF4DA);
+  const pillowShade = Color(0xFFD6BC8E);
+  const fold = Color(0xFFD5D1CA);
+  const foldLight = Color(0xFFEDEAE4);
+  const foldShade = Color(0xFFAFAAA2);
+  const duvet = Color(0xFF3F6FD1);
+  const duvetLight = Color(0xFF7098E9);
+  const duvetShade = Color(0xFF2A4B9E);
+
+  final alongY = rect.height >= rect.width;
+  final len = alongY ? rect.height : rect.width;
+  final wid = alongY ? rect.width : rect.height;
+  final originX = alongY ? rect.center.dx : rect.left;
+  final originY = alongY ? rect.top : rect.center.dy;
+  final l = _Local(originX, originY, alongY ? 0 : 1, alongY ? 1 : 0);
+  final hw = wid / 2;
+  const post = 13.0;
+
+  // One shared sort depth for the whole bed: every part layers by fixed
+  // bias, so nothing swaps order (and flickers) while the camera moves.
+  final prevDepth = f.objectDepth;
+  f.objectDepth = f.cam.depthOf(rect.center.dx, rect.center.dy);
+  final originWorld = l.xy(0, 0);
+  final camS =
+      (f.cam.x - originWorld.$1) * l.fx + (f.cam.y - originWorld.$2) * l.fy;
+  final headNear = camS < len / 2;
+
+  void block(
+    double s0,
+    double s1,
+    double t0,
+    double t1,
+    double z0,
+    double z1,
+    Color c, {
+    Color? top,
+    Color? cornice,
+    double corniceH = 3,
+    Color? plinth,
+    double plinthH = 0,
+    double bias = 0,
+  }) {
+    _addOrientedBox(
+      items,
+      f,
+      l,
+      s0: s0,
+      s1: s1,
+      t0: t0,
+      t1: t1,
+      z0: z0,
+      z1: z1,
+      color: c,
+      topColor: top,
+      cornice: cornice,
+      corniceH: corniceH,
+      plinth: plinth,
+      plinthH: plinthH,
+      depthBias: bias,
+    );
+  }
+
+  // Corner posts with turned ball finials.
+  void cornerPosts(
+    double s0,
+    double s1,
+    double top,
+    double ballR,
+    double bias,
+  ) {
+    for (final sign in const [-1.0, 1.0]) {
+      final t0 = sign < 0 ? -hw : hw - post;
+      final t1 = sign < 0 ? -hw + post : hw;
+      // The post starts at the bedsheet top, so its foot and lower part
+      // stay hidden inside the draped bedding.
+      block(
+        s0,
+        s1,
+        t0,
+        t1,
+        27,
+        top,
+        wood,
+        top: woodLight,
+        cornice: woodLight,
+        corniceH: 3,
+        bias: bias,
+      );
+      final c = l.xy((s0 + s1) / 2, (t0 + t1) / 2);
+      _addSphere(
+        items,
+        f,
+        c.$1,
+        c.$2,
+        top + ballR + 0.5,
+        ballR,
+        wood,
+        bias: 0.48,
+        rim: woodDeep,
+        highlight: 0.9,
+      );
+    }
+  }
+
+  cornerPosts(0, post, 56, 5.5, headNear ? 0.38 : 0.34);
+  cornerPosts(len - post, len, 46, 5.0, headNear ? 0.34 : 0.38);
+
+  // Arched board with vertical planks, between the posts.
+  void archBoard({
+    required double s0,
+    required double s1,
+    required double baseZ,
+    required double edgeZ,
+    required double crownZ,
+    required double bias,
+  }) {
+    final t0 = -hw + post - 1;
+    final t1 = hw - post + 1;
+    double topAt(double u) =>
+        edgeZ +
+        (crownZ - edgeZ) * math.pow(math.sin(math.pi * u), 0.8).toDouble();
+    const segs = 12;
+    _P3 wp(double s, double t, double z) => l.p(s, t, z);
+    List<_P3> face(double s) {
+      final pts = <_P3>[];
+      for (var i = 0; i <= segs; i++) {
+        final u = i / segs;
+        pts.add(wp(s, t0 + (t1 - t0) * u, topAt(u)));
+      }
+      pts.add(wp(s, t1, baseZ));
+      pts.add(wp(s, t0, baseZ));
+      return pts;
+    }
+
+    // Draw the face that is farther from the camera first, then the near
+    // face, then its planks and the top rim. The order depends only on which
+    // side of the board the camera is on, so it stays stable.
+    final cIn = l.xy(s1, 0);
+    final eyeS = (f.cam.x - cIn.$1) * l.fx + (f.cam.y - cIn.$2) * l.fy;
+    final innerNear = eyeS > 0;
+    final farBias = bias;
+    final nearBias = bias + 0.03;
+    _addWorldPoly(
+      items,
+      f,
+      face(s1),
+      wood,
+      bias: innerNear ? nearBias : farBias,
+    );
+    _addWorldPoly(
+      items,
+      f,
+      face(s0),
+      woodDark,
+      bias: innerNear ? farBias : nearBias,
+    );
+
+    // Plank lines on both faces.
+    const planks = 6;
+    for (final inner in const [true, false]) {
+      final s = inner ? s1 : s0;
+      final off = inner ? 0.3 : -0.3;
+      final faceBias = (inner == innerNear) ? nearBias : farBias;
+      for (var i = 1; i < planks; i++) {
+        final u = i / planks;
+        final t = t0 + (t1 - t0) * u;
+        final zTop = topAt(u) - 1.6;
+        final zBot = baseZ + 2.0;
+        if (zTop <= zBot) continue;
+        _addWorldPoly(
+          items,
+          f,
+          [
+            wp(s + off, t - 0.45, zBot),
+            wp(s + off, t + 0.45, zBot),
+            wp(s + off, t + 0.45, zTop),
+            wp(s + off, t - 0.45, zTop),
+          ],
+          inner ? woodDark : woodDeep,
+          bias: faceBias + 0.008,
+        );
+      }
+    }
+
+    // Lighter top rim following the arch.
+    final rim = <(List<_P3>, Color)>[];
+    for (var i = 0; i < segs; i++) {
+      final u0 = i / segs;
+      final u1 = (i + 1) / segs;
+      final ta = t0 + (t1 - t0) * u0;
+      final tb = t0 + (t1 - t0) * u1;
+      final za = topAt(u0);
+      final zb = topAt(u1);
+      rim.add((
+        [wp(s0, ta, za), wp(s1, ta, za), wp(s1, tb, zb), wp(s0, tb, zb)],
+        woodLight,
+      ));
+    }
+    _addPolyBatch(
+      items,
+      f,
+      rim,
+      sortDepth: f.objectDepth!,
+      bias: nearBias + 0.05,
+    );
+  }
+
+  archBoard(
+    s0: 10,
+    s1: 18,
+    baseZ: 12,
+    edgeZ: 38,
+    crownZ: 50,
+    bias: headNear ? 0.10 : 0.05,
+  );
+  archBoard(
+    s0: len - 18,
+    s1: len - 10,
+    baseZ: 10,
+    edgeZ: 24,
+    crownZ: 36,
+    bias: headNear ? 0.05 : 0.10,
+  );
+
+  // Low frame rail under the mattress. It stays inside the sheet drape, so
+  // the wood base does not show on the long sides.
+  block(
+    12,
+    len - 16,
+    -hw + 10,
+    hw - 10,
+    0,
+    12,
+    woodDark,
+    plinth: woodDeep,
+    plinthH: 5,
+    bias: 0.07,
+  );
+  // Mattress in a white sheet. The sheet hangs down to the floor over the
+  // full footprint, so it hides the frame rail and the post feet.
+  block(
+    0,
+    len,
+    -hw,
+    hw,
+    0,
+    27,
+    sheet,
+    top: sheetLight,
+    cornice: sheetShade,
+    corniceH: 3,
+    bias: 0.14,
+  );
+  // One wide cream pillow at the headboard.
+  block(
+    22,
+    78,
+    -hw + 20,
+    hw - 20,
+    27,
+    39,
+    pillow,
+    top: pillowLight,
+    cornice: pillowShade,
+    corniceH: 4,
+    bias: 0.20,
+  );
+  // Folded grey sheet between the pillow and the duvet. It hangs down the
+  // sides of the mattress to the floor, so the bed reads as one soft body:
+  // the frame under the sheet stays hidden.
+  block(
+    84,
+    114,
+    -hw,
+    hw,
+    0,
+    36,
+    fold,
+    top: foldLight,
+    cornice: foldShade,
+    corniceH: 3,
+    bias: 0.20,
+  );
+  // Blue duvet over the foot two-thirds, draped down the sides to the floor.
+  // It ends at the footboard posts, so the sheet and rail ends stay hidden.
+  final d0 = 110.0;
+  final d1 = len - post;
+  block(
+    d0,
+    d1,
+    -hw,
+    hw,
+    0,
+    36,
+    duvet,
+    top: duvetLight,
+    cornice: duvetShade,
+    corniceH: 3,
+    bias: 0.20,
+  );
+  // Soft highlight band on the duvet.
+  _addPolyBatch(
+    items,
+    f,
+    [
+      (
+        [
+          l.p(d0 + 30, -hw + 9, 36.05),
+          l.p(d0 + 40, -hw + 9, 36.05),
+          l.p(d0 + 34, hw - 9, 36.05),
+          l.p(d0 + 24, hw - 9, 36.05),
+        ],
+        duvetLight.withValues(alpha: 0.55),
+      ),
+    ],
+    sortDepth: f.objectDepth!,
+    bias: 0.32,
+  );
+  f.objectDepth = prevDepth;
+  return 61;
+}
+
+/// Home props below are styled after their top-view art sprites, like the
+/// home bed. Every piece sits flush on the floor, so no frame or foot shows
+/// under the furniture.
+
+List<_Panel> _homeGrain(
+  double faceLen,
+  double z0,
+  double z1,
+  Color light,
+  Color dark, {
+  int lines = 5,
+  double bias = 0.03,
+}) {
+  final out = <_Panel>[];
+  if (faceLen <= 8 || z1 <= z0) return out;
+  for (var i = 0; i < lines; i++) {
+    final u = faceLen * (i + 0.5) / lines;
+    out.add(
+      _Panel(
+        u: u,
+        z: z0,
+        w: 1.2,
+        h: (z1 - z0) * (i.isEven ? 0.86 : 0.62),
+        color: i.isEven ? light : dark,
+        bias: bias,
+      ),
+    );
+  }
+  return out;
+}
+
+/// Cherry wardrobe with a cornice, two framed doors and bar handles.
+double _addHomeCloset(List<_Item> items, _Frame f, Rect rect) {
+  const wood = Color(0xFFB85C2C);
+  const woodLight = Color(0xFFD07A45);
+  const woodDark = Color(0xFF8A3E1B);
+  const door = Color(0xFFC66A38);
+  const doorRecess = Color(0xFFA64F24);
+  const doorField = Color(0xFFB9612F);
+  const silver = Color(0xFFCFD3D8);
+  const silverDark = Color(0xFF7C838B);
+  final prevDepth = f.objectDepth;
+  f.objectDepth = f.cam.depthOf(rect.center.dx, rect.center.dy);
+  final len = rect.height;
+  final front = <_Panel>[];
+  const margin = 5.0;
+  const gap = 2.0;
+  final doorW = (len - margin * 2 - gap) / 2;
+  for (var i = 0; i < 2; i++) {
+    final u = margin + i * (doorW + gap);
+    front.add(
+      _Panel(u: u, z: 9, w: doorW, h: 66, color: door, bias: 0.05),
+    );
+    front.add(
+      _Panel(
+        u: u + doorW * 0.14,
+        z: 15,
+        w: doorW * 0.72,
+        h: 46,
+        color: doorRecess,
+        bias: 0.07,
+      ),
+    );
+    front.add(
+      _Panel(
+        u: u + doorW * 0.19,
+        z: 19,
+        w: doorW * 0.62,
+        h: 38,
+        color: doorField,
+        bias: 0.085,
+      ),
+    );
+    // Grain stripes on each door.
+    for (var k = 0; k < 3; k++) {
+      front.add(
+        _Panel(
+          u: u + doorW * (0.26 + k * 0.2),
+          z: 21,
+          w: 1.0,
+          h: 34 - k * 4.0,
+          color: k.isEven ? woodDark : woodLight,
+          bias: 0.09,
+        ),
+      );
+    }
+    // Vertical bar handle near the centre seam.
+    final nearLeft = i == 0;
+    final hu = nearLeft ? u + doorW - 5.5 : u + 3.1;
+    front.add(
+      _Panel(u: hu, z: 34, w: 2.8, h: 18, color: silverDark, bias: 0.11),
+    );
+    front.add(
+      _Panel(u: hu + 0.3, z: 35, w: 1.5, h: 16, color: silver, bias: 0.12),
+    );
+  }
+  // Base rail and top rail.
+  front.add(
+    _Panel(u: 0, z: 0, w: len, h: 8, color: woodDark, bias: 0.06),
+  );
+  front.add(
+    _Panel(u: 0, z: 76, w: len, h: 5, color: woodLight, bias: 0.06),
+  );
+  final sideGrain = _homeGrain(len, 6, 78, woodLight, woodDark);
+  _addRectBlock(
+    items,
+    f,
+    rect,
+    0,
+    81,
+    wood,
+    topColor: woodDark,
+    panels: {
+      _BoxSide.front: front,
+      _BoxSide.back: sideGrain,
+      _BoxSide.left: _homeGrain(rect.width, 6, 78, woodLight, woodDark),
+      _BoxSide.right: _homeGrain(rect.width, 6, 78, woodLight, woodDark),
+    },
+  );
+  // Overhanging cornice on top.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.left - 3,
+      rect.top - 3,
+      rect.right + 3,
+      rect.bottom + 3,
+    ),
+    81,
+    89,
+    woodDark,
+    topColor: woodLight,
+    cornice: woodLight,
+    corniceH: 2.5,
+    depthBias: 0.06,
+  );
+  f.objectDepth = prevDepth;
+  return 89;
+}
+
+/// Blue three-seat sofa with rolled arms, three cushions and cream pillows.
+double _addHomeSofa(List<_Item> items, _Frame f, Rect rect) {
+  const blue = Color(0xFF4E6EB8);
+  const blueLight = Color(0xFF7592D8);
+  const blueDark = Color(0xFF3A569E);
+  const blueDeep = Color(0xFF2B427C);
+  const piping = Color(0xFF9DB3EA);
+  const cream = Color(0xFFF0E4CF);
+  const creamShade = Color(0xFFD2BE9E);
+  final prevDepth = f.objectDepth;
+  f.objectDepth = f.cam.depthOf(rect.center.dx, rect.center.dy);
+  final alongY = rect.height >= rect.width;
+  if (alongY) {
+    // Seat faces +x, backrest along the left edge, arms at both ends.
+    const armW = 17.0;
+    const backD = 22.0;
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromLTRB(rect.left + 4, rect.top, rect.right - 3, rect.bottom),
+      0,
+      19,
+      blueDark,
+      topColor: blueDeep,
+      panels: {
+        _BoxSide.front: [
+          _Panel(
+            u: 0,
+            z: 15,
+            w: rect.height,
+            h: 2.6,
+            color: piping,
+            bias: 0.05,
+          ),
+        ],
+      },
+    );
+    // Backrest.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromLTRB(rect.left, rect.top, rect.left + backD, rect.bottom),
+      0,
+      44,
+      blueDark,
+      topColor: blue,
+      cornice: piping,
+      corniceH: 2.5,
+      depthBias: 0.04,
+    );
+    // Rolled arms.
+    for (final ar in [
+      Rect.fromLTRB(rect.left, rect.top, rect.right, rect.top + armW),
+      Rect.fromLTRB(rect.left, rect.bottom - armW, rect.right, rect.bottom),
+    ]) {
+      _addRectBlock(
+        items,
+        f,
+        ar,
+        0,
+        34,
+        blue,
+        topColor: blueLight,
+        cornice: piping,
+        corniceH: 3,
+        depthBias: 0.08,
+      );
+    }
+    final innerT = rect.top + armW;
+    final innerB = rect.bottom - armW;
+    const gap = 2.5;
+    final ch = (innerB - innerT - gap * 2) / 3;
+    for (var i = 0; i < 3; i++) {
+      final y0 = innerT + i * (ch + gap);
+      // Back cushion.
+      _addRectBlock(
+        items,
+        f,
+        Rect.fromLTRB(rect.left + 18, y0 + 2, rect.left + 36, y0 + ch - 2),
+        20,
+        46,
+        blue,
+        topColor: blueLight,
+        cornice: blueDeep,
+        corniceH: 2.5,
+        depthBias: 0.12 + i * 0.01,
+      );
+      // Seat cushion.
+      _addRectBlock(
+        items,
+        f,
+        Rect.fromLTRB(rect.left + 34, y0 + 1, rect.right - 4, y0 + ch - 1),
+        17,
+        28,
+        blue,
+        topColor: blueLight,
+        cornice: blueDark,
+        corniceH: 3,
+        depthBias: 0.16 + i * 0.01,
+      );
+    }
+    // Two cream throw pillows on the outer seats.
+    for (final i in const [0, 2]) {
+      final yc = innerT + i * (ch + gap) + ch / 2;
+      _addRectBlock(
+        items,
+        f,
+        Rect.fromCenter(
+          center: Offset(rect.left + 30, yc),
+          width: 14,
+          height: math.min(22, ch * 0.6),
+        ),
+        28,
+        46,
+        cream,
+        topColor: cream,
+        cornice: creamShade,
+        corniceH: 2.5,
+        depthBias: 0.22,
+      );
+    }
+  } else {
+    // Seat faces +y, backrest along the top edge, arms at both ends.
+    const armW = 17.0;
+    const backD = 22.0;
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromLTRB(rect.left, rect.top + 4, rect.right, rect.bottom - 3),
+      0,
+      19,
+      blueDark,
+      topColor: blueDeep,
+    );
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromLTRB(rect.left, rect.top, rect.right, rect.top + backD),
+      0,
+      44,
+      blueDark,
+      topColor: blue,
+      cornice: piping,
+      corniceH: 2.5,
+      depthBias: 0.04,
+    );
+    for (final ar in [
+      Rect.fromLTRB(rect.left, rect.top, rect.left + armW, rect.bottom),
+      Rect.fromLTRB(rect.right - armW, rect.top, rect.right, rect.bottom),
+    ]) {
+      _addRectBlock(
+        items,
+        f,
+        ar,
+        0,
+        34,
+        blue,
+        topColor: blueLight,
+        cornice: piping,
+        corniceH: 3,
+        depthBias: 0.08,
+      );
+    }
+    final innerL = rect.left + armW;
+    final innerR = rect.right - armW;
+    const gap = 2.5;
+    final cw = (innerR - innerL - gap * 2) / 3;
+    for (var i = 0; i < 3; i++) {
+      final x0 = innerL + i * (cw + gap);
+      _addRectBlock(
+        items,
+        f,
+        Rect.fromLTRB(x0 + 2, rect.top + 18, x0 + cw - 2, rect.top + 36),
+        20,
+        46,
+        blue,
+        topColor: blueLight,
+        cornice: blueDeep,
+        corniceH: 2.5,
+        depthBias: 0.12 + i * 0.01,
+      );
+      _addRectBlock(
+        items,
+        f,
+        Rect.fromLTRB(x0 + 1, rect.top + 34, x0 + cw - 1, rect.bottom - 4),
+        17,
+        28,
+        blue,
+        topColor: blueLight,
+        cornice: blueDark,
+        corniceH: 3,
+        depthBias: 0.16 + i * 0.01,
+      );
+    }
+    for (final i in const [0, 2]) {
+      final xc = innerL + i * (cw + gap) + cw / 2;
+      _addRectBlock(
+        items,
+        f,
+        Rect.fromCenter(
+          center: Offset(xc, rect.top + 30),
+          width: math.min(22, cw * 0.6),
+          height: 14,
+        ),
+        28,
+        46,
+        cream,
+        topColor: cream,
+        cornice: creamShade,
+        corniceH: 2.5,
+        depthBias: 0.22,
+      );
+    }
+  }
+  f.objectDepth = prevDepth;
+  return 46;
+}
+
+/// Cherry media console with doors, open shelf, soundbar and a flat screen.
+double _addHomeTv(List<_Item> items, _Frame f, Rect rect) {
+  const wood = Color(0xFFB85C2C);
+  const woodLight = Color(0xFFD07A45);
+  const woodDark = Color(0xFF8A3E1B);
+  const woodDeep = Color(0xFF5E240E);
+  const dark = Color(0xFF2B2E33);
+  const darkLight = Color(0xFF3D4148);
+  const screen = Color(0xFF162A52);
+  const screenGlow = Color(0xFF3A5C9A);
+  const bezel = Color(0xFF0D1015);
+  final prevDepth = f.objectDepth;
+  f.objectDepth = f.cam.depthOf(rect.center.dx, rect.center.dy);
+  final len = rect.height;
+  final alongY = rect.height >= rect.width;
+  if (alongY) {
+    // Console along the left wall, face toward +x.
+    final front = <_Panel>[];
+    final sideW = len * 0.27;
+    for (var i = 0; i < 2; i++) {
+      final u = i == 0 ? 5.0 : len - sideW - 1;
+      front.add(
+        _Panel(u: u, z: 4, w: sideW, h: 15, color: woodLight, bias: 0.05),
+      );
+      front.add(
+        _Panel(
+          u: u + sideW * 0.16,
+          z: 6,
+          w: sideW * 0.68,
+          h: 11,
+          color: wood,
+          bias: 0.07,
+        ),
+      );
+    }
+    // Open centre shelf with two devices.
+    front.add(
+      _Panel(
+        u: sideW + 7,
+        z: 3,
+        w: len - sideW * 2 - 14,
+        h: 17,
+        color: woodDeep,
+        bias: 0.05,
+      ),
+    );
+    front.add(
+      _Panel(
+        u: sideW + 9,
+        z: 6,
+        w: len - sideW * 2 - 18,
+        h: 1.6,
+        color: woodDark,
+        bias: 0.06,
+      ),
+    );
+    front.add(
+      _Panel(
+        u: sideW + 12,
+        z: 10,
+        w: len - sideW * 2 - 24,
+        h: 3.2,
+        color: darkLight,
+        bias: 0.08,
+      ),
+    );
+    front.add(
+      _Panel(
+        u: sideW + 14,
+        z: 15,
+        w: len - sideW * 2 - 28,
+        h: 3.6,
+        color: const Color(0xFFC9A46A),
+        bias: 0.08,
+      ),
+    );
+    _addRectBlock(
+      items,
+      f,
+      rect,
+      0,
+      23,
+      wood,
+      topColor: woodLight,
+      cornice: woodLight,
+      corniceH: 2.5,
+      panels: {_BoxSide.front: front},
+    );
+    // Soundbar.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromLTRB(
+        rect.left + 4,
+        rect.top + 12,
+        rect.left + 11,
+        rect.bottom - 12,
+      ),
+      23,
+      30,
+      dark,
+      topColor: darkLight,
+      depthBias: 0.08,
+    );
+    // Screen on a short neck.
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(
+        center: Offset(rect.left + 8, rect.center.dy),
+        width: 5,
+        height: 14,
+      ),
+      23,
+      36,
+      dark,
+      topColor: darkLight,
+      depthBias: 0.1,
+    );
+    final tv = Rect.fromLTRB(
+      rect.left + 1,
+      rect.top + 12,
+      rect.left + 6,
+      rect.bottom - 12,
+    );
+    final tvLen = tv.height;
+    _addRectBlock(
+      items,
+      f,
+      tv,
+      35,
+      99,
+      bezel,
+      topColor: const Color(0xFF2D3340),
+      cornice: darkLight,
+      corniceH: 1.5,
+      depthBias: 0.12,
+      panels: {
+        _BoxSide.front: [
+          _Panel(
+            u: 3,
+            z: 38,
+            w: tvLen - 6,
+            h: 58,
+            color: screen,
+            bias: 0.05,
+          ),
+          _Panel(
+            u: tvLen * 0.5,
+            z: 62,
+            w: tvLen * 0.44,
+            h: 32,
+            color: screenGlow,
+            bias: 0.06,
+          ),
+          _Panel(
+            u: tvLen * 0.58,
+            z: 66,
+            w: tvLen * 0.3,
+            h: 26,
+            color: const Color(0xFF6A8CC8),
+            bias: 0.065,
+          ),
+        ],
+      },
+    );
+    f.objectDepth = prevDepth;
+    return 99;
+  }
+  // Fallback: free-standing console facing +y.
+  final front = <_Panel>[];
+  for (final slot in const [
+    [8.0, 0.24],
+    [0.42, 0.2],
+    [0.68, 0.24],
+  ]) {
+    front.add(
+      _Panel(
+        u: rect.width * slot[0],
+        z: 4,
+        w: rect.width * slot[1],
+        h: 15,
+        color: woodLight,
+        bias: 0.05,
+      ),
+    );
+  }
+  _addRectBlock(
+    items,
+    f,
+    rect,
+    0,
+    23,
+    wood,
+    topColor: woodLight,
+    cornice: woodLight,
+    corniceH: 2.5,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.left + 4,
+      rect.top + 12,
+      rect.right - 4,
+      rect.top + 19,
+    ),
+    23,
+    30,
+    dark,
+    topColor: darkLight,
+    depthBias: 0.08,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.left + 12,
+      rect.top + 1,
+      rect.right - 12,
+      rect.top + 6,
+    ),
+    35,
+    99,
+    bezel,
+    topColor: const Color(0xFF2D3340),
+    depthBias: 0.12,
+  );
+  f.objectDepth = prevDepth;
+  return 99;
+}
+
+/// Cream corner kitchen with a wood worktop, sink, stove and upper cabinets.
+double _addHomeKitchen(List<_Item> items, _Frame f, Rect rect) {
+  const cream = Color(0xFFEFE3C8);
+  const creamDark = Color(0xFFCDBE9C);
+  const creamLight = Color(0xFFF7EEDA);
+  const top = Color(0xFFC08048);
+  const topLight = Color(0xFFD89C60);
+  const silver = Color(0xFFC9CDD2);
+  const steel = Color(0xFFAEB3BA);
+  const dark = Color(0xFF2C2F33);
+  const tile = Color(0xFFD9DEDC);
+  final prevDepth = f.objectDepth;
+  f.objectDepth = f.cam.depthOf(rect.center.dx, rect.center.dy);
+  final runW = math.min(46.0, rect.width * 0.34);
+  final runH = math.min(44.0, rect.height * 0.26);
+  // Base run along the north side, doors on the south (+y) face.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(rect.left, rect.top, rect.right, rect.top + runH),
+    0,
+    38,
+    cream,
+    topColor: creamDark,
+    cornice: creamDark,
+    corniceH: 2.5,
+    panels: {
+      _BoxSide.right: _cabinetDoorPanels(
+        rect.width,
+        body: cream,
+        z0: 3,
+        z1: 35,
+        bays: 3,
+        handleColor: silver,
+      ),
+    },
+  );
+  // Base run along the east side, doors on the west (-x) face.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.right - runW,
+      rect.top + runH,
+      rect.right,
+      rect.bottom,
+    ),
+    0,
+    38,
+    cream,
+    cornice: creamDark,
+    corniceH: 2.5,
+    panels: {
+      _BoxSide.back: _cabinetDoorPanels(
+        rect.height - runH,
+        body: cream,
+        z0: 3,
+        z1: 35,
+        bays: 2,
+        handleColor: silver,
+      ),
+    },
+    depthBias: 0.02,
+  );
+  // Wood worktops with a small overhang.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(rect.left - 2, rect.top, rect.right, rect.top + runH + 2),
+    38,
+    44,
+    top,
+    topColor: topLight,
+    cornice: topLight,
+    corniceH: 2,
+    depthBias: 0.05,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.right - runW,
+      rect.top + runH + 2,
+      rect.right,
+      rect.bottom + 2,
+    ),
+    38,
+    44,
+    top,
+    topColor: topLight,
+    cornice: topLight,
+    corniceH: 2,
+    depthBias: 0.04,
+  );
+  // Sink and faucet on the north worktop.
+  _addPolyBatch(
+    items,
+    f,
+    [
+      (
+        [
+          (rect.left + 8, rect.top + 12, 44.15),
+          (rect.left + 8, rect.top + runH - 12, 44.15),
+          (rect.left + 54, rect.top + runH - 12, 44.15),
+          (rect.left + 54, rect.top + 12, 44.15),
+        ],
+        steel,
+      ),
+      (
+        [
+          (rect.left + 11, rect.top + 15, 44.25),
+          (rect.left + 11, rect.top + runH - 15, 44.25),
+          (rect.left + 51, rect.top + runH - 15, 44.25),
+          (rect.left + 51, rect.top + 15, 44.25),
+        ],
+        const Color(0xFF8E949C),
+      ),
+    ],
+    sortDepth: f.objectDepth!,
+    bias: 0.07,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromCenter(
+      center: Offset(rect.left + 30, rect.top + 8),
+      width: 3.4,
+      height: 3.4,
+    ),
+    44,
+    58,
+    silver,
+    topColor: silver,
+    depthBias: 0.1,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.left + 28.4,
+      rect.top + 8,
+      rect.left + 31.6,
+      rect.top + 24,
+    ),
+    57,
+    60,
+    silver,
+    topColor: silver,
+    depthBias: 0.1,
+  );
+  // Stove on the east worktop, oven door on the west face below it.
+  _addPolyBatch(
+    items,
+    f,
+    [
+      (
+        [
+          (rect.right - runW + 8, rect.bottom - 62, 44.15),
+          (rect.right - runW + 8, rect.bottom - 8, 44.15),
+          (rect.right - 6, rect.bottom - 8, 44.15),
+          (rect.right - 6, rect.bottom - 62, 44.15),
+        ],
+        dark,
+      ),
+      (
+        [
+          (rect.right - runW + 13, rect.bottom - 56, 44.25),
+          (rect.right - runW + 13, rect.bottom - 38, 44.25),
+          (rect.right - 12, rect.bottom - 38, 44.25),
+          (rect.right - 12, rect.bottom - 56, 44.25),
+        ],
+        const Color(0xFF4A4F56),
+      ),
+      (
+        [
+          (rect.right - runW + 13, rect.bottom - 32, 44.25),
+          (rect.right - runW + 13, rect.bottom - 14, 44.25),
+          (rect.right - 12, rect.bottom - 14, 44.25),
+          (rect.right - 12, rect.bottom - 32, 44.25),
+        ],
+        const Color(0xFF4A4F56),
+      ),
+    ],
+    sortDepth: f.objectDepth!,
+    bias: 0.075,
+  );
+  final eastLen = rect.height - runH;
+  final westFace = <_Panel>[
+    const _Panel(
+      u: 0,
+      z: 0,
+      w: 0,
+      h: 0,
+      color: cream,
+    ),
+  ]..clear();
+  westFace.addAll(
+    _cabinetDoorPanels(
+      eastLen,
+      body: cream,
+      z0: 3,
+      z1: 35,
+      bays: 2,
+      handleColor: silver,
+    ),
+  );
+  // Oven door: dark glass with a silver handle and a control strip.
+  final ovenU = eastLen - 62;
+  westFace.add(
+    _Panel(u: ovenU, z: 8, w: 54, h: 24, color: dark, bias: 0.12),
+  );
+  westFace.add(
+    _Panel(
+      u: ovenU + 5,
+      z: 12,
+      w: 44,
+      h: 16,
+      color: const Color(0xFF3B4A42),
+      bias: 0.13,
+    ),
+  );
+  westFace.add(
+    _Panel(u: ovenU, z: 33, w: 54, h: 1.6, color: silver, bias: 0.13),
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.right - runW,
+      rect.top + runH,
+      rect.right,
+      rect.bottom,
+    ),
+    0,
+    38,
+    cream,
+    panels: {_BoxSide.back: westFace},
+    depthBias: 0.03,
+  );
+  // Tiled backsplash strip above the worktop.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(rect.left, rect.top + runH - 2, rect.right - runW, rect.top + runH),
+    44,
+    62,
+    tile,
+    topColor: tile,
+    depthBias: 0.06,
+  );
+  // Upper cabinets on the north wall.
+  final upW = rect.width - runW - 6;
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(rect.left, rect.top, rect.left + upW, rect.top + 22),
+    62,
+    96,
+    creamLight,
+    topColor: creamLight,
+    cornice: creamDark,
+    corniceH: 2.5,
+    panels: {
+      _BoxSide.right: _cabinetDoorPanels(
+        upW,
+        body: creamLight,
+        z0: 3,
+        z1: 31,
+        bays: 3,
+        handleColor: silver,
+      ),
+    },
+    depthBias: 0.08,
+  );
+  // Upper cabinet return on the east wall, with a microwave under it.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.right - 22,
+      rect.top,
+      rect.right,
+      rect.top + 66,
+    ),
+    62,
+    96,
+    creamLight,
+    topColor: creamLight,
+    cornice: creamDark,
+    corniceH: 2.5,
+    panels: {
+      _BoxSide.back: _cabinetDoorPanels(
+        66,
+        body: creamLight,
+        z0: 3,
+        z1: 31,
+        bays: 2,
+        handleColor: silver,
+      ),
+    },
+    depthBias: 0.09,
+  );
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.right - 50,
+      rect.top + 6,
+      rect.right - 22,
+      rect.top + 22,
+    ),
+    66,
+    80,
+    const Color(0xFFE4E6E8),
+    topColor: creamLight,
+    cornice: creamDark,
+    corniceH: 1.5,
+    panels: {
+      _BoxSide.right: [
+        const _Panel(
+          u: 3,
+          z: 68,
+          w: 20,
+          h: 9,
+          color: dark,
+          bias: 0.05,
+        ),
+        const _Panel(
+          u: 25,
+          z: 69,
+          w: 1.6,
+          h: 7,
+          color: silver,
+          bias: 0.06,
+        ),
+      ],
+    },
+    depthBias: 0.1,
+  );
+  f.objectDepth = prevDepth;
+  return 96;
+}
+
+/// Cherry plank table with an apron, four solid legs and a vase of daisies.
+double _addHomeTable(List<_Item> items, _Frame f, Rect rect) {
+  const wood = Color(0xFFC4652F);
+  const woodLight = Color(0xFFDD8147);
+  const woodDark = Color(0xFF8E3F1C);
+  const woodDeep = Color(0xFF6B2C12);
+  final prevDepth = f.objectDepth;
+  f.objectDepth = f.cam.depthOf(rect.center.dx, rect.center.dy);
+  const leg = 14.0;
+  // Four legs flush with the floor.
+  for (final c in [
+    Offset(rect.left + leg / 2, rect.top + leg / 2),
+    Offset(rect.right - leg / 2, rect.top + leg / 2),
+    Offset(rect.left + leg / 2, rect.bottom - leg / 2),
+    Offset(rect.right - leg / 2, rect.bottom - leg / 2),
+  ]) {
+    _addRectBlock(
+      items,
+      f,
+      Rect.fromCenter(center: c, width: leg, height: leg),
+      0,
+      33,
+      woodDark,
+      topColor: woodDark,
+      cornice: wood,
+      corniceH: 3,
+      depthBias: 0.02,
+    );
+  }
+  // Apron under the top.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromLTRB(
+      rect.left + leg - 2,
+      rect.top + leg - 2,
+      rect.right - leg + 2,
+      rect.bottom - leg + 2,
+    ),
+    22,
+    33,
+    woodDark,
+    topColor: woodDeep,
+    depthBias: 0.03,
+  );
+  // Thick plank top with an overhang.
+  final top = Rect.fromLTRB(
+    rect.left - 3,
+    rect.top - 3,
+    rect.right + 3,
+    rect.bottom + 3,
+  );
+  _addRectBlock(
+    items,
+    f,
+    top,
+    33,
+    40,
+    wood,
+    topColor: woodLight,
+    cornice: woodLight,
+    corniceH: 2.5,
+    depthBias: 0.05,
+  );
+  // Plank seams across the top.
+  final seams = <(List<_P3>, Color)>[];
+  for (final k in const [0.3, 0.55, 0.78]) {
+    final y = top.top + top.height * k;
+    seams.add((
+      [
+        (top.left + 2, y - 0.5, 40.18),
+        (top.right - 2, y - 0.5, 40.18),
+        (top.right - 2, y + 0.5, 40.18),
+        (top.left + 2, y + 0.5, 40.18),
+      ],
+      woodDark.withValues(alpha: 0.55),
+    ));
+    seams.add((
+      [
+        (top.left + 6, y + 2.0, 40.16),
+        (top.right - 10 - k * 30, y + 2.0, 40.16),
+        (top.right - 10 - k * 30, y + 2.9, 40.16),
+        (top.left + 6, y + 2.9, 40.16),
+      ],
+      woodLight.withValues(alpha: 0.45),
+    ));
+  }
+  _addPolyBatch(items, f, seams, sortDepth: f.objectDepth!, bias: 0.07);
+  // White vase with daisies at the centre of the top.
+  final vx = rect.center.dx;
+  final vy = rect.center.dy;
+  _addCylinder(
+    items,
+    f,
+    cx: vx,
+    cy: vy,
+    radius: 7,
+    radiusTop: 9,
+    z0: 40,
+    z1: 50,
+    color: const Color(0xFFE9E6E0),
+    topColor: const Color(0xFFF7F5F0),
+    segments: 14,
+    bias: 0.12,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: vx,
+    cy: vy,
+    radius: 5.6,
+    radiusTop: 6.4,
+    z0: 50,
+    z1: 59,
+    color: const Color(0xFFF2F0EB),
+    topColor: const Color(0xFFFFFDF8),
+    segments: 14,
+    bias: 0.12,
+  );
+  const stems = 7;
+  for (var i = 0; i < stems; i++) {
+    final a = i * 2 * math.pi / stems + 0.3;
+    final r = i == 0 ? 0.0 : 11.0;
+    final fx = vx + math.cos(a) * r;
+    final fy = vy + math.sin(a) * r * 0.8;
+    final fz = 66.0 + (i == 0 ? 4.0 : (i.isEven ? 0.0 : 3.0));
+    _addSphere(
+      items,
+      f,
+      fx,
+      fy,
+      fz,
+      4.2,
+      const Color(0xFFFFFDF2),
+      bias: 0.18,
+      rim: const Color(0xFFD9D4C4),
+      highlight: 0.8,
+    );
+    _addSphere(
+      items,
+      f,
+      fx,
+      fy,
+      fz + 1.0,
+      1.8,
+      const Color(0xFFF2C230),
+      bias: 0.2,
+      highlight: 0.6,
+    );
+    if (i.isOdd) {
+      _addSphere(
+        items,
+        f,
+        vx + math.cos(a) * r * 0.5,
+        vy + math.sin(a) * r * 0.4,
+        59.5,
+        2.8,
+        const Color(0xFF4C8A44),
+        bias: 0.15,
+        highlight: 0.5,
+      );
+    }
+  }
+  f.objectDepth = prevDepth;
+  return 74;
 }
 
 double _addSingleBed(

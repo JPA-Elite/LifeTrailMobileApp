@@ -385,6 +385,143 @@ void _paintInteriorFloorPattern(
   canvas.restore();
 }
 
+// --- Woven rug pattern ------------------------------------------------------
+
+/// Paints the woven rug pattern (dark border, cream inner trim and diamond
+/// weave) on the floor in perspective, matching the top view rugs.
+void _paintInteriorRugPattern(
+  Canvas canvas,
+  _Frame f,
+  InteriorLayout layout,
+) {
+  for (final m in layout.floorMarks) {
+    if (m.kind != FloorMarkKind.rug) continue;
+    final r = Rect.fromLTWH(m.x, m.y, m.w, m.h);
+    if (r.width < 40 || r.height < 40) continue;
+    if (!_inView(
+      f,
+      r.center.dx,
+      r.center.dy,
+      math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 20,
+      maxDistance: 2400,
+    )) {
+      continue;
+    }
+    final base = Color(m.color);
+    final border = _mix(base, Colors.black, 0.28);
+    final trim = _mix(base, const Color(0xFFF4E3C0), 0.55);
+    final weave = _mix(base, const Color(0xFFF4E3C0), 0.45);
+    final borderCol = border.withValues(alpha: 0.95);
+    const bw = 5.0;
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(r.left, r.top, r.width, bw),
+      borderCol,
+      z: 0.36,
+    );
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(r.left, r.bottom - bw, r.width, bw),
+      borderCol,
+      z: 0.36,
+    );
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(r.left, r.top + bw, bw, r.height - bw * 2),
+      borderCol,
+      z: 0.36,
+    );
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(r.right - bw, r.top + bw, bw, r.height - bw * 2),
+      borderCol,
+      z: 0.36,
+    );
+    // Cream inner trim line.
+    const t = 13.0;
+    const tw = 3.0;
+    final trimCol = trim.withValues(alpha: 0.9);
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(r.left + t, r.top + t, r.width - t * 2, tw),
+      trimCol,
+      z: 0.37,
+    );
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(r.left + t, r.bottom - t - tw, r.width - t * 2, tw),
+      trimCol,
+      z: 0.37,
+    );
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(
+        r.left + t,
+        r.top + t + tw,
+        tw,
+        r.height - t * 2 - tw * 2,
+      ),
+      trimCol,
+      z: 0.37,
+    );
+    _paintGroundRect(
+      canvas,
+      f,
+      Rect.fromLTWH(
+        r.right - t - tw,
+        r.top + t + tw,
+        tw,
+        r.height - t * 2 - tw * 2,
+      ),
+      trimCol,
+      z: 0.37,
+    );
+    // Diamond weave lines inside the trim.
+    final inner = r.deflate(18);
+    if (inner.width <= 4 || inner.height <= 4) continue;
+    const step = 34.0;
+    final weaveCol = weave.withValues(alpha: 0.45);
+    for (
+      double x0 = inner.left - inner.height;
+      x0 <= inner.right;
+      x0 += step
+    ) {
+      final u0 = math.max(inner.left - x0, 0.0);
+      final u1 = math.min(inner.right - x0, inner.height);
+      if (u1 <= u0) continue;
+      _paintGroundLine(
+        canvas,
+        f,
+        x0 + u0,
+        inner.top + u0,
+        x0 + u1,
+        inner.top + u1,
+        weaveCol,
+        widthWorld: 1.5,
+        z: 0.38,
+      );
+      _paintGroundLine(
+        canvas,
+        f,
+        x0 + u0,
+        inner.bottom - u0,
+        x0 + u1,
+        inner.bottom - u1,
+        weaveCol,
+        widthWorld: 1.5,
+        z: 0.38,
+      );
+    }
+  }
+}
+
 // --- Lamp anchors and light pools ------------------------------------------
 
 class _LampAnchor {
