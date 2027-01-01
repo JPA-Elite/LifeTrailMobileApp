@@ -238,6 +238,11 @@ void main() {
           'crash.van',
           'crash.car',
           'crash.any',
+          'atm.open',
+          'atm.withdraw',
+          'atm.deposit',
+          'atm.change_pin',
+          'atm.transaction',
           'ride.hail',
         };
         for (final q in worlds) {
@@ -262,6 +267,13 @@ void main() {
           }
           expect(service.byId[q.id], same(q), reason: q.id);
         }
+        // Every Town Life action appears in the pool, including the ATM
+        // missions at the end of the action list.
+        final usedEvents = {
+          for (final q in worlds)
+            for (final o in q.objectives) o.event,
+        };
+        expect(usedEvents, worldEvents);
       },
     );
   });

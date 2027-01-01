@@ -598,6 +598,19 @@ const List<Act> worldActions = [
   Act('crash.van', 'Get hit by a shuttle van', 'Shuttle Van Hit'),
   Act('crash.car', 'Get hit by a car', 'Car Hit'),
   Act('crash.any', 'Get hit by any vehicle', 'Vehicle Hit'),
+  Act('atm.open', 'Open the ATM and enter your PIN', 'Use the ATM'),
+  Act(
+    'atm.withdraw',
+    'Withdraw cash from the ATM',
+    'ATM Withdraw',
+  ),
+  Act('atm.deposit', 'Deposit cash into the ATM', 'ATM Deposit'),
+  Act('atm.change_pin', 'Change your ATM PIN', 'Change ATM PIN'),
+  Act(
+    'atm.transaction',
+    'Finish an ATM transaction',
+    'ATM Transaction',
+  ),
   Act('ride.hail', 'Hail a passenger vehicle with HAIL', 'Hail Vehicles'),
 ];
 
@@ -673,6 +686,17 @@ const Map<String, String> worldHints = {
   'crash.any':
       'Walk into the path of any moving vehicle. Each hit costs 1 health, so '
       'heal when you need to.',
+  'atm.open':
+      'Find an ATM in town or inside First Bank. Tap it and enter your PIN '
+      '(default 000000).',
+  'atm.withdraw':
+      'Open an ATM, enter your PIN and withdraw cash from your bank balance.',
+  'atm.deposit':
+      'Open an ATM, enter your PIN and deposit some of your cash.',
+  'atm.change_pin':
+      'Open an ATM, enter your PIN and choose Change PIN.',
+  'atm.transaction':
+      'Open an ATM and finish a withdraw, deposit or PIN change.',
   'ride.hail': 'Stand near a road and tap HAIL when a bus or van is close.',
 };
 
@@ -689,8 +713,9 @@ int _money(String tier, int totalCount, int index) {
 
 List<Map<String, dynamic>> _generatePool(
   BuildingDef b,
-  String Function(String tier, List<(Act, int)> steps, int money) describe,
-) {
+  String Function(String tier, List<(Act, int)> steps, int money) describe, {
+  bool spreadSingles = false,
+}) {
   final quests = <Map<String, dynamic>>[];
   final titles = <String>{};
 
@@ -731,6 +756,19 @@ List<Map<String, dynamic>> _generatePool(
   }
 
   void addSingles(String tier, int limit) {
+    if (spreadSingles) {
+      // Give every action a share of the tier before moving on, so a pool
+      // with many actions never leaves the later ones out.
+      for (final count in singleCounts[tier]!) {
+        for (final prefix in prefixes[tier]!) {
+          for (final act in b.actions) {
+            if (quests.length >= limit) return;
+            add(tier, [(act, count)], prefix);
+          }
+        }
+      }
+      return;
+    }
     for (final act in b.actions) {
       if (quests.length >= limit) return;
       for (final count in singleCounts[tier]!) {
@@ -864,7 +902,11 @@ void main() {
   // scenes, vehicle hits and hail counts. One random unused Town Life mission
   // can join the daily board.
   const world = BuildingDef('world', 'Town Life', worldActions);
-  final worldQuests = _generatePool(world, _worldDescription);
+  final worldQuests = _generatePool(
+    world,
+    _worldDescription,
+    spreadSingles: true,
+  );
   _writePool(File('assets/data/quests/world.json'), world, worldQuests);
   stdout.writeln('Town Life mission pool: ${worldQuests.length} quests');
 }

@@ -29,6 +29,8 @@ mission and one random unused Town Life mission each morning.
     `crash.tractor`, `crash.bus`, `crash.public_bus`, `crash.minibus`,
     `crash.truck`, `crash.ambulance`, `crash.fire_truck`, `crash.van`,
     `crash.car`, `crash.any`)
+  - `atm.<action>` for ATM use (`atm.open`, `atm.withdraw`, `atm.deposit`,
+    `atm.change_pin`, `atm.transaction`)
 - Difficulty tiers: `easy` pays low money (about ₱30-50), `medium` pays a
   balanced amount (about ₱85-160), `hard` pays big money (about ₱200-490) and
   has `requiresCompleted: 2` so it unlocks after 2 completed quests.

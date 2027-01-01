@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/state/game_state.dart';
+import 'package:lifetrail/models/quest_model.dart';
 
 GameState _fresh() {
   final gs = GameState();
@@ -57,5 +58,34 @@ void main() {
     expect(gs.verifyAtmPin('000000'), isFalse);
     expect(gs.atmChangePin('123456', '12345').ok, isFalse);
     expect(gs.atmChangePin('123456', '123456').ok, isFalse);
+  });
+
+  test('ATM actions advance their missions', () {
+    final gs = _fresh();
+    QuestModel mission(String id, String event) => QuestModel(
+      id: id,
+      title: id,
+      description: id,
+      npcId: '',
+      status: QuestStatus.active,
+      objectives: [
+        QuestObjective(id: 'o1', description: 'Do the ATM step', event: event),
+      ],
+    );
+    gs.quests['atm_open'] = mission('atm_open', 'atm.open');
+    gs.quests['atm_withdraw'] = mission('atm_withdraw', 'atm.withdraw');
+    gs.quests['atm_deposit'] = mission('atm_deposit', 'atm.deposit');
+    gs.quests['atm_pin'] = mission('atm_pin', 'atm.change_pin');
+    gs.quests['atm_tx'] = mission('atm_tx', 'atm.transaction');
+
+    gs.useAtm();
+    expect(gs.quests['atm_open']!.status, QuestStatus.completed);
+    expect(gs.atmWithdraw(100).ok, isTrue);
+    expect(gs.quests['atm_withdraw']!.status, QuestStatus.completed);
+    expect(gs.quests['atm_tx']!.status, QuestStatus.completed);
+    expect(gs.atmDeposit(50).ok, isTrue);
+    expect(gs.quests['atm_deposit']!.status, QuestStatus.completed);
+    expect(gs.atmChangePin('000000', '123456').ok, isTrue);
+    expect(gs.quests['atm_pin']!.status, QuestStatus.completed);
   });
 }

@@ -906,6 +906,11 @@ class GameState extends ChangeNotifier {
 
   bool verifyAtmPin(String pin) => pin == atmPin;
 
+  /// Records that the player opened the ATM screen for the Mission Log.
+  void useAtm() {
+    recordEvent('atm.open');
+  }
+
   MoneyResult atmWithdraw(int amount) {
     if (amount <= 0) return const MoneyResult(false, 'Enter an amount.');
     if (amount > bankBalance) {
@@ -914,6 +919,8 @@ class GameState extends ChangeNotifier {
     flags['bank_balance'] = bankBalance - amount;
     addMoney(amount);
     advanceMinutes(5);
+    recordEvent('atm.withdraw');
+    recordEvent('atm.transaction');
     return const MoneyResult(true);
   }
 
@@ -925,6 +932,8 @@ class GameState extends ChangeNotifier {
     flags['bank_balance'] = bankBalance + amount;
     advanceMinutes(5);
     notifyListeners();
+    recordEvent('atm.deposit');
+    recordEvent('atm.transaction');
     return const MoneyResult(true);
   }
 
@@ -940,6 +949,8 @@ class GameState extends ChangeNotifier {
     }
     flags['atm_pin'] = int.parse(newPin);
     notifyListeners();
+    recordEvent('atm.change_pin');
+    recordEvent('atm.transaction');
     return const MoneyResult(true);
   }
 }

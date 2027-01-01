@@ -1613,6 +1613,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   void _openAtm() {
+    ref.read(gameStateProvider).useAtm();
     showDialog(
       context: context,
       builder: (_) => const Dialog.fullscreen(child: AtmScreen()),
