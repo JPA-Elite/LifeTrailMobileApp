@@ -266,15 +266,6 @@ class FirstPersonView {
       ry: h * 0.32,
       amount: t,
     );
-    // Short near-field cone from the torch in the hand, so the ground right
-    // in front of the player is lit too.
-    _paintLightEllipse(
-      canvas,
-      center: Offset(w * 0.5, h * 0.84),
-      rx: w * 0.20,
-      ry: h * 0.20,
-      amount: t * 0.9,
-    );
   }
 
   /// Soft elliptical light hole erased from the night layer. White near the

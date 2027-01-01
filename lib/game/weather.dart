@@ -1052,26 +1052,8 @@ void _paintSpring(Canvas canvas, Size size, double time, double f) {
   final w = size.width;
   final h = size.height;
   final scale = _scaleOf(size);
-  canvas.drawRect(
-    Offset.zero & size,
-    Paint()..color = const Color(0xFFFFD5E4).withValues(alpha: 0.085 * f),
-  );
-
-  // Soft sunbeams from the upper left.
-  final beam = Paint();
-  for (var i = 0; i < 4; i++) {
-    final shimmer = 0.65 + 0.35 * math.sin(time * 0.45 + i * 1.4);
-    final x = w * (-0.05 + i * 0.16);
-    final bw = w * (0.08 + 0.02 * (i % 2));
-    beam.color = const Color(0xFFFFF4E2).withValues(alpha: 0.055 * f * shimmer);
-    final path = Path()
-      ..moveTo(x, -10)
-      ..lineTo(x + bw, -10)
-      ..lineTo(x + bw + w * 0.42, h + 10)
-      ..lineTo(x + w * 0.32, h + 10)
-      ..close();
-    canvas.drawPath(path, beam);
-  }
+  // Only falling petals are drawn. The pink wash and sunbeam overlay are
+  // left out so the spring weather adds no tint or shadow on the screen.
 
   // Screen-space fallback used when no map camera is supplied.
   // Blossom petals that already settled on the ground.
@@ -1190,26 +1172,8 @@ void _paintSpringTopView(
   final w = size.width;
   final h = size.height;
   final zoom = view.topDownZoom <= 0 ? 1.0 : view.topDownZoom;
-  canvas.drawRect(
-    Offset.zero & size,
-    Paint()..color = const Color(0xFFFFD5E4).withValues(alpha: 0.085 * f),
-  );
-
-  // Soft sunbeams from the upper left.
-  final beam = Paint();
-  for (var i = 0; i < 4; i++) {
-    final shimmer = 0.65 + 0.35 * math.sin(time * 0.45 + i * 1.4);
-    final x = w * (-0.05 + i * 0.16);
-    final bw = w * (0.08 + 0.02 * (i % 2));
-    beam.color = const Color(0xFFFFF4E2).withValues(alpha: 0.055 * f * shimmer);
-    final path = Path()
-      ..moveTo(x, -10)
-      ..lineTo(x + bw, -10)
-      ..lineTo(x + bw + w * 0.42, h + 10)
-      ..lineTo(x + w * 0.32, h + 10)
-      ..close();
-    canvas.drawPath(path, beam);
-  }
+  // Only falling petals are drawn. The pink wash and sunbeam overlay are
+  // left out so the spring weather adds no tint or shadow on the screen.
 
   // World box around the map camera: one screen plus an edge margin, so
   // petals blow in from just outside the visible town.
@@ -2323,27 +2287,8 @@ void _paintSpring3D(
   double f,
   WeatherView view,
 ) {
-  final w = size.width;
-  final h = size.height;
-  canvas.drawRect(
-    Offset.zero & size,
-    Paint()..color = const Color(0xFFFFD5E4).withValues(alpha: 0.07 * f),
-  );
-  // Soft sunbeams from the upper left.
-  final beam = Paint();
-  for (var i = 0; i < 4; i++) {
-    final shimmer = 0.65 + 0.35 * math.sin(time * 0.45 + i * 1.4);
-    final x = w * (-0.05 + i * 0.16);
-    final bw = w * (0.08 + 0.02 * (i % 2));
-    beam.color = const Color(0xFFFFF4E2).withValues(alpha: 0.05 * f * shimmer);
-    final path = Path()
-      ..moveTo(x, -10)
-      ..lineTo(x + bw, -10)
-      ..lineTo(x + bw + w * 0.42, h + 10)
-      ..lineTo(x + w * 0.32, h + 10)
-      ..close();
-    canvas.drawPath(path, beam);
-  }
+  // Only falling petals are drawn. The pink wash and sunbeam overlay are
+  // left out so the spring weather adds no tint or shadow on the screen.
   final cam = _Cam3(view);
   const span = 560.0;
   const fallH = 260.0;

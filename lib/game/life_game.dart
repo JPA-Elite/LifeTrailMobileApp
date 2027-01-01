@@ -2399,28 +2399,44 @@ class LifeGame extends FlameGame {
     }
   }
 
-  /// Erases a soft pool of night darkening around the player in the top
-  /// view, so the flashlight lights the ground and buildings close around
-  /// the player, like a real torch in a dark town.
+  /// Erases a soft cone of night darkening in front of the player in the top
+  /// view, so the flashlight lights the ground and buildings ahead of the
+  /// player, like a real torch beam in a dark town.
   void _paintTopViewFlashlightCutout(
     Canvas canvas,
     Size size,
     Vector2 playerPos,
+    double facingYaw,
     double amount,
   ) {
     final zoom = camera.viewfinder.zoom;
     final cam = camera.viewfinder.position;
-    final center = Offset(
+    final origin = Offset(
       size.width / 2 + (playerPos.x - cam.x) * zoom,
       size.height / 2 + (playerPos.y - cam.y) * zoom,
     );
-    final radius = min(size.width, size.height) * 0.30 *
-        (0.92 + 0.08 * amount);
-    canvas.drawCircle(
-      center,
-      radius,
+    final length = min(size.width, size.height) * 0.72 *
+        (0.9 + 0.1 * amount);
+    // Beam direction in screen space. yaw 0 = up, +pi/2 = right.
+    final beamAngle = facingYaw - pi / 2;
+    const halfAngle = 0.52;
+    final path = Path()
+      ..moveTo(origin.dx, origin.dy)
+      ..arcTo(
+        Rect.fromCircle(center: origin, radius: length),
+        beamAngle - halfAngle,
+        halfAngle * 2,
+        false,
+      )
+      ..close();
+    canvas.drawPath(
+      path,
       Paint()
         ..blendMode = BlendMode.dstOut
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          max(4.0, length * 0.07),
+        )
         ..shader = RadialGradient(
           colors: [
             Colors.white.withValues(alpha: amount),
@@ -2428,8 +2444,8 @@ class LifeGame extends FlameGame {
             Colors.white.withValues(alpha: 0.45 * amount),
             Colors.white.withValues(alpha: 0.0),
           ],
-          stops: const [0.0, 0.42, 0.72, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+          stops: const [0.0, 0.38, 0.72, 1.0],
+        ).createShader(Rect.fromCircle(center: origin, radius: length)),
     );
   }
 
@@ -2529,6 +2545,7 @@ class LifeGame extends FlameGame {
             canvas,
             nightSize,
             hero!.position,
+            hero.facingYaw,
             flash,
           );
         }

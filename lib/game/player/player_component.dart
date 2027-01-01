@@ -218,16 +218,22 @@ class PlayerComponent extends PositionComponent {
       jacket: jacketColor,
       hoodie: hoodie,
       backpack: true,
-      shadow: c <= 0.001,
+      // No ground shadow while the torch is on: the shadow would read as a
+      // small dark spot inside the lit beam.
+      shadow: c <= 0.001 && flashlight <= 0.02,
     );
     canvas.restore();
     if (flashlight > 0.02 && c <= 0.001) {
+      // The big top-view beam is drawn by LifeGame, so only the torch itself
+      // shows here. The small hand light would be a second light inside the
+      // main beam.
       paintHandFlashlight(
         canvas,
         width: size.x,
         height: size.y,
         facing: _facing,
         amount: flashlight,
+        showBeam: false,
       );
     }
     if (umbrella > 0.02 && c <= 0.001) {

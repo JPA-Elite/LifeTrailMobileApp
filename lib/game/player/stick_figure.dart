@@ -2692,6 +2692,7 @@ void paintHandFlashlight(
   required double height,
   required double facing,
   required double amount,
+  bool showBeam = true,
 }) {
   final t = amount.clamp(0.0, 1.0).toDouble();
   if (t <= 0.01) return;
@@ -2702,41 +2703,43 @@ void paintHandFlashlight(
   final reach = (width * 1.15 + 62 * s) * (0.35 + 0.65 * t);
   final spread = 26 * s * (0.55 + 0.45 * t);
   final lens = Offset(hand.dx + dir * 6.0 * s, hand.dy);
-  // Soft cone of light spreading ahead of the torch.
-  final beam = Path()
-    ..moveTo(lens.dx, lens.dy - 1.6 * s)
-    ..lineTo(lens.dx + dir * reach, hand.dy - spread)
-    ..lineTo(lens.dx + dir * reach, hand.dy + spread)
-    ..lineTo(lens.dx, lens.dy + 2.0 * s)
-    ..close();
-  final beamRect = Rect.fromPoints(
-    Offset(lens.dx, hand.dy - spread),
-    Offset(lens.dx + dir * reach, hand.dy + spread),
-  );
-  canvas.drawPath(
-    beam,
-    Paint()
-      ..shader = LinearGradient(
-        begin: dir >= 0 ? Alignment.centerLeft : Alignment.centerRight,
-        end: dir >= 0 ? Alignment.centerRight : Alignment.centerLeft,
-        colors: [
-          Color.fromRGBO(255, 240, 178, 0.52 * t),
-          Color.fromRGBO(255, 240, 178, 0.0),
-        ],
-      ).createShader(beamRect),
-  );
-  // Warm halo around the lens.
-  canvas.drawCircle(
-    lens,
-    10 * s,
-    Paint()
-      ..shader = RadialGradient(
-        colors: [
-          Color.fromRGBO(255, 246, 200, 0.50 * t),
-          Color.fromRGBO(255, 246, 200, 0.0),
-        ],
-      ).createShader(Rect.fromCircle(center: lens, radius: 10 * s)),
-  );
+  if (showBeam) {
+    // Soft cone of light spreading ahead of the torch.
+    final beam = Path()
+      ..moveTo(lens.dx, lens.dy - 1.6 * s)
+      ..lineTo(lens.dx + dir * reach, hand.dy - spread)
+      ..lineTo(lens.dx + dir * reach, hand.dy + spread)
+      ..lineTo(lens.dx, lens.dy + 2.0 * s)
+      ..close();
+    final beamRect = Rect.fromPoints(
+      Offset(lens.dx, hand.dy - spread),
+      Offset(lens.dx + dir * reach, hand.dy + spread),
+    );
+    canvas.drawPath(
+      beam,
+      Paint()
+        ..shader = LinearGradient(
+          begin: dir >= 0 ? Alignment.centerLeft : Alignment.centerRight,
+          end: dir >= 0 ? Alignment.centerRight : Alignment.centerLeft,
+          colors: [
+            Color.fromRGBO(255, 240, 178, 0.52 * t),
+            Color.fromRGBO(255, 240, 178, 0.0),
+          ],
+        ).createShader(beamRect),
+    );
+    // Warm halo around the lens.
+    canvas.drawCircle(
+      lens,
+      10 * s,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Color.fromRGBO(255, 246, 200, 0.50 * t),
+            Color.fromRGBO(255, 246, 200, 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: lens, radius: 10 * s)),
+    );
+  }
   // Torch body and bright lens.
   final body = RRect.fromRectAndRadius(
     Rect.fromCenter(
