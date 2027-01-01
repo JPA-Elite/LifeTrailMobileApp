@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/life_game.dart';
 import 'package:lifetrail/game/state/game_state.dart';
 import 'package:lifetrail/game/world/helper_npc.dart';
+import 'package:lifetrail/models/quest_model.dart';
 import 'package:lifetrail/screens/game_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -44,6 +45,20 @@ void main() {
   ) async {
     final (game, gs) = await bootGame(tester);
     final startLocation = game.currentLocationId;
+    gs.quests['world_energy_test'] = const QuestModel(
+      id: 'world_energy_test',
+      title: 'Zero Energy Help',
+      description: 'Reach 0 energy and finish the helper scene.',
+      npcId: '',
+      status: QuestStatus.active,
+      objectives: [
+        QuestObjective(
+          id: 'o1',
+          description: 'Reach 0 energy and finish the helper scene',
+          event: 'emergency.energy',
+        ),
+      ],
+    );
 
     gs.changeEnergy(-gs.player.energy);
     await tester.pump();
@@ -111,6 +126,7 @@ void main() {
     expect(sawStandUp, isTrue);
     expect(game.currentLocationId, startLocation);
     expect(gs.player.energy, 40);
+    expect(gs.quests['world_energy_test']!.status, QuestStatus.completed);
     expect(game.isEmergencyLocked, isFalse);
     expect(find.byKey(const ValueKey('emergency_overlay')), findsNothing);
 
@@ -129,6 +145,20 @@ void main() {
   ) async {
     final (game, gs) = await bootGame(tester);
     final startLocation = game.currentLocationId;
+    gs.quests['world_happiness_test'] = const QuestModel(
+      id: 'world_happiness_test',
+      title: 'Zero Mood Help',
+      description: 'Reach 0 happiness and finish the cheering scene.',
+      npcId: '',
+      status: QuestStatus.active,
+      objectives: [
+        QuestObjective(
+          id: 'o1',
+          description: 'Reach 0 happiness and finish the cheering scene',
+          event: 'emergency.happiness',
+        ),
+      ],
+    );
 
     gs.addHappiness(-gs.player.happiness);
     await tester.pump();
@@ -188,7 +218,9 @@ void main() {
     expect(sawEncourage, isTrue);
     expect(sawStandUp, isTrue);
     expect(game.currentLocationId, startLocation);
-    expect(gs.player.happiness, 40);
+    // The mission reward adds 2 happiness after the scene restores 40.
+    expect(gs.player.happiness, 42);
+    expect(gs.quests['world_happiness_test']!.status, QuestStatus.completed);
     expect(game.isEmergencyLocked, isFalse);
     expect(find.byKey(const ValueKey('emergency_overlay')), findsNothing);
 

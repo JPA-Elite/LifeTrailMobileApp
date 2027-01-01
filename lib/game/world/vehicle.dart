@@ -94,6 +94,22 @@ enum VehicleKind {
   van,
 }
 
+/// Short mission key for each vehicle type, used by the Mission Log crash
+/// events (`crash.<key>`).
+String vehicleMissionKey(VehicleKind kind) => switch (kind) {
+  VehicleKind.car => 'car',
+  VehicleKind.bicycle => 'bicycle',
+  VehicleKind.ebike => 'ebike',
+  VehicleKind.tractor => 'tractor',
+  VehicleKind.bus => 'bus',
+  VehicleKind.publicBus => 'public_bus',
+  VehicleKind.minibus => 'minibus',
+  VehicleKind.truck => 'truck',
+  VehicleKind.ambulance => 'ambulance',
+  VehicleKind.fireTruck => 'fire_truck',
+  VehicleKind.van => 'van',
+};
+
 // Base lane box sizes (front along +x) before scaling. Each box mirrors its
 // sprite's proportions; cars are wider so they read chunkier on the road.
 const double _sizeScale = 1.15;

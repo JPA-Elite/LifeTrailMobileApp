@@ -11,7 +11,7 @@ Explore a small town, manage stats (health / energy / happiness / intelligence /
 - **Stats & activities:** eat, study, exercise, work, talk, socialize, church, rest, class, gym — each costs time + energy and trains stats
 - **School sim:** class attendance, attendance rate, weekly reset, subject quizzes (`assets/data/school/quiz.json`)
 - **NPCs & dialogue:** data-driven NPCs, relationship tiers (Stranger → Best Friend), branching dialogue nodes
-- **Quests (Mission Log):** per-building daily missions. Each of the 21 buildings has 1000 quests in `assets/data/quests/buildings/<building>.json` (easy = low money, medium = balanced money, hard = big money, unlocked after 2 completed quests). The board adds at most 5 new quests per day (2 easy, 2 medium, 1 hard); completed quests stay in Completed and never come back, unfinished quests stay until they are completed. Quests advance only when the player does the real building or home activity. One random bus or van ride mission from `assets/data/quests/rides.json` joins the board each morning (never repeated).
+- **Quests (Mission Log):** per-building daily missions. Each of the 21 buildings has 1000 quests in `assets/data/quests/buildings/<building>.json` (easy = low money, medium = balanced money, hard = big money, unlocked after 2 completed quests). The board adds at most 5 new quests per day (2 easy, 2 medium, 1 hard); completed quests stay in Completed and never come back, unfinished quests stay until they are completed. Quests advance only when the player does the real building or home activity. Each morning also adds one random bus or van ride mission from `assets/data/quests/rides.json` and one random Town Life mission from `assets/data/quests/world.json` (flashlight use, umbrella in rain, walking around the Billboard Fountain, zero health/energy/happiness help scenes, vehicle hits and hail counts); neither never repeats.
 - **Inventory & items:** stackable items, pickup / remove, persisted in save
 - **Economy + ATM:** cash (₱) + bank balance, deposit / withdraw / 6-digit PIN change (default `000000`), persisted in flags
 - **Location hours:** Summertime-Saga-style opening hours per location (school, bank, plaza, mall, etc.)
@@ -85,6 +85,8 @@ All content is JSON under `assets/` and loaded once via `GameDataService.loadAll
 | `assets/data/npcs/npcs.json` | NPC ids, names, relationships |
 | `assets/data/quests/quests.json` | hand-written story quests (currently empty) |
 | `assets/data/quests/buildings/<building>.json` | 21 building quest pools, 1000 quests each (output of `dart run tools/generate_building_quests.dart`) |
+| `assets/data/quests/rides.json` | bus/van ride mission pool, 1000 quests (same generator) |
+| `assets/data/quests/world.json` | Town Life mission pool, 1000 quests (same generator) |
 | `assets/data/items/items.json` | items / inventory defs |
 | `assets/data/dialogue/*.json` | NPC dialogue nodes |
 | `assets/data/locations/` | location defs |

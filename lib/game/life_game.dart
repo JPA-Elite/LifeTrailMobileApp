@@ -78,6 +78,11 @@ class LifeGame extends FlameGame {
   /// `ride.fountain`. Wired to `GameState.recordEvent` in GameScreen.
   final void Function(String eventKey)? onRideEvent;
 
+  /// Reports world actions for the Mission Log, e.g. `flashlight.on`,
+  /// `umbrella.rain`, `fountain.walk_10s`, `crash.car` or
+  /// `emergency.health`. Wired to `GameState.recordEvent` in GameScreen.
+  final void Function(String eventKey)? onWorldEvent;
+
   /// Reports energy points earned by movement: one point per
   /// [walkSecondsPerEnergy] seconds walking or [runSecondsPerEnergy] seconds
   /// running. Wired to GameState in GameScreen.
@@ -506,6 +511,7 @@ class LifeGame extends FlameGame {
       hero.hidden = false;
       hero.moveInput = Vector2.zero();
     }
+    onWorldEvent?.call('emergency.health');
   }
 
   /// Which step of a trip the player is in (idle when walking normally).
@@ -682,6 +688,7 @@ class LifeGame extends FlameGame {
     this.onRideOfferClosed,
     this.onRideStateChanged,
     this.onRideEvent,
+    this.onWorldEvent,
     Random? random,
     WeatherSystem? weather,
     this.canEnterLocation,
@@ -731,6 +738,27 @@ class LifeGame extends FlameGame {
   double _umbrellaVisual = 0;
   bool _playerFlashlight = false;
   double _flashlightVisual = 0;
+  double _flashlightUseSeconds = 0;
+  double _fountainWalkSeconds = 0;
+
+  /// Seconds the flashlight must stay on for each Town Life mission event.
+  static const List<(double, String)> flashlightTimeEvents = [
+    (5, 'flashlight.5s'),
+    (15, 'flashlight.15s'),
+    (30, 'flashlight.30s'),
+    (60, 'flashlight.60s'),
+  ];
+
+  /// Seconds of walking near the fountain for each Town Life mission event.
+  static const List<(double, String)> fountainWalkTimeEvents = [
+    (10, 'fountain.walk_10s'),
+    (20, 'fountain.walk_20s'),
+    (30, 'fountain.walk_30s'),
+    (60, 'fountain.walk_60s'),
+  ];
+
+  /// How close to the fountain a walk still counts as around it.
+  static const double fountainWalkRadius = kFountainPlazaRadius + 100;
 
   /// True while the player has the umbrella open.
   bool get playerUmbrella => _playerUmbrella;
@@ -747,13 +775,22 @@ class LifeGame extends FlameGame {
     final next = value && canUseFlashlight;
     if (_playerFlashlight == next) return;
     _playerFlashlight = next;
+    _flashlightUseSeconds = 0;
+    if (next) onWorldEvent?.call('flashlight.on');
   }
 
   /// Opens or closes the player's umbrella. The first-person view eases the
-  /// canopy into the top of the screen.
+  /// canopy into the top of the screen. Opening it in the rain outdoors counts
+  /// as a real action for the Mission Log.
   void setPlayerUmbrella(bool value) {
     if (_playerUmbrella == value) return;
     _playerUmbrella = value;
+    if (value &&
+        !isShelteredFromRain &&
+        weather.kind == TownWeather.rain &&
+        weather.fade > 0.2) {
+      onWorldEvent?.call('umbrella.rain');
+    }
   }
 
   String? get currentLocationId => _interiorId;
@@ -1871,7 +1908,48 @@ class LifeGame extends FlameGame {
     );
     if (hit == null) return;
     _crashCooldown = crashCooldownSeconds;
+    onWorldEvent?.call('crash.${vehicleMissionKey(hit.kind)}');
+    onWorldEvent?.call('crash.any');
     onVehicleCrash(hit.kind);
+  }
+
+  /// Counts continuous seconds the flashlight stays on at night and reports
+  /// each duration mission event once per on-session.
+  void _trackFlashlightUse(double dt) {
+    if (!_playerFlashlight || _emergencyLocked || isRiding) {
+      _flashlightUseSeconds = 0;
+      return;
+    }
+    final before = _flashlightUseSeconds;
+    _flashlightUseSeconds += dt;
+    for (final (seconds, event) in flashlightTimeEvents) {
+      if (before < seconds && _flashlightUseSeconds >= seconds) {
+        onWorldEvent?.call(event);
+      }
+    }
+  }
+
+  /// Counts continuous seconds walking near the Billboard Fountain and reports
+  /// each walk-duration mission event once per walk.
+  void _trackFountainWalk(PlayerComponent hero, LifeWorld world, double dt) {
+    final moved = (hero.position - hero.previousPosition).length > 0.001;
+    if (world is! TownWorld || !hero.isMoving || !moved) {
+      _fountainWalkSeconds = 0;
+      return;
+    }
+    final dx = hero.position.x - kFountainX;
+    final dy = hero.position.y - kFountainY;
+    if (dx * dx + dy * dy > fountainWalkRadius * fountainWalkRadius) {
+      _fountainWalkSeconds = 0;
+      return;
+    }
+    final before = _fountainWalkSeconds;
+    _fountainWalkSeconds += dt;
+    for (final (seconds, event) in fountainWalkTimeEvents) {
+      if (before < seconds && _fountainWalkSeconds >= seconds) {
+        onWorldEvent?.call(event);
+      }
+    }
   }
 
   @override
@@ -2032,6 +2110,8 @@ class LifeGame extends FlameGame {
 
     super.update(dt);
 
+    _trackFlashlightUse(dt);
+
     // Crash immunity ticks even while the player is inside a building, so a
     // trip through a door can never leave a stale cooldown behind.
     if (_crashCooldown > 0) {
@@ -2135,6 +2215,7 @@ class LifeGame extends FlameGame {
     // so an idle stick never spends energy, and switching gait keeps whatever
     // fraction already accrued.
     _trackExertion(hero, dt);
+    _trackFountainWalk(hero, world, dt);
 
     // Traffic is solid, so the hero can no longer walk through a car or a
     // bicycle. A moving vehicle that reaches the feet also hurts: report it
@@ -2295,7 +2376,10 @@ class LifeGame extends FlameGame {
   /// always match the clock. Keeps [setNightAlpha] working for tests.
   void setDayPeriod(DayPeriod period) {
     dayPeriod = period;
-    if (period != DayPeriod.night) _playerFlashlight = false;
+    if (period != DayPeriod.night) {
+      _playerFlashlight = false;
+      _flashlightUseSeconds = 0;
+    }
     switch (period) {
       case DayPeriod.morning:
         dayNightTint = const Color.fromRGBO(255, 244, 214, 1.0);

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/life_game.dart';
 import 'package:lifetrail/game/state/game_state.dart';
 import 'package:lifetrail/game/systems/transport_system.dart';
+import 'package:lifetrail/models/quest_model.dart';
 import 'package:lifetrail/screens/game_screen.dart';
 import 'package:lifetrail/widgets/mini_map.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,6 +45,20 @@ void main() {
     tester,
   ) async {
     final (game, gs) = await bootGame(tester);
+    gs.quests['world_health_test'] = const QuestModel(
+      id: 'world_health_test',
+      title: 'Ambulance to Hospital',
+      description: 'Ride the ambulance to the Hospital.',
+      npcId: '',
+      status: QuestStatus.active,
+      objectives: [
+        QuestObjective(
+          id: 'o1',
+          description: 'Collapse at 0 health and ride the ambulance',
+          event: 'emergency.health',
+        ),
+      ],
+    );
     gs.changeHealth(-gs.player.health);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -100,6 +115,7 @@ void main() {
     expect(game.rideMapGuide.value, isNull);
     expect(game.currentLocationId, 'hospital');
     expect(gs.player.health, 40);
+    expect(gs.quests['world_health_test']!.status, QuestStatus.completed);
     expect(find.byKey(const ValueKey('emergency_overlay')), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

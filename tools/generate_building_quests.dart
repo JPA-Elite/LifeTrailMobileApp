@@ -1,6 +1,7 @@
-// Generates the per-building quest pools and the ride mission pool:
+// Generates the per-building quest pools and the special mission pools:
 //   assets/data/quests/buildings/<building>.json
 //   assets/data/quests/rides.json
+//   assets/data/quests/world.json
 // Each pool gets exactly 1000 unique quests:
 //   easy   -> small job, low money
 //   medium -> balanced job, medium money
@@ -540,6 +541,141 @@ const Map<String, String> rideHints = {
       'pay the fare.',
 };
 
+/// Town Life missions. The game records these events in LifeGame and
+/// GameScreen when the player does the real action. They live in their own
+/// pool file so the 21 building pools stay unchanged.
+const List<Act> worldActions = [
+  Act('flashlight.on', 'Flash the flashlight on', 'Flash the Flashlight'),
+  Act('flashlight.5s', 'Use the flashlight for 5 seconds', 'Flashlight 5s'),
+  Act('flashlight.15s', 'Use the flashlight for 15 seconds', 'Flashlight 15s'),
+  Act('flashlight.30s', 'Use the flashlight for 30 seconds', 'Flashlight 30s'),
+  Act('flashlight.60s', 'Use the flashlight for 60 seconds', 'Flashlight 60s'),
+  Act('umbrella.rain', 'Open the umbrella in the rain', 'Umbrella in Rain'),
+  Act(
+    'fountain.walk_10s',
+    'Walk around the Billboard Fountain for 10 seconds',
+    'Fountain Walk 10s',
+  ),
+  Act(
+    'fountain.walk_20s',
+    'Walk around the Billboard Fountain for 20 seconds',
+    'Fountain Walk 20s',
+  ),
+  Act(
+    'fountain.walk_30s',
+    'Walk around the Billboard Fountain for 30 seconds',
+    'Fountain Walk 30s',
+  ),
+  Act(
+    'fountain.walk_60s',
+    'Walk around the Billboard Fountain for 60 seconds',
+    'Fountain Walk 60s',
+  ),
+  Act(
+    'emergency.health',
+    'Collapse at 0 health and ride the ambulance to the Hospital',
+    'Ambulance to Hospital',
+  ),
+  Act(
+    'emergency.energy',
+    'Reach 0 energy and finish the helper scene',
+    'Zero Energy Help',
+  ),
+  Act(
+    'emergency.happiness',
+    'Reach 0 happiness and finish the cheering scene',
+    'Zero Mood Help',
+  ),
+  Act('crash.bicycle', 'Get hit by a bicycle', 'Bicycle Hit'),
+  Act('crash.ebike', 'Get hit by an e-bike', 'E-bike Hit'),
+  Act('crash.tractor', 'Get hit by a tractor', 'Tractor Hit'),
+  Act('crash.bus', 'Get hit by a school bus', 'School Bus Hit'),
+  Act('crash.public_bus', 'Get hit by a public bus', 'Public Bus Hit'),
+  Act('crash.minibus', 'Get hit by a minibus', 'Minibus Hit'),
+  Act('crash.truck', 'Get hit by a truck', 'Truck Hit'),
+  Act('crash.ambulance', 'Get hit by an ambulance', 'Ambulance Hit'),
+  Act('crash.fire_truck', 'Get hit by a fire truck', 'Fire Truck Hit'),
+  Act('crash.van', 'Get hit by a shuttle van', 'Shuttle Van Hit'),
+  Act('crash.car', 'Get hit by a car', 'Car Hit'),
+  Act('crash.any', 'Get hit by any vehicle', 'Vehicle Hit'),
+  Act('ride.hail', 'Hail a passenger vehicle with HAIL', 'Hail Vehicles'),
+];
+
+/// Plain words that tell the player how to do each Town Life action.
+const Map<String, String> worldHints = {
+  'flashlight.on':
+      'Wait for night. Tap the flashlight button to turn it on.',
+  'flashlight.5s':
+      'At night, tap the flashlight button and keep it on for 5 seconds.',
+  'flashlight.15s':
+      'At night, tap the flashlight button and keep it on for 15 seconds.',
+  'flashlight.30s':
+      'At night, tap the flashlight button and keep it on for 30 seconds.',
+  'flashlight.60s':
+      'At night, tap the flashlight button and keep it on for 60 seconds.',
+  'umbrella.rain':
+      'When rain falls outside, tap USE UMBRELLA and stay in the rain with it '
+      'open.',
+  'fountain.walk_10s':
+      'Go to the Billboard Fountain in the center of town and walk around the '
+      'plaza for 10 seconds without stopping.',
+  'fountain.walk_20s':
+      'Go to the Billboard Fountain in the center of town and walk around the '
+      'plaza for 20 seconds without stopping.',
+  'fountain.walk_30s':
+      'Go to the Billboard Fountain in the center of town and walk around the '
+      'plaza for 30 seconds without stopping.',
+  'fountain.walk_60s':
+      'Go to the Billboard Fountain in the center of town and walk around the '
+      'plaza for 60 seconds without stopping.',
+  'emergency.health':
+      'Let your health reach 0. Wait for the ambulance and stay in it until '
+      'you reach the Hospital.',
+  'emergency.energy':
+      'Let your energy reach 0. Stay still while a nearby person gives you food '
+      'and water until the help scene ends.',
+  'emergency.happiness':
+      'Let your happiness reach 0. Stay still while a nearby person sits with '
+      'you until the help scene ends.',
+  'crash.bicycle':
+      'Walk into the path of a moving bicycle. Each hit costs 1 health, so heal '
+      'when you need to.',
+  'crash.ebike':
+      'Walk into the path of a moving e-bike. Each hit costs 1 health, so heal '
+      'when you need to.',
+  'crash.tractor':
+      'Walk into the path of a moving tractor. Each hit costs 1 health, so heal '
+      'when you need to.',
+  'crash.bus':
+      'Walk into the path of a moving school bus. Each hit costs 1 health, so '
+      'heal when you need to.',
+  'crash.public_bus':
+      'Walk into the path of a moving public bus. Each hit costs 1 health, so '
+      'heal when you need to.',
+  'crash.minibus':
+      'Walk into the path of a moving minibus. Each hit costs 1 health, so heal '
+      'when you need to.',
+  'crash.truck':
+      'Walk into the path of a moving truck. Each hit costs 1 health, so heal '
+      'when you need to.',
+  'crash.ambulance':
+      'Walk into the path of a moving ambulance. Each hit costs 1 health, so '
+      'heal when you need to.',
+  'crash.fire_truck':
+      'Walk into the path of a moving fire truck. Each hit costs 1 health, so '
+      'heal when you need to.',
+  'crash.van':
+      'Walk into the path of a moving shuttle van. Each hit costs 1 health, so '
+      'heal when you need to.',
+  'crash.car':
+      'Walk into the path of a moving car. Each hit costs 1 health, so heal '
+      'when you need to.',
+  'crash.any':
+      'Walk into the path of any moving vehicle. Each hit costs 1 health, so '
+      'heal when you need to.',
+  'ride.hail': 'Stand near a road and tap HAIL when a bus or van is close.',
+};
+
 int _money(String tier, int totalCount, int index) {
   switch (tier) {
     case 'easy':
@@ -673,9 +809,15 @@ void _writePool(File file, BuildingDef b, List<Map<String, dynamic>> quests) {
   );
 }
 
-String _rideDescription(String tier, List<(Act, int)> steps, int money) {
+String _hintDescription(
+  String kind,
+  Map<String, String> hints,
+  String tier,
+  List<(Act, int)> steps,
+  int money,
+) {
   String hintFor((Act, int) s) {
-    final hint = rideHints[s.$1.event] ?? s.$1.label;
+    final hint = hints[s.$1.event] ?? s.$1.label;
     return s.$2 > 1 ? '$hint Do this ${s.$2} times.' : hint;
   }
 
@@ -684,8 +826,14 @@ String _rideDescription(String tier, List<(Act, int)> steps, int money) {
       ? first
       : '$first Then ${hintFor(steps[1])[0].toLowerCase()}'
             '${hintFor(steps[1]).substring(1)}';
-  return '${tierWord[tier]} ride mission. $hint Pays ₱$money.';
+  return '${tierWord[tier]} $kind mission. $hint Pays ₱$money.';
 }
+
+String _rideDescription(String tier, List<(Act, int)> steps, int money) =>
+    _hintDescription('ride', rideHints, tier, steps, money);
+
+String _worldDescription(String tier, List<(Act, int)> steps, int money) =>
+    _hintDescription('town', worldHints, tier, steps, money);
 
 void main() {
   final buildings = _buildings();
@@ -711,4 +859,12 @@ void main() {
   final rideQuests = _generatePool(ride, _rideDescription);
   _writePool(File('assets/data/quests/rides.json'), ride, rideQuests);
   stdout.writeln('Ride mission pool: ${rideQuests.length} quests');
+
+  // Town Life missions: flashlight, umbrella, fountain walk, zero-stat help
+  // scenes, vehicle hits and hail counts. One random unused Town Life mission
+  // can join the daily board.
+  const world = BuildingDef('world', 'Town Life', worldActions);
+  final worldQuests = _generatePool(world, _worldDescription);
+  _writePool(File('assets/data/quests/world.json'), world, worldQuests);
+  stdout.writeln('Town Life mission pool: ${worldQuests.length} quests');
 }

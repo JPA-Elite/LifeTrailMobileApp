@@ -88,7 +88,11 @@ class GameState extends ChangeNotifier {
   /// again; unfinished quests stay on the board until they are completed.
   void ensureDailyQuests({Random? random}) {
     final service = QuestBoardService();
-    if (service.byBuilding.isEmpty && service.rideQuests.isEmpty) return;
+    if (service.byBuilding.isEmpty &&
+        service.rideQuests.isEmpty &&
+        service.worldQuests.isEmpty) {
+      return;
+    }
     final day = time.day;
     if ((flags['quest_board_day'] ?? 0) == day) return;
     flags['quest_board_day'] = day;
@@ -116,7 +120,11 @@ class GameState extends ChangeNotifier {
       for (final t in service.rideQuests)
         if (!quests.containsKey(t.id)) t,
     ];
-    if (buildings.isEmpty && ridePool.isEmpty) return;
+    final worldPool = [
+      for (final t in service.worldQuests)
+        if (!quests.containsKey(t.id)) t,
+    ];
+    if (buildings.isEmpty && ridePool.isEmpty && worldPool.isEmpty) return;
     final picked = <QuestModel>[];
     final usedNow = <String>{};
 
@@ -147,25 +155,55 @@ class GameState extends ChangeNotifier {
       return options[random.nextInt(options.length)];
     }
 
-    // One random ride mission fills a slot each morning. Before two quests
-    // are done the ride mission avoids the locked hard slot, so a new player
-    // can always start it right away.
-    final rideSlots = <int>[];
+    // Town Life missions are picked the same way: a template offered on any
+    // day is never picked again.
+    QuestTemplate? pickWorld(String? tier) {
+      final options = [
+        for (final t in worldPool)
+          if ((tier == null || t.tier == tier) && !usedNow.contains(t.id)) t,
+      ];
+      if (options.isEmpty) return null;
+      return options[random.nextInt(options.length)];
+    }
+
+    // One random ride mission and one random Town Life mission fill a slot
+    // each morning. Before two quests are done they avoid the locked hard
+    // slot, so a new player can always start them right away.
+    final eligibleSlots = <int>[];
     for (var i = 0; i < dailyTierSlots.length; i++) {
       final tier = dailyTierSlots[i];
       if (tier == 'hard' && completedQuestCount < hardQuestRequiresCompleted) {
         continue;
       }
-      if (pickRide(tier) != null) rideSlots.add(i);
+      if (pickRide(tier) != null || pickWorld(tier) != null) {
+        eligibleSlots.add(i);
+      }
     }
+    final rideSlots = [
+      for (final i in eligibleSlots)
+        if (pickRide(dailyTierSlots[i]) != null) i,
+    ];
+    final worldSlots = [
+      for (final i in eligibleSlots)
+        if (pickWorld(dailyTierSlots[i]) != null) i,
+    ];
     final rideSlot = rideSlots.isEmpty
         ? -1
         : rideSlots[random.nextInt(rideSlots.length)];
+    final freeWorldSlots = [
+      for (final i in worldSlots)
+        if (i != rideSlot) i,
+    ];
+    final worldSlot = freeWorldSlots.isEmpty
+        ? -1
+        : freeWorldSlots[random.nextInt(freeWorldSlots.length)];
 
     for (var i = 0; i < dailyTierSlots.length; i++) {
       if (picked.length >= dailyQuestCount) break;
       final tier = dailyTierSlots[i];
-      QuestTemplate? template = i == rideSlot ? pickRide(tier) : null;
+      QuestTemplate? template;
+      if (i == rideSlot) template = pickRide(tier);
+      if (template == null && i == worldSlot) template = pickWorld(tier);
       // Building missions fill the other slots. Fall back to any tier when a
       // small pool has no quest of that tier.
       template ??= pickBuilding(tier) ?? pickBuilding(null);

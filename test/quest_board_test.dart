@@ -176,7 +176,8 @@ void main() {
           expect(service.byId[q.id], same(q), reason: q.id);
         }
 
-        // A fresh day with the real pools has one ready-to-start ride mission.
+        // A fresh day with the real pools has one ready-to-start ride mission
+        // and one ready-to-start Town Life mission.
         final gs = _freshState();
         gs.ensureDailyQuests(random: Random(1));
         expect(gs.quests.length, 5);
@@ -185,6 +186,82 @@ void main() {
             .toList();
         expect(rideBoard.length, 1);
         expect(rideBoard.single.status, QuestStatus.available);
+        final worldBoard = gs.quests.values
+            .where((q) => q.buildingId == QuestBoardService.worldPoolId)
+            .toList();
+        expect(worldBoard.length, 1);
+        expect(worldBoard.single.status, QuestStatus.available);
+      },
+    );
+
+    test(
+      'town life pool has 1000 unique friendly quests for real actions',
+      () async {
+        await QuestBoardService().loadAll();
+        final service = QuestBoardService();
+        final worlds = service.worldQuests;
+        expect(worlds.length, QuestBoardService.worldQuestsPerPool);
+        expect(worlds.length, 1000);
+        expect(worlds.map((q) => q.id).toSet().length, worlds.length);
+        expect(worlds.map((q) => q.title).toSet().length, worlds.length);
+        expect(worlds.map((q) => q.tier).toSet(), {'easy', 'medium', 'hard'});
+        // Every special mission has its own title across both pools.
+        final specialTitles = {
+          ...worlds.map((q) => q.title),
+          ...service.rideQuests.map((q) => q.title),
+        };
+        expect(specialTitles.length, worlds.length + service.rideQuests.length);
+
+        const worldEvents = {
+          'flashlight.on',
+          'flashlight.5s',
+          'flashlight.15s',
+          'flashlight.30s',
+          'flashlight.60s',
+          'umbrella.rain',
+          'fountain.walk_10s',
+          'fountain.walk_20s',
+          'fountain.walk_30s',
+          'fountain.walk_60s',
+          'emergency.health',
+          'emergency.energy',
+          'emergency.happiness',
+          'crash.bicycle',
+          'crash.ebike',
+          'crash.tractor',
+          'crash.bus',
+          'crash.public_bus',
+          'crash.minibus',
+          'crash.truck',
+          'crash.ambulance',
+          'crash.fire_truck',
+          'crash.van',
+          'crash.car',
+          'crash.any',
+          'ride.hail',
+        };
+        for (final q in worlds) {
+          expect(q.buildingId, QuestBoardService.worldPoolId, reason: q.id);
+          expect(q.title.trim(), isNotEmpty, reason: q.id);
+          expect(q.description, contains('town mission'), reason: q.id);
+          expect(q.description, contains('Pays'), reason: q.id);
+          expect(q.objectives, isNotEmpty, reason: q.id);
+          if (q.tier == 'easy') {
+            expect(q.money, lessThanOrEqualTo(60), reason: q.id);
+            expect(q.requiresCompleted, 0, reason: q.id);
+          } else if (q.tier == 'medium') {
+            expect(q.money, greaterThanOrEqualTo(70), reason: q.id);
+            expect(q.money, lessThanOrEqualTo(200), reason: q.id);
+          } else {
+            expect(q.money, greaterThanOrEqualTo(200), reason: q.id);
+            expect(q.requiresCompleted, 2, reason: q.id);
+          }
+          for (final o in q.objectives) {
+            expect(worldEvents, contains(o.event), reason: '${q.id} ${o.event}');
+            expect(o.text.trim(), isNotEmpty, reason: q.id);
+          }
+          expect(service.byId[q.id], same(q), reason: q.id);
+        }
       },
     );
   });
@@ -432,6 +509,132 @@ void main() {
       gs.recordEvent('ride.finish');
       expect(gs.quests['transport_0001']!.status, QuestStatus.completed);
       expect(gs.player.money, startMoney + 35);
+    });
+
+    test('a random unique Town Life mission joins the board each day', () {
+      QuestTemplate worldTpl(String id, String tier, int money) =>
+          QuestTemplate(
+            id: id,
+            buildingId: QuestBoardService.worldPoolId,
+            tier: tier,
+            title: 'Town $id',
+            description: 'Town mission $id',
+            objectives: const [
+              QuestTemplateObjective(
+                id: 'o1',
+                event: 'flashlight.on',
+                text: 'Flash the flashlight on',
+              ),
+            ],
+            money: money,
+            requiresCompleted: tier == 'hard' ? 2 : 0,
+          );
+      QuestBoardService().setPoolForTesting(
+        {
+          'school': [
+            for (var i = 0; i < 30; i++) ...[
+              _tpl('e_$i', tier: 'easy', money: 30),
+              _tpl('m_$i', tier: 'medium', money: 100),
+              _tpl('h_$i', tier: 'hard', money: 300, requires: 2),
+            ],
+          ],
+        },
+        worldPool: [
+          for (var i = 0; i < 10; i++) ...[
+            worldTpl('world_e_$i', 'easy', 30),
+            worldTpl('world_m_$i', 'medium', 100),
+            worldTpl('world_h_$i', 'hard', 300),
+          ],
+        ],
+      );
+      final gs = _freshState();
+      gs.ensureDailyQuests(random: Random(9));
+      expect(gs.quests.length, 5);
+      final board = gs.quests.values.toList();
+      final worlds = board
+          .where((q) => q.buildingId == QuestBoardService.worldPoolId)
+          .toList();
+      expect(worlds.length, 1);
+      // Day 1: the Town Life mission is never the locked hard one.
+      expect(worlds.single.status, QuestStatus.available);
+      expect(worlds.single.tier, isNot('hard'));
+      // The board still keeps its 2 easy, 2 medium and 1 hard mix.
+      final byTier = <String, int>{};
+      for (final q in board) {
+        byTier[q.tier!] = (byTier[q.tier!] ?? 0) + 1;
+      }
+      expect(byTier, {'easy': 2, 'medium': 2, 'hard': 1});
+
+      // Next morning adds a new Town Life mission, never the same one again.
+      final firstId = worlds.single.id;
+      gs.sleep();
+      expect(gs.quests.length, 10);
+      final nextWorlds = gs.quests.values
+          .where(
+            (q) =>
+                q.buildingId == QuestBoardService.worldPoolId &&
+                q.id != firstId,
+          )
+          .toList();
+      expect(nextWorlds.length, 1);
+      expect(gs.quests[firstId]!.status, QuestStatus.available);
+    });
+
+    test('town life events complete their missions and pay', () {
+      QuestTemplate worldTpl(String id, String event, int money) =>
+          QuestTemplate(
+            id: id,
+            buildingId: QuestBoardService.worldPoolId,
+            tier: 'easy',
+            title: 'Town $id',
+            description: 'Town mission $id',
+            objectives: [
+              QuestTemplateObjective(
+                id: 'o1',
+                event: event,
+                text: 'Do the step',
+              ),
+            ],
+            money: money,
+          );
+      QuestBoardService().setPoolForTesting(
+        {},
+        worldPool: [
+          worldTpl('world_flash', 'flashlight.on', 30),
+          worldTpl('world_umbrella', 'umbrella.rain', 35),
+          worldTpl('world_fountain', 'fountain.walk_10s', 40),
+          worldTpl('world_crash', 'crash.bicycle', 45),
+          worldTpl('world_health', 'emergency.health', 50),
+          worldTpl('world_energy', 'emergency.energy', 55),
+          worldTpl('world_happy', 'emergency.happiness', 60),
+        ],
+      );
+      final gs = _freshState();
+      gs.flags['quest_board_day'] = 1;
+      const events = {
+        'world_flash': 'flashlight.on',
+        'world_umbrella': 'umbrella.rain',
+        'world_fountain': 'fountain.walk_10s',
+        'world_crash': 'crash.bicycle',
+        'world_health': 'emergency.health',
+        'world_energy': 'emergency.energy',
+        'world_happy': 'emergency.happiness',
+      };
+      for (final id in events.keys) {
+        final tpl = QuestBoardService().worldQuests.firstWhere((q) => q.id == id);
+        gs.quests[id] = tpl.toQuestModel(status: QuestStatus.active);
+      }
+      final startMoney = gs.player.money;
+      var totalReward = 0;
+      for (final entry in events.entries) {
+        final tpl = QuestBoardService().worldQuests.firstWhere(
+          (q) => q.id == entry.key,
+        );
+        totalReward += tpl.money;
+        gs.recordEvent(entry.value);
+        expect(gs.quests[entry.key]!.status, QuestStatus.completed);
+      }
+      expect(gs.player.money, startMoney + totalReward);
     });
 
     test('home activities move home quests forward', () {

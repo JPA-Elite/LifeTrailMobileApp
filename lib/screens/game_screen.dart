@@ -623,6 +623,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
         // Ride actions (hail, ride, early stop, bus/van, fountain trip) move
         // the Mission Log's ride quests forward.
         onRideEvent: (event) => ref.read(gameStateProvider).recordEvent(event),
+        // Town Life actions (flashlight, umbrella, fountain walk, vehicle
+        // hits, ambulance arrival) move their quests forward too.
+        onWorldEvent: (event) =>
+            ref.read(gameStateProvider).recordEvent(event),
         onHailAvailable: (available) =>
             _syncState(() => _hailReady = available),
         // Walking burns 1 energy per minute, running 1 per 30 seconds.
@@ -1539,6 +1543,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     await Future.delayed(const Duration(milliseconds: 1700));
     if (!mounted) return;
     game.setEmergencyMode(false);
+    latest.recordEvent(energy ? 'emergency.energy' : 'emergency.happiness');
     setState(() {
       _emergency = false;
       _emergencyStage = _EmergencyStage.none;

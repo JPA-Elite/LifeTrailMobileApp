@@ -52,10 +52,22 @@ class QuestBoardService {
   /// a new one.
   static const int rideQuestsPerPool = 1000;
 
+  /// Pool id for the Town Life missions (assets/data/quests/world.json):
+  /// flashlight, umbrella, fountain walk, zero-stat help, vehicle hits and
+  /// hail counts.
+  static const String worldPoolId = 'world';
+
+  /// Town Life missions in the pool. Kept at 1000 so each daily mission is
+  /// a new one.
+  static const int worldQuestsPerPool = 1000;
+
   final Map<String, List<QuestTemplate>> byBuilding = {};
 
   /// Unique bus and van ride missions for the daily board.
   final List<QuestTemplate> rideQuests = [];
+
+  /// Unique Town Life missions for the daily board.
+  final List<QuestTemplate> worldQuests = [];
   final Map<String, QuestTemplate> byId = {};
   bool _ready = false;
   bool get isReady => _ready;
@@ -72,9 +84,11 @@ class QuestBoardService {
       }),
     );
     final rides = await _loadRides();
+    final worlds = await _loadWorld();
     byBuilding.clear();
     byId.clear();
     rideQuests.clear();
+    worldQuests.clear();
     for (final (id, quests) in results) {
       byBuilding[id] = quests;
       for (final q in quests) {
@@ -83,6 +97,10 @@ class QuestBoardService {
     }
     rideQuests.addAll(rides);
     for (final q in rideQuests) {
+      byId[q.id] = q;
+    }
+    worldQuests.addAll(worlds);
+    for (final q in worldQuests) {
       byId[q.id] = q;
     }
     _ready = true;
@@ -129,10 +147,31 @@ class QuestBoardService {
     }
   }
 
+  Future<List<QuestTemplate>> _loadWorld() async {
+    try {
+      final data = await rootBundle.load('assets/data/quests/world.json');
+      final text = utf8.decode(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      final raw = Map<String, dynamic>.from(json.decode(text) as Map);
+      final list = (raw['quests'] as List?) ?? [];
+      return [
+        for (final e in list)
+          QuestTemplate.fromJson(
+            Map<String, dynamic>.from(e as Map),
+            buildingId: worldPoolId,
+          ),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
   /// Replaces the pool without reading assets. Used by tests.
   void setPoolForTesting(
     Map<String, List<QuestTemplate>> pool, {
     List<QuestTemplate>? ridePool,
+    List<QuestTemplate>? worldPool,
   }) {
     byBuilding
       ..clear()
@@ -140,6 +179,9 @@ class QuestBoardService {
     rideQuests
       ..clear()
       ..addAll(ridePool ?? const []);
+    worldQuests
+      ..clear()
+      ..addAll(worldPool ?? const []);
     byId.clear();
     for (final quests in pool.values) {
       for (final q in quests) {
@@ -147,6 +189,9 @@ class QuestBoardService {
       }
     }
     for (final q in rideQuests) {
+      byId[q.id] = q;
+    }
+    for (final q in worldQuests) {
       byId[q.id] = q;
     }
     _ready = true;

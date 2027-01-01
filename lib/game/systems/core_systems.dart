@@ -190,6 +190,7 @@ class LocationHours {
     'fishing': [],
     'hotel': [],
     'transport': [],
+    'world': [],
   };
 
   static bool isOpen(String locationId, String weekdayLabel, int minutes) {
@@ -257,6 +258,8 @@ class LocationHours {
         return 'Hotel';
       case 'transport':
         return 'Town Rides';
+      case 'world':
+        return 'Town Life';
       default:
         return locationId;
     }
