@@ -64,7 +64,7 @@ class JoystickBase extends PositionComponent {
     final c = Offset(r, r);
     final bounds = Rect.fromCircle(center: c, radius: r);
 
-    // Glass disc: lit light-green top-left fading to deep forest green.
+    // Glass disc: pale slate-blue top-left fading to deep indigo.
     canvas.drawCircle(
       c,
       r,
@@ -72,7 +72,7 @@ class JoystickBase extends PositionComponent {
         ..shader = const RadialGradient(
           center: Alignment(-0.25, -0.35),
           radius: 1.05,
-          colors: [Color(0xE62C5A46), Color(0xE6173227), Color(0xE60D1F18)],
+          colors: [Color(0x804A5070), Color(0x802C2D45), Color(0x80202438)],
           stops: [0.0, 0.62, 1.0],
         ).createShader(bounds),
     );
@@ -82,8 +82,8 @@ class JoystickBase extends PositionComponent {
       r - 1.0,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
-        ..color = const Color(0x55FFFFFF),
+        ..strokeWidth = 2.0
+        ..color = const Color(0x77FFFFFF),
     );
     canvas.drawCircle(
       c,
@@ -97,7 +97,7 @@ class JoystickBase extends PositionComponent {
     final pushDir = _pushDirection(stick);
     for (final dir in _cardinalDirs) {
       final on = pushDir != null && (pushDir.dx * dir.dx + pushDir.dy * dir.dy) > 0.55;
-      final color = on ? const Color(0xFFFFD966) : const Color(0xB8FFFFFF);
+      final color = on ? const Color(0xFF8FE8F5) : const Color(0xCCFFFFFF);
       // Arrows sit in the middle of the outer rim band.
       final distance = r * (on ? 0.64 : 0.65);
       final length = r * (on ? 0.27 : 0.24);
@@ -134,7 +134,7 @@ class JoystickKnob extends PositionComponent {
     final c = Offset(r, r);
     final bounds = Rect.fromCircle(center: c, radius: r);
 
-    // Glossy jade disc.
+    // Translucent light-slate knob with a thin white rim.
     canvas.drawCircle(
       c,
       r - 0.8,
@@ -142,7 +142,7 @@ class JoystickKnob extends PositionComponent {
         ..shader = const RadialGradient(
           center: Alignment(-0.35, -0.45),
           radius: 1.15,
-          colors: [Color(0xFF5FB88D), Color(0xFF2E7D5B), Color(0xFF1A4A36)],
+          colors: [Color(0xB36E7392), Color(0xB3444760), Color(0xB32A2C42)],
           stops: [0.0, 0.55, 1.0],
         ).createShader(bounds),
     );
@@ -160,14 +160,14 @@ class JoystickKnob extends PositionComponent {
       r - 1.1,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..color = const Color(0x8CFFFFFF),
+        ..strokeWidth = 1.6
+        ..color = const Color(0xCCFFFFFF),
     );
 
     final pushDir = _pushDirection(stick);
     for (final dir in _cardinalDirs) {
       final on = pushDir != null && (pushDir.dx * dir.dx + pushDir.dy * dir.dy) > 0.55;
-      final color = on ? const Color(0xFFFFE082) : const Color(0xE6FFFFFF);
+      final color = on ? const Color(0xFF8FE8F5) : const Color(0xE6B8F0F8);
       // Small arrows sit in the middle of the knob's outer rim band.
       _paintArrow(
         canvas,

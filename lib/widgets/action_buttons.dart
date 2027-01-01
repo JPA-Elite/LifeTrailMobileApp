@@ -73,7 +73,7 @@ class ActionButtons extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(18),
                       side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.30),
+                        color: Colors.white.withValues(alpha: 0.38),
                         width: 1.2,
                       ),
                     ),
@@ -157,7 +157,7 @@ class ActionButtons extends StatelessWidget {
         : const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xE6214737), Color(0xE612261E)],
+            colors: [Color(0xB33D3B56), Color(0xB31C1B2B)],
           );
     return Material(
       color: Colors.transparent,
@@ -170,9 +170,16 @@ class ActionButtons extends StatelessWidget {
           gradient: gradient,
           shape: BoxShape.circle,
           border: Border.all(
-            color: Colors.white.withValues(alpha: active ? 0.50 : 0.22),
+            color: Colors.white.withValues(alpha: active ? 0.60 : 0.38),
             width: 1.2,
           ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x33000000),
+              blurRadius: 8,
+              offset: Offset(0, 3),
+            ),
+          ],
         ),
         child: InkWell(
           key: key,

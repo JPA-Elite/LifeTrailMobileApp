@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 class StatBar extends StatelessWidget {
   final String label;
+  final IconData? icon;
   final int value;
   final int max;
   final Color color;
@@ -9,6 +10,7 @@ class StatBar extends StatelessWidget {
   const StatBar({
     super.key,
     required this.label,
+    this.icon,
     required this.value,
     required this.max,
     required this.color,
@@ -20,8 +22,12 @@ class StatBar extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (icon != null) ...[
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 3),
+        ],
         SizedBox(
-          width: 42,
+          width: icon != null ? 36 : 42,
           child: Text(
             label,
             style: const TextStyle(
@@ -41,7 +47,7 @@ class StatBar extends StatelessWidget {
               children: [
                 Positioned.fill(
                   child: ColoredBox(
-                    color: Colors.white.withValues(alpha: 0.14),
+                    color: Colors.white.withValues(alpha: 0.18),
                   ),
                 ),
                 Positioned.fill(

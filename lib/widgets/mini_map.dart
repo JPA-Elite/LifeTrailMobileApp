@@ -61,9 +61,13 @@ class MiniMap extends StatelessWidget {
             width: width,
             padding: const EdgeInsets.fromLTRB(7, 6, 7, 7),
             decoration: BoxDecoration(
-              color: Colors.black.withAlpha(150),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white24),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xCC38364F), Color(0xCC1D1C2C)],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0x40FFFFFF)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

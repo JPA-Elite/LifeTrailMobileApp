@@ -5,11 +5,11 @@ import '../game/weather.dart';
 import '../models/game_time.dart';
 import 'stat_bar.dart';
 
-/// Shared colours for the in-game HUD cards, matched to the deep forest
-/// green and warm gold of the Life Trail theme.
-const Color _hudCardTop = Color(0xE6214737);
-const Color _hudCardBottom = Color(0xE6152E24);
-const Color _hudBorder = Color(0x33FFFFFF);
+/// Shared colours for the in-game HUD cards: dark indigo glass with a soft
+/// white border and warm gold accents for money and icons.
+const Color _hudCardTop = Color(0xCC38364F);
+const Color _hudCardBottom = Color(0xCC1D1C2C);
+const Color _hudBorder = Color(0x40FFFFFF);
 const Color _hudGold = Color(0xFFFFD966);
 
 class GameHud extends ConsumerWidget {
@@ -106,6 +106,13 @@ class GameHud extends ConsumerWidget {
         ),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _hudBorder, width: 1),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: child,
     );
@@ -204,7 +211,7 @@ class GameHud extends ConsumerWidget {
         ),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.28),
+          color: Colors.white.withValues(alpha: 0.36),
           width: 1,
         ),
       ),
@@ -271,6 +278,7 @@ class GameHud extends ConsumerWidget {
         children: [
           StatBar(
             label: 'HP',
+            icon: Icons.favorite_rounded,
             value: state.player.health,
             max: 100,
             color: const Color(0xFFFF6B6B),
@@ -278,6 +286,7 @@ class GameHud extends ConsumerWidget {
           const SizedBox(height: 1),
           StatBar(
             label: 'Energy',
+            icon: Icons.bolt_rounded,
             value: state.player.energy,
             max: 100,
             color: const Color(0xFF5FD68B),
@@ -285,6 +294,7 @@ class GameHud extends ConsumerWidget {
           const SizedBox(height: 1),
           StatBar(
             label: 'Happy',
+            icon: Icons.sentiment_satisfied_alt_rounded,
             value: state.player.happiness,
             max: 100,
             color: const Color(0xFFFFB454),
@@ -370,10 +380,10 @@ class GameHud extends ConsumerWidget {
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0x40FFD966), Color(0x1FFFFFFF)],
+                  colors: [Color(0x40FFFFFF), Color(0x14FFFFFF)],
                 ),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0x66FFD966)),
+                border: Border.all(color: const Color(0x55FFFFFF)),
               ),
               child: Center(
                 child: Padding(

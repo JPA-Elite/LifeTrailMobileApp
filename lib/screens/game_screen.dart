@@ -396,11 +396,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 end: Alignment.bottomRight,
                 colors: on
                     ? const [Color(0xFFFFD25E), Color(0xFFD99416)]
-                    : const [Color(0xE62A3350), Color(0xE6171D33)],
+                    : const [Color(0xB33D3B56), Color(0xB31C1B2B)],
               ),
               shape: BoxShape.circle,
               border: Border.all(
-                color: Colors.white.withValues(alpha: on ? 0.70 : 0.28),
+                color: Colors.white.withValues(alpha: on ? 0.70 : 0.38),
                 width: 1.2,
               ),
             ),
@@ -465,12 +465,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: firstPerson
-                      ? const [Color(0xFF3C9A70), Color(0xFF1F5F45)]
-                      : const [Color(0xFF3B6B96), Color(0xFF1F4260)],
+                      ? const [Color(0xB33D3B56), Color(0xB31C1B2B)]
+                      : const [Color(0xB33A5A86), Color(0xB31B3050)],
                 ),
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.32),
+                  color: Colors.white.withValues(alpha: 0.38),
                   width: 1.2,
                 ),
               ),
