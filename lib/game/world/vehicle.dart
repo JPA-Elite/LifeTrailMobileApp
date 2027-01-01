@@ -1606,28 +1606,14 @@ class VehicleComponent extends PositionComponent {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2,
     );
-    canvas.drawCircle(
-      hub,
-      r * 0.36,
-      Paint()..color = const Color(0xFF343A41),
-    );
-    canvas.drawCircle(
-      hub,
-      r * 0.16,
-      Paint()..color = jacketLight,
-    );
+    canvas.drawCircle(hub, r * 0.36, Paint()..color = const Color(0xFF343A41));
+    canvas.drawCircle(hub, r * 0.16, Paint()..color = jacketLight);
     // Rolling spoke marker so the wheel reads as spinning while riding.
     final spin = rollDistance / r;
     for (var i = 0; i < 3; i++) {
       final a = spin + i * (2 * pi / 3);
-      final p0 = Offset(
-        hub.dx + cos(a) * r * 0.20,
-        hub.dy + sin(a) * r * 0.20,
-      );
-      final p1 = Offset(
-        hub.dx + cos(a) * r * 0.58,
-        hub.dy + sin(a) * r * 0.58,
-      );
+      final p0 = Offset(hub.dx + cos(a) * r * 0.20, hub.dy + sin(a) * r * 0.20);
+      final p1 = Offset(hub.dx + cos(a) * r * 0.58, hub.dy + sin(a) * r * 0.58);
       canvas.drawLine(
         p0,
         p1,
@@ -2109,6 +2095,259 @@ class CrossStreetVehicle extends VehicleComponent {
     _paintBody(canvas, length, width);
     _paintServiceDoor(canvas, length, width);
     canvas.restore();
+  }
+}
+
+/// A vehicle cruising one lane of the circular ring highway at the heart of
+/// town. Both lanes move clockwise. It keeps distance from the leader ahead
+/// and halts for the player standing in its lane.
+///
+/// A vehicle with a [tour] also leaves the ring through a connector road,
+/// drives on the connected town highway and comes back to the ring through
+/// another connector, so ring traffic uses the whole connected road network.
+class RingVehicle extends VehicleComponent {
+  /// 0 = inner lane, 1 = outer lane of the ring highway.
+  final int lane;
+
+  /// Optional town loop this vehicle drives instead of an endless ring lap.
+  final RingTourKind? tour;
+
+  /// Position along the ring in along-units (0 .. [kRingCircumference]).
+  double _along;
+
+  /// Prepared closed loop for [tour], or null for a pure ring vehicle.
+  RingTourPath? _tourPath;
+
+  /// Position along [_tourPath] in world units (0 .. path length).
+  double _tourDist = 0;
+
+  RingVehicle({
+    required super.host,
+    required super.kind,
+    required this.lane,
+    required double along,
+    required super.cruiseSpeed,
+    required super.color,
+    this.tour,
+    // Highway lane fields are unused on the ring; the shared kind, sprite
+    // and collision plumbing lives on the base class.
+  }) : _along = normaliseRingAlong(along),
+       super(highwayTop: -1, junction: 0, dir: 1, spawn: Vector2.zero()) {
+    final tourKind = tour;
+    if (tourKind != null) {
+      final path = buildRingTourPath(tourKind, lane);
+      _tourPath = path;
+      _tourDist = path.length * (along / kRingCircumference);
+      _syncToTour();
+    } else {
+      _syncToRing();
+    }
+  }
+
+  /// Current position along the ring.
+  double get along => _along;
+
+  /// True when this vehicle follows a tour that leaves the ring.
+  bool get onTour => _tourPath != null;
+
+  /// Radius of the lane this vehicle drives on.
+  double get laneRadius => kRingLaneRadii[lane];
+
+  /// Along-units travelled per world unit on this lane.
+  double get _alongPerWorld => kRingCenterRadius / laneRadius;
+
+  @override
+  double get transitPos => _tourPath != null ? _tourDist : _along;
+
+  @override
+  set transitPos(double value) {
+    if (_tourPath != null) {
+      _tourDist = value % _tourPath!.length;
+      _syncToTour();
+      return;
+    }
+    _along = normaliseRingAlong(value);
+    _syncToRing();
+  }
+
+  /// Snaps the body onto its lane and points its nose along the ring.
+  void _syncToRing() {
+    final p = ringLanePoint(lane, _along);
+    position.setValues(p.dx, p.dy);
+    final t = ringTangentAt(_along);
+    _headingX = t.dx;
+    _headingY = t.dy;
+    size = t.dy.abs() > t.dx.abs()
+        ? _verticalSizeFor(kind)
+        : _laneSizeFor(kind);
+  }
+
+  /// Snaps the body onto its tour path and points its nose along the path.
+  void _syncToTour() {
+    final path = _tourPath!;
+    final p = path.pointAtDistance(_tourDist);
+    position.setValues(p.x, p.y);
+    final h = path.headingAtDistance(_tourDist);
+    _headingX = h.x;
+    _headingY = h.y;
+    size = h.y.abs() > h.x.abs() ? _verticalSizeFor(kind) : _laneSizeFor(kind);
+  }
+
+  /// Distance from the front bumper to the player standing ahead on the
+  /// tour path, or null when the path ahead is clear.
+  double? _playerAheadOnTour() {
+    final path = _tourPath;
+    final p = host.playerPosition;
+    if (path == null || p == null) return null;
+    final laneHalf = halfWidth + 18;
+    for (var d = halfLen; d <= halfLen + 320; d += 8) {
+      final at = _tourDist + d;
+      final q = path.pointAtDistance(at);
+      final h = path.headingAtDistance(at);
+      final dx = p.x - q.x;
+      final dy = p.y - q.y;
+      final lateral = (dx * -h.y + dy * h.x).abs();
+      final along = dx * h.x + dy * h.y;
+      if (lateral <= laneHalf && along.abs() <= 14) {
+        return d - halfLen;
+      }
+    }
+    return null;
+  }
+
+  /// Drives one step around the tour loop with the same gentle braking,
+  /// car following and player yielding as ring traffic.
+  void _updateTour(double dt) {
+    final path = _tourPath!;
+    _updateSmoke(dt);
+    _updateDoor(dt);
+    if (transportHolding) {
+      speed = 0;
+      braking = true;
+      _syncToTour();
+      return;
+    }
+    if (transportRoute != null) {
+      _updateTransportRoute(dt);
+      return;
+    }
+    var target = cruiseSpeed;
+    double? cap;
+
+    // Car following: match the leader's speed, full stop when close.
+    final gap = host.gapAhead(this);
+    if (gap != null && gap < 220) {
+      target = min(target, host.speedAhead(this) ?? 0);
+      if (gap < 90) target = 0;
+    }
+
+    // Slow down for the corner ahead so the body eases around the turn.
+    final look = max(52.0, speed * 0.5);
+    final h0 = path.headingAtDistance(_tourDist);
+    final h1 = path.headingAtDistance(_tourDist + look);
+    final dot = (h0.x * h1.x + h0.y * h1.y).clamp(-1.0, 1.0);
+    final angle = acos(dot);
+    if (angle > 0.14) {
+      final factor = (angle / (pi * 0.85)).clamp(0.0, 1.0).toDouble();
+      target = min(target, max(38.0, cruiseSpeed * (1.0 - 0.68 * factor)));
+    }
+
+    // Player in the lane ahead: halt before reaching them.
+    final hold = _playerAheadOnTour();
+    if (hold != null && hold < 300) {
+      target = 0;
+      cap = max(0.0, hold - 24);
+    }
+
+    braking = target < speed - 1 || (target <= 0 && speed < 30);
+    if (target < speed) {
+      speed = max(0.0, speed - _brake * dt);
+    } else {
+      speed = min(target, speed + _accel * dt);
+    }
+    var step = speed * dt;
+    if (cap != null && step > cap) {
+      step = max(0.0, cap);
+      if (cap <= 0) speed = 0;
+    }
+    _tourDist = (_tourDist + step) % path.length;
+    rollDistance += step;
+    _syncToTour();
+  }
+
+  /// World distance from the front bumper to the player standing in this
+  /// lane ahead, or null when this lane ahead is clear.
+  double? _playerAheadOnRing() {
+    final p = host.playerPosition;
+    if (p == null) return null;
+    final dx = p.x - kFountainX;
+    final dy = p.y - kFountainY;
+    final r = sqrt(dx * dx + dy * dy);
+    // Only a player inside this lane (or close enough to step into it) can
+    // stop traffic; the other lane's walkers stay clear.
+    if ((r - laneRadius).abs() > size.y / 2 + 18) return null;
+    final ahead =
+        ringForwardDistance(_along, ringAlongAt(p.x, p.y)) / _alongPerWorld -
+        halfLen;
+    if (ahead > -6 && ahead < 300) return ahead;
+    return null;
+  }
+
+  @override
+  void update(double dt) {
+    if (_tourPath != null) {
+      _updateTour(dt);
+      return;
+    }
+    _updateSmoke(dt);
+    _updateDoor(dt);
+    if (transportHolding) {
+      speed = 0;
+      braking = true;
+      _syncToRing();
+      return;
+    }
+    if (transportRoute != null) {
+      _updateTransportRoute(dt);
+      return;
+    }
+    final alongPerWorld = _alongPerWorld;
+    var target = cruiseSpeed;
+    double? capAlong;
+
+    // Car following: match the leader's speed, full stop when close.
+    final gap = host.gapAhead(this);
+    if (gap != null && gap < 220) {
+      target = min(target, host.speedAhead(this) ?? 0);
+      if (gap < 90) target = 0;
+    }
+
+    // Player in this lane ahead: halt before reaching them.
+    final hold = _playerAheadOnRing();
+    if (hold != null && hold < 300) {
+      target = 0;
+      capAlong = max(0.0, (hold - 24) * alongPerWorld);
+    }
+
+    braking = target < speed - 1 || (target <= 0 && speed < 30);
+    if (target < speed) {
+      speed = max(0.0, speed - _brake * dt);
+    } else {
+      speed = min(target, speed + _accel * dt);
+    }
+    var stepAlong = speed * dt * alongPerWorld;
+    if (capAlong != null && stepAlong > capAlong) {
+      stepAlong = max(0.0, capAlong);
+      if (capAlong <= 0) speed = 0;
+    }
+    _along = normaliseRingAlong(_along + stepAlong);
+    rollDistance += stepAlong / alongPerWorld;
+    _syncToRing();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    _renderAlongHeading(canvas);
   }
 }
 

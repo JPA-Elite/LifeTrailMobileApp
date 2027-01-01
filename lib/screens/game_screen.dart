@@ -1821,6 +1821,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           if (sceneValue.isInterior) {
                             return const SizedBox.shrink();
                           }
+                          // The town map is nearly square. Give the panel as
+                          // much height as the screen has room for, so the
+                          // map fills its width instead of sitting in a
+                          // letterbox. On short screens it stays above the
+                          // bottom controls.
+                          final room = MediaQuery.sizeOf(context).height - 256;
                           return GestureDetector(
                             onTap: _openTownMap,
                             child: MiniMap(
@@ -1828,6 +1834,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                               scene: game.miniMapScene,
                               heading: game.playerMapHeading,
                               rideGuide: game.rideMapGuide,
+                              mapHeightMax: room.clamp(104.0, 178.0),
                             ),
                           );
                         },
@@ -2184,8 +2191,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         scene: game.miniMapScene,
                         heading: game.playerMapHeading,
                         rideGuide: game.rideMapGuide,
-                        width: (size.width - 24).clamp(280.0, 900.0),
-                        mapHeightMax: size.height - 120,
+                        // The map fills the screen width and scrolls down
+                        // when it is taller than the screen.
+                        width: (size.width - 24).clamp(280.0, 1600.0),
+                        mapHeightMax: double.infinity,
+                        fullLabels: true,
                       ),
                     ),
                   ),
@@ -3143,8 +3153,11 @@ class _PhoneSheet extends ConsumerWidget {
                         scene: scene,
                         heading: heading,
                         rideGuide: rideGuide,
-                        width: (size.width - 24).clamp(280.0, 900.0),
-                        mapHeightMax: size.height - 120,
+                        // The map fills the screen width and scrolls down
+                        // when it is taller than the screen.
+                        width: (size.width - 24).clamp(280.0, 1600.0),
+                        mapHeightMax: double.infinity,
+                        fullLabels: true,
                       ),
                     ),
                   ),

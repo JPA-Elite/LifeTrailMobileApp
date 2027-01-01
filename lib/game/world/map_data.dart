@@ -1,10 +1,325 @@
 import 'dart:math';
-import 'dart:ui' show Rect;
+import 'dart:ui' show Offset, Rect;
 
 import '../../models/location_dialogue.dart';
 
 const double kWorldWidth = 3900;
-const double kWorldHeight = 3000;
+
+/// Extra space inserted at the centre of the old town so the new circular
+/// park and ring highway fit between the second and third highways. The row
+/// below that point moves down by this amount and the world gets taller.
+const double kCenterSpaceShift = 1142;
+const double kWorldHeight = 3000 + kCenterSpaceShift;
+
+// --- Centre circular space -------------------------------------------------
+
+/// Landmark fountain plaza at the exact heart of the town map. The circular
+/// fountain with the LIFETRAIL billboard sits in the middle of a round park
+/// and a circular ring highway, while the old grid of highways stays around
+/// it.
+const double kFountainX = kWorldWidth / 2;
+const double kFountainY = kWorldHeight / 2;
+
+/// Radius of the circular paved plaza around the fountain.
+const double kFountainPlazaRadius = 160;
+
+/// Outer radius of the stone basin wall and the water inside it.
+const double kFountainBasinRadius = 106;
+const double kFountainWaterRadius = 96;
+
+/// Billboard screen on its single stand, above the fountain water.
+const double kFountainBillboardWidth = 160;
+const double kFountainBillboardBottom = 104;
+const double kFountainBillboardTop = 192;
+
+/// True when (x, y) is within [margin] of the fountain plaza paving.
+bool inFountainPlaza(double x, double y, {double margin = 0}) {
+  final dx = x - kFountainX;
+  final dy = y - kFountainY;
+  final r = kFountainPlazaRadius + margin;
+  return dx * dx + dy * dy <= r * r;
+}
+
+/// Collision rectangles that approximate the round fountain basin. Stacked
+/// horizontal slices keep feet outside the water on every side while the
+/// circular paving, flower beds and benches stay walkable.
+List<Rect> centerFountainSolidRects() {
+  const slices = 5;
+  final out = <Rect>[];
+  const r = kFountainBasinRadius;
+  const sliceH = 2 * kFountainBasinRadius / slices;
+  for (var i = 0; i < slices; i++) {
+    final y0 = -r + i * sliceH;
+    final y1 = y0 + sliceH;
+    // Use the edge nearest the centre so the box never leaves a gap.
+    final nearEdge = (y0 <= 0 && y1 >= 0)
+        ? 0.0
+        : (y0.abs() < y1.abs() ? y0.abs() : y1.abs());
+    final half = sqrt(r * r - nearEdge * nearEdge);
+    out.add(
+      Rect.fromLTRB(
+        kFountainX - half,
+        kFountainY + y0 - 2,
+        kFountainX + half,
+        kFountainY + y1 + 2,
+      ),
+    );
+  }
+  return out;
+}
+
+// --- Central circular highway ring -----------------------------------------
+
+/// The new space at the centre, from the fountain outward:
+///   fountain plaza   0 .. 160
+///   central park     0 .. [kParkRadius] (352)
+///   inner sidewalk   352 .. [kRingInnerRadius] (380)
+///   ring asphalt     380 .. [kRingOuterRadius] (608)
+///   outer sidewalk   608 .. [kRingOuterSidewalkRadius] (636)
+const double kRingSidewalk = 28;
+const double kRingInnerRadius = 380;
+const double kRingOuterRadius = 608;
+const double kParkRadius = kRingInnerRadius - kRingSidewalk;
+const double kRingOuterSidewalkRadius = kRingOuterRadius + kRingSidewalk;
+
+/// Centre line of the two-lane ring highway.
+const double kRingCenterRadius = (kRingInnerRadius + kRingOuterRadius) / 2;
+
+/// Two wide lanes, 114 units each, so the ring road reads as a spacious
+/// highway like the main town roads.
+const int kRingLaneCount = 2;
+const double kRingLaneWidth =
+    (kRingOuterRadius - kRingInnerRadius) / kRingLaneCount;
+
+/// Lane centre radii (inner lane and outer lane).
+const double kRingLaneInnerRadius = kRingInnerRadius + kRingLaneWidth / 2;
+const double kRingLaneOuterRadius = kRingOuterRadius - kRingLaneWidth / 2;
+const List<double> kRingLaneRadii = [
+  kRingLaneInnerRadius,
+  kRingLaneOuterRadius,
+];
+const double kRingCircumference = 2 * pi * kRingCenterRadius;
+
+/// Footpaths inside the central park.
+const double kParkWalkInnerRadius = 210;
+const double kParkWalkOuterRadius = 320;
+const double kParkPathHalfWidth = 17.0;
+
+/// Distance from the centre of the town to (x, y).
+double centerDistance(double x, double y) {
+  final dx = x - kFountainX;
+  final dy = y - kFountainY;
+  return sqrt(dx * dx + dy * dy);
+}
+
+/// Angle of (x, y) around the fountain, in radians.
+double ringAngleAt(double x, double y) => atan2(y - kFountainY, x - kFountainX);
+
+/// Normalises an along-ring coordinate into [0, [kRingCircumference]).
+double normaliseRingAlong(double along) {
+  final m = along % kRingCircumference;
+  return m < 0 ? m + kRingCircumference : m;
+}
+
+/// Ring angle (radians) for an along-ring coordinate.
+double ringAngleForAlong(double along) {
+  const full = 2 * pi;
+  final a = (along / kRingCenterRadius) % full;
+  return a < 0 ? a + full : a;
+}
+
+/// Along-ring coordinate for a ring [angle] in radians.
+double ringAlongForAngle(double angle) {
+  const full = 2 * pi;
+  var a = angle % full;
+  if (a < 0) a += full;
+  return a * kRingCenterRadius;
+}
+
+/// Along-ring coordinate of the point (x, y).
+double ringAlongAt(double x, double y) => ringAlongForAngle(ringAngleAt(x, y));
+
+/// World point at [radius] from the centre and [along] around the ring.
+Offset ringPointAt(double radius, double along) {
+  final a = ringAngleForAlong(along);
+  return Offset(kFountainX + cos(a) * radius, kFountainY + sin(a) * radius);
+}
+
+/// Point on the ring highway at [along] for traffic lane [lane].
+Offset ringLanePoint(int lane, double along) =>
+    ringPointAt(kRingLaneRadii[lane], along);
+
+/// Unit tangent (direction of travel) of the clockwise ring at [along].
+Offset ringTangentAt(double along) {
+  final a = ringAngleForAlong(along);
+  return Offset(-sin(a), cos(a));
+}
+
+/// Distance forward (clockwise) along the ring from [from] to [to].
+double ringForwardDistance(double from, double to) =>
+    normaliseRingAlong(to - from);
+
+/// True when (x, y) is in the new central circular space (park, ring
+/// highway and its sidewalks), with an optional [margin].
+bool inCentralSpace(double x, double y, {double margin = 0}) =>
+    centerDistance(x, y) <= kRingOuterSidewalkRadius + margin;
+
+/// True when (x, y) sits on the circular ring highway's asphalt.
+bool isOnRingAsphalt(double x, double y, {double margin = 0}) {
+  final r = centerDistance(x, y);
+  return r >= kRingInnerRadius - margin && r <= kRingOuterRadius + margin;
+}
+
+// --- Ring connector roads --------------------------------------------------
+
+/// Straight roads that join the ring highway to the town grid, so the ring
+/// is part of the road network: two links to the east-west highways, one
+/// east link to the cross street and one west side road to the west street.
+/// Each link is as wide as the ring's two lanes, with a footpath either
+/// side like the other streets.
+const double kRingConnectorHalfWidth =
+    (kRingOuterRadius - kRingInnerRadius) / 2;
+const double kRingConnectorSidewalk = 24;
+
+/// Centre line of the west side road that joins the ring to the west street
+/// below the Home and Plaza lots, so neither doorway is blocked.
+const double kRingWestLinkY = 2368;
+
+/// Asphalt rectangles of the connector roads. Each starts inside the road
+/// it connects to and ends inside the ring asphalt, so the two surfaces
+/// merge at the junction.
+List<Rect> buildRingConnectorRoads() {
+  const hw = kRingConnectorHalfWidth;
+  final westDy = kRingWestLinkY - kFountainY;
+  final westEndX =
+      kFountainX -
+      sqrt(kRingCenterRadius * kRingCenterRadius - westDy * westDy);
+  return [
+    // North link: ring to the second east-west highway.
+    Rect.fromLTRB(
+      kFountainX - hw,
+      kHighwayTops[1] + kHighwayHeight * 0.75,
+      kFountainX + hw,
+      kFountainY - kRingCenterRadius,
+    ),
+    // South link: ring to the third east-west highway.
+    Rect.fromLTRB(
+      kFountainX - hw,
+      kFountainY + kRingCenterRadius,
+      kFountainX + hw,
+      kHighwayTops[2] + kHighwayHeight * 0.5,
+    ),
+    // East link: ring to the north-south cross street.
+    Rect.fromLTRB(
+      kFountainX + kRingCenterRadius,
+      kFountainY - hw,
+      kCrossStreetLeft + kCrossStreetWidth / 2,
+      kFountainY + hw,
+    ),
+    // West link: ring to the west street, below the Home and Plaza lots.
+    Rect.fromLTRB(
+      kWestStreetLeft + kCrossStreetWidth,
+      kRingWestLinkY - hw,
+      westEndX,
+      kRingWestLinkY + hw,
+    ),
+  ];
+}
+
+/// True when (x, y) sits on the asphalt of a ring connector road.
+bool isOnRingConnector(double x, double y, {double margin = 0}) =>
+    buildRingConnectorRoads().any(
+      (r) => r.inflate(margin).contains(Offset(x, y)),
+    );
+
+/// Paved footpaths beside each connector road. Every strip stops at the
+/// outer ring sidewalk, so a footpath never paints over the ring asphalt.
+List<TownStrip> buildRingConnectorSidewalks() {
+  const pad = kRingConnectorSidewalk;
+  const color = 0xFFC9C4B8;
+  // Distance from the ring centre to the outer edge of the outer ring
+  // sidewalk, measured [offset] away from the ring's centre line.
+  double reach(double offset) => sqrt(
+    kRingOuterSidewalkRadius * kRingOuterSidewalkRadius - offset * offset,
+  );
+
+  final roads = buildRingConnectorRoads();
+  final north = roads[0];
+  final east = roads[2];
+  final west = roads[3];
+  final out = <TownStrip>[];
+
+  // North and south links run along the fountain's own centre line, so the
+  // same reach applies to all four of their footpath strips.
+  final along = reach(kRingConnectorHalfWidth + pad);
+  final northStart = kHighwayTops[1] + kHighwayHeight + kHighwayWiden;
+  final northEnd = kFountainY - along;
+  final southStart = kFountainY + along;
+  final southEnd = kHighwayTops[2] - kSidewalkHeight;
+  for (final x in [north.left - pad, north.right]) {
+    out.add(
+      TownStrip(
+        x: x,
+        y: northStart,
+        w: pad,
+        h: northEnd - northStart,
+        color: color,
+      ),
+    );
+    out.add(
+      TownStrip(
+        x: x,
+        y: southStart,
+        w: pad,
+        h: southEnd - southStart,
+        color: color,
+      ),
+    );
+  }
+
+  // East link footpaths, from the ring up to the cross street's pavement.
+  final eastStart = kFountainX + along;
+  final eastEnd = kCrossStreetLeft - kVerticalSidewalkWidth;
+  for (final y in [east.top - pad, east.bottom]) {
+    out.add(
+      TownStrip(
+        x: eastStart,
+        y: y,
+        w: eastEnd - eastStart,
+        h: pad,
+        color: color,
+      ),
+    );
+  }
+
+  // West link footpaths, from the west street's pavement to the ring. The
+  // strips sit off the ring's horizontal centre line, so each one uses the
+  // reach of its own farthest row.
+  final westStart =
+      kWestStreetLeft + kCrossStreetWidth + kVerticalSidewalkWidth;
+  final westTopEnd = kFountainX - reach((west.top - kFountainY).abs());
+  final westBottomEnd =
+      kFountainX - reach((west.bottom + pad - kFountainY).abs());
+  out.add(
+    TownStrip(
+      x: westStart,
+      y: west.top - pad,
+      w: westTopEnd - westStart,
+      h: pad,
+      color: color,
+    ),
+  );
+  out.add(
+    TownStrip(
+      x: westStart,
+      y: west.bottom,
+      w: westBottomEnd - westStart,
+      h: pad,
+      color: color,
+    ),
+  );
+  return out;
+}
 
 // --- Highways -------------------------------------------------------------
 
@@ -12,10 +327,17 @@ const double kWorldHeight = 3000;
 /// Each highway is 200px wide at its core. The drawn asphalt grows by
 /// [kHighwayWiden] on each side into the sidewalk, so the road looks wider
 /// in both views while the outer corridor and its centre stay the same.
+/// The two southern highways move down with [kCenterSpaceShift] to make
+/// room for the new circular central space.
 const double kHighwayHeight = 200;
 const double kHighwayWiden = 16;
 const double kSidewalkHeight = 46;
-const List<double> kHighwayTops = [380, 1000, 1655, 2295];
+const List<double> kHighwayTops = [
+  380,
+  1000,
+  1655 + kCenterSpaceShift,
+  2295 + kCenterSpaceShift,
+];
 
 /// Bottom edge of the highway starting at [top].
 double highwayBottom(double top) => top + kHighwayHeight;
@@ -29,11 +351,14 @@ bool overlapsHighway(double top, double bottom) =>
 bool isOnAsphalt(double y) =>
     kHighwayTops.any((t) => y >= t && y <= t + kHighwayHeight);
 
-/// True when the point is on any road asphalt: horizontal highways or
-/// either vertical street. This is what must stay clear so props never
-/// sit centered on a junction and block the way.
+/// True when the point is on any road asphalt: horizontal highways, either
+/// vertical street, the ring highway or a connector road. This is what must
+/// stay clear so props never sit centered on a junction and block the way.
 bool isOnAnyAsphalt(double x, double y) =>
-    isOnAsphalt(y) || isOnVerticalStreet(x);
+    isOnAsphalt(y) ||
+    isOnVerticalStreet(x) ||
+    isOnRingAsphalt(x, y) ||
+    isOnRingConnector(x, y);
 
 /// True when [y] is on highway asphalt or its sidewalks (with a small
 /// safety margin so tall props like lamp glows / tree canopies never
@@ -250,25 +575,28 @@ List<LocationModel> buildTownLocations() => [
     color: 0xFF6AA84F,
   ),
   // --- Band 4: bank row (doors face south) ---
+  // Home and the Plaza stay beside the west street, just outside the new
+  // central circular space, with their doors facing that street.
   const LocationModel(
     id: 'home',
     name: 'Home',
-    x: 1340,
-    y: 1315,
+    x: 850,
+    y: 1500,
     w: 440,
     h: 280,
     color: 0xFFE6B8AF,
+    doorSide: 'left',
     doorOffset: 32,
   ),
   const LocationModel(
     id: 'plaza',
     name: 'Plaza',
-    x: 2120,
-    y: 1260,
+    x: 850,
+    y: 1850,
     w: 460,
     h: 335,
     color: 0xFF93C47D,
-    doorSide: 'top',
+    doorSide: 'left',
   ),
   const LocationModel(
     id: 'workplace',
@@ -285,7 +613,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'bank',
     name: 'Bank',
     x: 800,
-    y: 1915,
+    y: 1915 + kCenterSpaceShift,
     w: 460,
     h: 270,
     color: 0xFFB7C9E2,
@@ -294,7 +622,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'mall',
     name: 'Mall',
     x: 3020,
-    y: 1915,
+    y: 1915 + kCenterSpaceShift,
     w: 560,
     h: 270,
     color: 0xFFD5A6BD,
@@ -303,7 +631,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'police',
     name: 'Police Station',
     x: 2120,
-    y: 1915,
+    y: 1915 + kCenterSpaceShift,
     w: 460,
     h: 270,
     color: 0xFF4A86E8,
@@ -313,7 +641,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'computer',
     name: 'Computer Center',
     x: 60,
-    y: 2555,
+    y: 2555 + kCenterSpaceShift,
     w: 440,
     h: 300,
     color: 0xFF8E7CC3,
@@ -323,7 +651,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'amusement',
     name: 'Amusement Park',
     x: 800,
-    y: 2555,
+    y: 2555 + kCenterSpaceShift,
     w: 560,
     h: 300,
     color: 0xFFFFD966,
@@ -333,7 +661,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'beach',
     name: 'Beach',
     x: 1400,
-    y: 2555,
+    y: 2555 + kCenterSpaceShift,
     w: 480,
     h: 300,
     color: 0xFF4DD0E1,
@@ -343,7 +671,7 @@ List<LocationModel> buildTownLocations() => [
     id: 'fishing',
     name: 'Fishing Area',
     x: 2020,
-    y: 2555,
+    y: 2555 + kCenterSpaceShift,
     w: 480,
     h: 300,
     color: 0xFF6D9EEB,
@@ -355,7 +683,7 @@ List<LocationModel> buildTownLocations() => [
     // Shifted a little east of the mall row so its west-side gate has room
     // to open onto the north-south highway without blocking the pavement.
     x: 3060,
-    y: 2555,
+    y: 2555 + kCenterSpaceShift,
     w: 560,
     h: 300,
     color: 0xFFB39DDB,
@@ -477,6 +805,15 @@ List<TownDecoration> buildTownDecorations() {
     out.add(TownDecoration('trashbin', x, y, 64));
     placedBins++;
   }
+
+  // The new central circular space and its connector roads stay clear:
+  // nothing from the old highway shoulders may sit on the park, the ring
+  // highway or the roads that link it to the town grid.
+  out.removeWhere(
+    (d) =>
+        inCentralSpace(d.x, d.y, margin: 40) ||
+        isOnRingConnector(d.x, d.y, margin: 60),
+  );
 
   return out;
 }

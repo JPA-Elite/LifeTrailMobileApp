@@ -578,6 +578,278 @@ void _appendUturn(List<Vector2> out, _PathSeg seg) {
   }
 }
 
+// --- Ring tours -------------------------------------------------------------
+
+/// A route that leaves the ring highway, drives on the connected town roads
+/// and comes back to the ring. Each tour joins the ring to the grid on one
+/// side of the town, so ring traffic also uses the highways it connects to.
+enum RingTourKind { topRight, bottomRight, bottomLeft }
+
+/// A closed, smooth driving path around one ring tour. [length] is the full
+/// lap distance; [pointAtDistance] and [headingAtDistance] wrap around it.
+class RingTourPath {
+  final List<Vector2> points;
+  final List<double> _cumulative;
+  final double length;
+
+  RingTourPath._(this.points, this._cumulative, this.length);
+
+  factory RingTourPath(List<Vector2> points) {
+    final pts = List<Vector2>.unmodifiable(points);
+    final cumulative = <double>[0.0];
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      cumulative.add(cumulative.last + a.distanceTo(b));
+    }
+    return RingTourPath._(pts, cumulative, cumulative.last);
+  }
+
+  /// World point [d] units along the lap (wraps at [length]).
+  Vector2 pointAtDistance(double d) {
+    if (points.length < 2 || length <= 0) {
+      return points.isEmpty ? Vector2.zero() : points.first.clone();
+    }
+    var m = d % length;
+    if (m < 0) m += length;
+    final i = _segmentIndex(m);
+    final a = points[i];
+    final b = points[(i + 1) % points.length];
+    final segLen = _cumulative[i + 1] - _cumulative[i];
+    final t = segLen <= 1e-9 ? 0.0 : (m - _cumulative[i]) / segLen;
+    return Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+  }
+
+  /// Unit direction of travel [d] units along the lap.
+  Vector2 headingAtDistance(double d) {
+    if (points.length < 2 || length <= 0) return Vector2(1, 0);
+    var m = d % length;
+    if (m < 0) m += length;
+    final i = _segmentIndex(m);
+    final n = points.length;
+    for (var k = 0; k < n; k++) {
+      final idx = (i + k) % n;
+      final a = points[idx];
+      final b = points[(idx + 1) % n];
+      final dx = b.x - a.x;
+      final dy = b.y - a.y;
+      final len = sqrt(dx * dx + dy * dy);
+      if (len > 1e-6) return Vector2(dx / len, dy / len);
+    }
+    return Vector2(1, 0);
+  }
+
+  int _segmentIndex(double d) {
+    var lo = 0;
+    var hi = _cumulative.length - 1;
+    while (lo + 1 < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_cumulative[mid] <= d) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo.clamp(0, points.length - 1);
+  }
+}
+
+const double _tourCornerRadius = 58.0;
+const double _tourSampleStep = 8.0;
+
+/// Builds the closed path for [kind] on ring traffic lane [lane]. The path
+/// starts on the ring, exits through a connector road, follows the connected
+/// highway and north-south street, then comes back onto the ring through
+/// another connector.
+RingTourPath buildRingTourPath(RingTourKind kind, int lane) {
+  final r = kRingLaneRadii[lane];
+  // Connector roads have two lanes like the ring: each lane sits half a lane
+  // width either side of the road's centre line.
+  const laneOff = kRingConnectorHalfWidth / 2;
+  final cx = kFountainX;
+  final cy = kFountainY;
+  double chord(double offset) => sqrt(r * r - offset * offset);
+
+  late Vector2 ringStart;
+  late Vector2 ringEnd;
+  late double a0;
+  late double a1;
+  late List<Vector2> corners;
+
+  switch (kind) {
+    case RingTourKind.topRight:
+      // Ring (north -> east quadrant), east connector, cross street north,
+      // highway 2 west, north connector back to the ring.
+      final dy = chord(laneOff);
+      ringStart = Vector2(cx - laneOff, cy - dy);
+      ringEnd = Vector2(cx + dy, cy + laneOff);
+      a0 = atan2(ringStart.y - cy, ringStart.x - cx);
+      a1 = atan2(ringEnd.y - cy, ringEnd.x - cx);
+      corners = [
+        Vector2(crossLaneCenterX(kCrossStreetLeft, -1), cy + laneOff),
+        Vector2(
+          crossLaneCenterX(kCrossStreetLeft, -1),
+          laneCenterY(kHighwayTops[1], -1),
+        ),
+        Vector2(cx - laneOff, laneCenterY(kHighwayTops[1], -1)),
+      ];
+    case RingTourKind.bottomRight:
+      // Ring (east -> south quadrant), south connector, highway 3 east,
+      // cross street north, east connector back to the ring.
+      final dy = chord(laneOff);
+      ringStart = Vector2(cx + dy, cy - laneOff);
+      ringEnd = Vector2(cx - laneOff, cy + dy);
+      a0 = atan2(ringStart.y - cy, ringStart.x - cx);
+      a1 = atan2(ringEnd.y - cy, ringEnd.x - cx);
+      corners = [
+        Vector2(cx - laneOff, laneCenterY(kHighwayTops[2], 1)),
+        Vector2(
+          crossLaneCenterX(kCrossStreetLeft, -1),
+          laneCenterY(kHighwayTops[2], 1),
+        ),
+        Vector2(crossLaneCenterX(kCrossStreetLeft, -1), cy - laneOff),
+      ];
+    case RingTourKind.bottomLeft:
+      // Ring (south -> west quadrant), west connector, west street south,
+      // highway 3 east, south connector back to the ring.
+      final westY = kRingWestLinkY - laneOff;
+      final dyWest = westY - cy;
+      final dxWest = chord(dyWest.abs());
+      ringStart = Vector2(cx + laneOff, cy + chord(laneOff));
+      ringEnd = Vector2(cx - dxWest, westY);
+      a0 = atan2(ringStart.y - cy, ringStart.x - cx);
+      a1 = atan2(ringEnd.y - cy, ringEnd.x - cx);
+      corners = [
+        Vector2(crossLaneCenterX(kWestStreetLeft, 1), westY),
+        Vector2(
+          crossLaneCenterX(kWestStreetLeft, 1),
+          laneCenterY(kHighwayTops[2], 1),
+        ),
+        Vector2(cx + laneOff, laneCenterY(kHighwayTops[2], 1)),
+      ];
+  }
+
+  final full = 2 * pi;
+  var span = (a1 - a0) % full;
+  if (span <= 0) span += full;
+  final arcLen = span * r;
+  final steps = max(12, (arcLen / _tourSampleStep).ceil());
+  final raw = <Vector2>[
+    for (var i = 0; i <= steps; i++)
+      Vector2(
+        cx + cos(a0 + span * i / steps) * r,
+        cy + sin(a0 + span * i / steps) * r,
+      ),
+    ...corners,
+  ];
+  // Start the closed loop in the middle of the ring arc, away from a
+  // corner, so every sharp turn is an interior vertex.
+  final mid = steps ~/ 2;
+  final loop = <Vector2>[...raw.sublist(mid), ...raw.sublist(0, mid)];
+
+  // Cumulative distance along the raw closed polyline.
+  final n = loop.length;
+  final cum = List<double>.filled(n + 1, 0.0);
+  for (var i = 0; i < n; i++) {
+    cum[i + 1] = cum[i] + loop[i].distanceTo(loop[(i + 1) % n]);
+  }
+  final total = cum.last;
+
+  Vector2 pointOnLoop(double d) {
+    var m = d % total;
+    if (m < 0) m += total;
+    var lo = 0;
+    var hi = n;
+    while (lo + 1 < hi) {
+      final mid = (lo + hi) >> 1;
+      if (cum[mid] <= m) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    final a = loop[lo];
+    final b = loop[(lo + 1) % n];
+    final segLen = cum[lo + 1] - cum[lo];
+    final t = segLen <= 1e-9 ? 0.0 : (m - cum[lo]) / segLen;
+    return Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+  }
+
+  // Sharp turns: where the road bends at a junction. The dense ring arc
+  // chords turn only a little, so they stay on the curve.
+  final sharp = <int>[];
+  for (var i = 0; i < n; i++) {
+    final prev = loop[(i - 1 + n) % n];
+    final cur = loop[i];
+    final next = loop[(i + 1) % n];
+    final ax = cur.x - prev.x;
+    final ay = cur.y - prev.y;
+    final bx = next.x - cur.x;
+    final by = next.y - cur.y;
+    final la = sqrt(ax * ax + ay * ay);
+    final lb = sqrt(bx * bx + by * by);
+    if (la < 1e-6 || lb < 1e-6) continue;
+    final dot = ((ax * bx + ay * by) / (la * lb)).clamp(-1.0, 1.0);
+    if (dot < 0.9995) sharp.add(i);
+  }
+
+  final cornersAt = <({int index, double s, double trimIn, double trimOut})>[];
+  for (var k = 0; k < sharp.length; k++) {
+    final i = sharp[k];
+    final s = cum[i];
+    final prevS = k == 0 ? 0.0 : cum[sharp[k - 1]];
+    final nextS = k + 1 < sharp.length ? cum[sharp[k + 1]] : total;
+    final trimIn = min(_tourCornerRadius, (s - prevS) * 0.45);
+    final trimOut = min(_tourCornerRadius, (nextS - s) * 0.45);
+    cornersAt.add((index: i, s: s, trimIn: trimIn, trimOut: trimOut));
+  }
+
+  final out = <Vector2>[];
+  void add(Vector2 p) {
+    if (out.isEmpty || out.last.distanceTo(p) > 1e-4) {
+      out.add(Vector2(p.x, p.y));
+    }
+  }
+
+  add(loop[0]);
+  var cursor = 0.0;
+  for (final c in cornersAt) {
+    final inS = c.s - c.trimIn;
+    for (
+      var d = cursor + _tourSampleStep;
+      d < inS - 1e-3;
+      d += _tourSampleStep
+    ) {
+      add(pointOnLoop(d));
+    }
+    final pIn = pointOnLoop(inS);
+    final pOut = pointOnLoop(c.s + c.trimOut);
+    add(pIn);
+    final control = loop[c.index];
+    final approx = pIn.distanceTo(control) + control.distanceTo(pOut);
+    final bezierSteps = max(6, (approx / _tourSampleStep).ceil());
+    for (var i = 1; i <= bezierSteps; i++) {
+      final t = i / bezierSteps;
+      final u = 1 - t;
+      add(
+        Vector2(
+          u * u * pIn.x + 2 * u * t * control.x + t * t * pOut.x,
+          u * u * pIn.y + 2 * u * t * control.y + t * t * pOut.y,
+        ),
+      );
+    }
+    cursor = c.s + c.trimOut;
+  }
+  for (
+    var d = cursor + _tourSampleStep;
+    d < total - 1e-3;
+    d += _tourSampleStep
+  ) {
+    add(pointOnLoop(d));
+  }
+  return RingTourPath(out);
+}
+
 /// Normalises an along-lane coordinate into [0, lane.length).
 double normaliseLaneCoord(RoadLane lane, double along) {
   final len = lane.length;

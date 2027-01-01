@@ -23,8 +23,14 @@ class MiniMap extends StatelessWidget {
   final ValueListenable<RideMapGuide?>? rideGuide;
   final double width;
 
-  /// Cap for the painted map height (HUD default 104; fullscreen more).
+  /// Cap for the painted map height. The default matches the town's own
+  /// shape at the default width, so the map fills the panel instead of
+  /// sitting in a letterbox. The HUD passes a smaller cap on short screens.
   final double mapHeightMax;
+
+  /// When true, building names use their full text instead of initials.
+  /// The full-screen map turns this on so every name is readable.
+  final bool fullLabels;
 
   const MiniMap({
     super.key,
@@ -33,7 +39,8 @@ class MiniMap extends StatelessWidget {
     this.heading,
     this.rideGuide,
     this.width = 168,
-    this.mapHeightMax = 104,
+    this.mapHeightMax = 178,
+    this.fullLabels = false,
   });
 
   @override
@@ -51,10 +58,11 @@ class MiniMap extends StatelessWidget {
     return ValueListenableBuilder<MiniMapScene>(
       valueListenable: scene,
       builder: (context, sceneValue, _) {
-        final mapHeight = (width * sceneValue.height / sceneValue.width).clamp(
-          64.0,
-          mapHeightMax,
-        );
+        // Size the painted map from the panel's inner width, so the map
+        // fills the panel edge to edge and leaves no empty sides.
+        final innerWidth = width - 14;
+        final mapHeight = (innerWidth * sceneValue.height / sceneValue.width)
+            .clamp(64.0, mapHeightMax);
         return ListenableBuilder(
           listenable: positionAndHeading,
           builder: (context, _) => Container(
@@ -111,6 +119,7 @@ class MiniMap extends StatelessWidget {
                         position: position.value,
                         heading: headingListenable?.value,
                         rideGuide: guideListenable?.value,
+                        fullLabels: fullLabels,
                       ),
                       size: Size(width - 14, mapHeight),
                     ),
@@ -130,12 +139,14 @@ class MiniMapPainter extends CustomPainter {
   final Vector2 position;
   final double? heading;
   final RideMapGuide? rideGuide;
+  final bool fullLabels;
 
   MiniMapPainter({
     required this.scene,
     required this.position,
     this.heading,
     this.rideGuide,
+    this.fullLabels = false,
   });
 
   @override
@@ -157,6 +168,16 @@ class MiniMapPainter extends CustomPainter {
     );
 
     for (final block in scene.blocks) {
+      if (block.circleRadius != null) {
+        final paint = Paint()..color = block.color;
+        if (block.ringWidth != null) {
+          paint
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = block.ringWidth!;
+        }
+        canvas.drawCircle(block.rect.center, block.circleRadius!, paint);
+        continue;
+      }
       canvas.drawRect(
         block.isMarker
             ? Rect.fromCenter(
@@ -176,7 +197,13 @@ class MiniMapPainter extends CustomPainter {
       final label = block.label;
       if (label == null || label.isEmpty) continue;
       if (scene.isInterior) {
-        final painter = _interiorLabelPainter(label, block, scale, size);
+        final painter = _interiorLabelPainter(
+          label,
+          block,
+          scale,
+          size,
+          fullLabels: fullLabels,
+        );
         if (painter != null) {
           // Keep the label inside the map so a wide name never clips.
           final left = (block.rect.center.dx - painter.width / 2)
@@ -189,14 +216,15 @@ class MiniMapPainter extends CustomPainter {
         }
         continue;
       }
+      final text = fullLabels ? label : shortMapLabel(label);
       final cap = 8.5 / scale;
-      final probe = _labelPainter(label, cap);
+      final probe = _labelPainter(text, cap);
       final fit = [
         1.0,
         (block.rect.width * 0.92) / probe.width,
         (block.rect.height * 0.9) / probe.height,
       ].reduce((a, b) => a < b ? a : b);
-      final painter = fit < 1.0 ? _labelPainter(label, cap * fit) : probe;
+      final painter = fit < 1.0 ? _labelPainter(text, cap * fit) : probe;
       painter.paint(
         canvas,
         Offset(
@@ -335,7 +363,8 @@ class MiniMapPainter extends CustomPainter {
       oldDelegate.position != position ||
       oldDelegate.scene != scene ||
       oldDelegate.heading != heading ||
-      oldDelegate.rideGuide != rideGuide;
+      oldDelegate.rideGuide != rideGuide ||
+      oldDelegate.fullLabels != fullLabels;
 }
 
 /// Label painter for a room map inside a building. The text uses the same
@@ -347,8 +376,9 @@ TextPainter? _interiorLabelPainter(
   String label,
   MiniMapBlock block,
   double scale,
-  Size size,
-) {
+  Size size, {
+  bool fullLabels = false,
+}) {
   const basePx = 8.5;
   const minPx = 6.0;
   final isOverlay = block.color.a == 0;
@@ -373,7 +403,7 @@ TextPainter? _interiorLabelPainter(
 
   final full = fit(label, allowOmit: !isOverlay);
   if (full != null) return full;
-  if (isOverlay) return null;
+  if (isOverlay || fullLabels) return null;
   final short = shortMapLabel(label);
   if (short == label) return null;
   return fit(short, allowOmit: true);

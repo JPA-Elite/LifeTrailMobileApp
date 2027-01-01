@@ -1247,6 +1247,26 @@ void _paintTownShadows(Canvas canvas, _Frame f, TownWorld town) {
       alpha: 0.2,
     );
   }
+  // Centre fountain: soft shadow of the billboard screen and its post.
+  if (_inView(
+    f,
+    kFountainX,
+    kFountainY,
+    kFountainPlazaRadius + 120,
+    maxDistance: 2400,
+  )) {
+    _paintGroundEllipseShadow(
+      canvas,
+      f,
+      kFountainX,
+      kFountainY,
+      kFountainBillboardWidth * 0.62,
+      14,
+      dx: -24,
+      dy: -12,
+      alpha: 0.18,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3773,6 +3793,785 @@ void _addAmusementParkInterior(
         sortDepth: f.cam.depthOf(fx, rowY) - 0.2,
         bias: 0.24,
       );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Centre fountain plaza with the LIFETRAIL billboard
+// ---------------------------------------------------------------------------
+
+/// Painted ground of the landmark centre fountain: circular paving rings,
+/// radial joints, four compass paths and four curved flower beds.
+void _paintCenterFountainGround(Canvas canvas, _Frame f) {
+  const cx = kFountainX;
+  const cy = kFountainY;
+  _paintGroundEllipse(
+    canvas,
+    f,
+    cx,
+    cy,
+    kFountainPlazaRadius,
+    kFountainPlazaRadius,
+    const Color(0xFFD6C9AE),
+    z: 0.355,
+    segments: 40,
+  );
+  _paintGroundEllipse(
+    canvas,
+    f,
+    cx,
+    cy,
+    150,
+    150,
+    const Color(0xFFE3D8C0),
+    z: 0.36,
+    segments: 40,
+  );
+  _paintGroundEllipse(
+    canvas,
+    f,
+    cx,
+    cy,
+    124,
+    124,
+    const Color(0xFFD6C9AE),
+    z: 0.365,
+    segments: 40,
+  );
+  _paintGroundEllipse(
+    canvas,
+    f,
+    cx,
+    cy,
+    115,
+    115,
+    const Color(0xFFECE3CF),
+    z: 0.37,
+    segments: 40,
+  );
+  // Cardinal stone paths from the outer ring to the basin.
+  for (var i = 0; i < 4; i++) {
+    final a = i * math.pi / 2;
+    final dx = math.cos(a);
+    final dy = math.sin(a);
+    final px = -dy;
+    final py = dx;
+    _paintGroundPoly(
+      canvas,
+      f,
+      [
+        (cx + dx * 110 + px * 16, cy + dy * 110 + py * 16),
+        (
+          cx + dx * kFountainPlazaRadius + px * 19,
+          cy + dy * kFountainPlazaRadius + py * 19,
+        ),
+        (
+          cx + dx * kFountainPlazaRadius - px * 19,
+          cy + dy * kFountainPlazaRadius - py * 19,
+        ),
+        (cx + dx * 110 - px * 16, cy + dy * 110 - py * 16),
+      ],
+      const Color(0xFFEFE6D2),
+      z: 0.375,
+    );
+  }
+  // Radial paving joints around the walkway.
+  for (var i = 0; i < 24; i++) {
+    final a = i * 2 * math.pi / 24 + 0.07;
+    final dx = math.cos(a);
+    final dy = math.sin(a);
+    _paintGroundLine(
+      canvas,
+      f,
+      cx + dx * 117,
+      cy + dy * 117,
+      cx + dx * 158,
+      cy + dy * 158,
+      const Color(0xFFC2B08D),
+      widthWorld: 1.2,
+      z: 0.372,
+    );
+  }
+  // Four curved flower beds on the diagonals: soil rim, lawn, then blossoms.
+  for (var i = 0; i < 4; i++) {
+    final mid = math.pi / 4 + i * math.pi / 2;
+    const sweep = 0.66;
+    final start = mid - sweep / 2;
+    List<(double, double)> arc(double r) => [
+      for (var k = 0; k <= 10; k++)
+        (
+          cx + math.cos(start + sweep * k / 10) * r,
+          cy + math.sin(start + sweep * k / 10) * r,
+        ),
+    ];
+    _paintGroundPoly(
+      canvas,
+      f,
+      [...arc(144), ...arc(124).reversed],
+      const Color(0xFF8B6C49),
+      z: 0.38,
+    );
+    _paintGroundPoly(
+      canvas,
+      f,
+      [...arc(141), ...arc(127).reversed],
+      const Color(0xFF4F8B45),
+      z: 0.385,
+    );
+    _paintGroundPoly(
+      canvas,
+      f,
+      [...arc(138), ...arc(131).reversed],
+      const Color(0xFF63A65A),
+      z: 0.39,
+    );
+  }
+}
+
+/// Adds the 3D centre fountain: flower blossoms, benches, lamps, the stone
+/// basin with animated water and jets, the single-post stand and the
+/// LIFETRAIL billboard screen on both faces.
+void _addCenterFountain(List<_Item> items, _Frame f) {
+  const cx = kFountainX;
+  const cy = kFountainY;
+  const stone = Color(0xFFCFC5B2);
+  const stoneLight = Color(0xFFE9E1CF);
+  const water = Color(0xFF3F97C9);
+  final cam = f.cam;
+  final dist = math.sqrt(
+    (cx - cam.x) * (cx - cam.x) + (cy - cam.y) * (cy - cam.y),
+  );
+
+  // Blossoms along the four curved beds.
+  if (dist < 1200) {
+    final rnd = math.Random(1907);
+    const petals = [
+      Color(0xFFF06A8A),
+      Color(0xFFFFD34D),
+      Color(0xFFFFF6E8),
+      Color(0xFFC79EF0),
+      Color(0xFFFF9D4D),
+    ];
+    const bedR = 134.0;
+    const bedSweep = 0.66;
+    for (var i = 0; i < 4; i++) {
+      final mid = math.pi / 4 + i * math.pi / 2;
+      final start = mid - bedSweep / 2;
+      final n = dist < 700 ? 16 : 10;
+      for (var k = 0; k < n; k++) {
+        final a = start + bedSweep * (k + 0.5) / n;
+        final r = bedR + (rnd.nextDouble() - 0.5) * 12;
+        final c = petals[(k + i * 2) % petals.length];
+        _addSphere(
+          items,
+          f,
+          cx + math.cos(a) * r,
+          cy + math.sin(a) * r,
+          8 + rnd.nextDouble() * 4,
+          2.8 + rnd.nextDouble() * 1.2,
+          c,
+          bias: 0.2 + k * 0.002,
+          highlight: 0.6,
+          rim: _tone(c, -0.24),
+          minRadiusPx: 1.0,
+        );
+      }
+    }
+  }
+
+  // Benches on the outer ring at the diagonals, facing the fountain.
+  for (var i = 0; i < 4; i++) {
+    final a = math.pi / 4 + i * math.pi / 2;
+    final bx = cx + math.cos(a) * 151;
+    final by = cy + math.sin(a) * 151;
+    if (_inView(f, bx, by, 50, maxDistance: 1600)) {
+      _addLotBench(items, f, bx, by, -math.cos(a), -math.sin(a), width: 66);
+    }
+  }
+
+  // Plaza lamps between the paths and beds (a pinwheel, so the cardinal
+  // approaches to the fountain stay open).
+  for (var i = 0; i < 4; i++) {
+    final a = i * math.pi / 2 + 1.2566;
+    final lx = cx + math.cos(a) * 152;
+    final ly = cy + math.sin(a) * 152;
+    if (_inView(f, lx, ly, 40, maxDistance: 1500)) {
+      _addLotLamp(items, f, lx, ly, height: 128);
+    }
+  }
+
+  // Stone basin wall and rim.
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: kFountainBasinRadius,
+    z0: 0,
+    z1: 16,
+    color: stone,
+    topColor: stoneLight,
+    segments: 28,
+    bias: 0.02,
+  );
+
+  // Pool water with concentric tones and drifting ripples.
+  _addGroundDisc(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: kFountainWaterRadius,
+    z: 14.4,
+    color: const Color(0xFF2D7FB0),
+    segments: 28,
+    bias: 0.16,
+  );
+  _addGroundDisc(
+    items,
+    f,
+    cx: cx - 8,
+    cy: cy - 8,
+    radius: 78,
+    z: 14.7,
+    color: water,
+    segments: 24,
+    bias: 0.18,
+  );
+  _addGroundDisc(
+    items,
+    f,
+    cx: cx - 18,
+    cy: cy - 16,
+    radius: 48,
+    z: 15.0,
+    color: const Color(0xFF63B2DB).withValues(alpha: 0.75),
+    segments: 20,
+    bias: 0.2,
+  );
+  if (dist < 1400) {
+    for (var k = 0; k < 3; k++) {
+      final ph = (f.time * 0.20 + k / 3) % 1.0;
+      final rr = 34 + ph * 58;
+      final pts = <_P3>[
+        for (var i = 0; i <= 28; i++)
+          (
+            cx + math.cos(i * 2 * math.pi / 28) * rr,
+            cy + math.sin(i * 2 * math.pi / 28) * rr,
+            15.3,
+          ),
+      ];
+      _addPolyline3D(
+        items,
+        f,
+        pts,
+        color: const Color(0xFFFFFFFF).withValues(alpha: 0.34 * (1 - ph)),
+        widthWorld: 1.8,
+        minPx: 1,
+        maxPx: 3,
+        bias: 0.22,
+      );
+    }
+  }
+
+  // Ring of water jets: outer circle and inner circle, plus flying droplets.
+  if (dist < 1400) {
+    void jetRing(int count, double r0, double r1, double height) {
+      for (var i = 0; i < count; i++) {
+        final a = i * 2 * math.pi / count + 0.11;
+        final dx = math.cos(a);
+        final dy = math.sin(a);
+        final phase = 0.85 + 0.15 * math.sin(f.time * 2.6 + i * 0.7);
+        final pts = <_P3>[];
+        for (var s = 0; s <= 4; s++) {
+          final t = s / 4;
+          final r = r0 + (r1 - r0) * t;
+          final z = 16 + height * math.sin(t * math.pi) * phase;
+          pts.add((cx + dx * r, cy + dy * r, z));
+        }
+        _addPolyline3D(
+          items,
+          f,
+          pts,
+          color: const Color(0xFFD2EEFB).withValues(alpha: 0.7),
+          widthWorld: 1.6,
+          minPx: 1,
+          maxPx: 3,
+          bias: 0.34,
+        );
+        final ph = (f.time * 1.1 + i * 0.37) % 1.0;
+        final r = r0 + (r1 - r0) * ph;
+        final z = 16 + height * math.sin(ph * math.pi) + 1.5;
+        _addSphere(
+          items,
+          f,
+          cx + dx * r,
+          cy + dy * r,
+          z,
+          1.4,
+          const Color(0xFFD8F0FA),
+          bias: 0.36,
+          highlight: 0.9,
+          minRadiusPx: 0.4,
+        );
+      }
+    }
+
+    final near = dist < 800;
+    jetRing(near ? 24 : 12, 91, 87, 30);
+    jetRing(near ? 12 : 6, 54, 50, 20);
+  } else {
+    // Far away the jets read as one soft white mist over the pool.
+    _addGlow(
+      items,
+      f,
+      cx,
+      cy,
+      28,
+      84,
+      const Color(0xFFDFF3FC).withValues(alpha: 0.30),
+      bias: 0.3,
+    );
+  }
+  // Mist haze over the basin.
+  if (dist < 1200) {
+    _addGlow(
+      items,
+      f,
+      cx,
+      cy,
+      36,
+      92,
+      const Color(0xFFDFF3FC).withValues(alpha: 0.16),
+      bias: 0.32,
+    );
+  }
+
+  // Stone plinth and metal mounting base in the water.
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 31,
+    z0: 8,
+    z1: 26,
+    color: stone,
+    topColor: stoneLight,
+    segments: 22,
+    bias: 0.05,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 22,
+    z0: 26,
+    z1: 32,
+    color: _tone(stone, -0.08),
+    topColor: stoneLight,
+    segments: 18,
+    bias: 0.07,
+  );
+
+  // Tall single-post stand holding the screen above the fountain.
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 15,
+    radiusTop: 12,
+    z0: 32,
+    z1: 44,
+    color: const Color(0xFF6D7A87),
+    topColor: const Color(0xFF98A5B1),
+    segments: 16,
+    bias: 0.09,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 10.5,
+    radiusTop: 9,
+    z0: 44,
+    z1: kFountainBillboardBottom - 8,
+    color: const Color(0xFF8C99A6),
+    topColor: const Color(0xFFB7C2CC),
+    segments: 14,
+    bias: 0.11,
+  );
+  _addCylinder(
+    items,
+    f,
+    cx: cx,
+    cy: cy,
+    radius: 11,
+    radiusTop: 17,
+    z0: kFountainBillboardBottom - 8,
+    z1: kFountainBillboardBottom,
+    color: const Color(0xFF5F6C79),
+    topColor: const Color(0xFF93A0AC),
+    segments: 16,
+    bias: 0.13,
+  );
+  // Yoke beam under the screen.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromCenter(center: const Offset(cx, cy), width: 118, height: 10),
+    kFountainBillboardBottom - 4,
+    kFountainBillboardBottom + 2,
+    const Color(0xFF4C5A68),
+    topColor: const Color(0xFF7D8B99),
+    depthBias: 0.05,
+  );
+
+  // Slim brushed-metal housing for the screen.
+  _addRectBlock(
+    items,
+    f,
+    Rect.fromCenter(
+      center: const Offset(cx, cy),
+      width: kFountainBillboardWidth,
+      height: 10,
+    ),
+    kFountainBillboardBottom,
+    kFountainBillboardTop,
+    const Color(0xFF34424F),
+    topColor: const Color(0xFF4E5E6E),
+    cornice: const Color(0xFFB9C6D2),
+    corniceH: 3,
+    plinth: const Color(0xFF121A24),
+    plinthH: 3,
+    depthBias: 0.08,
+  );
+
+  // Screen faces (both sides) carrying the LIFETRAIL artwork.
+  const screenW = 148.0;
+  const screenH = 74.0;
+  final midZ = (kFountainBillboardBottom + kFountainBillboardTop) / 2;
+  final screenZ0 = midZ - screenH / 2;
+  final screenZ1 = midZ + screenH / 2;
+  final art = _billboardArt();
+  for (final side in const [1.0, -1.0]) {
+    final yFace = cy + side * 5.25;
+    final leftX = side > 0 ? cx - screenW / 2 : cx + screenW / 2;
+    final rightX = side > 0 ? cx + screenW / 2 : cx - screenW / 2;
+    final faceDepth = cam.depthOf(cx, yFace);
+    if (art != null) {
+      final vs = [
+        cam.toCam(leftX, yFace, screenZ1),
+        cam.toCam(rightX, yFace, screenZ1),
+        cam.toCam(rightX, yFace, screenZ0),
+        cam.toCam(leftX, yFace, screenZ0),
+      ];
+      _addTexturedQuad(
+        items,
+        f,
+        vs,
+        const [Offset(0, 0), Offset(1, 0), Offset(1, 1), Offset(0, 1)],
+        art,
+        depthBias: 0.6,
+        sortDepth: faceDepth - 0.05,
+      );
+    } else {
+      // Fallback without a texture: dark screen panel plus the wordmark.
+      _addWorldPoly(
+        items,
+        f,
+        [
+          (leftX, yFace, screenZ0),
+          (rightX, yFace, screenZ0),
+          (rightX, yFace, screenZ1),
+          (leftX, yFace, screenZ1),
+        ],
+        const Color(0xFF0B2444),
+        sortDepth: faceDepth - 0.05,
+        bias: 0.6,
+      );
+      _addSignText(
+        items,
+        f,
+        wx: cx,
+        wy: yFace,
+        wz: midZ,
+        wallDepth: faceDepth - 0.35,
+        text: 'LIFETRAIL',
+        width: screenW - 16,
+        height: 30,
+        color: Colors.white,
+        weight: FontWeight.w900,
+      );
+    }
+  }
+  // Screen glow at dusk and night.
+  if (f.lampsOn) {
+    _addGlow(
+      items,
+      f,
+      cx,
+      cy,
+      midZ,
+      112,
+      const Color(0xFF44D4FF).withValues(alpha: 0.20),
+      bias: 0.9,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Circular ring highway and central park ground (first-person view)
+// ---------------------------------------------------------------------------
+
+/// Paints one circular band (annulus) on the ground as small quads, so the
+/// ring highway, sidewalks and park promenades read correctly from eye level.
+void _paintRingBand(
+  Canvas canvas,
+  _Frame f,
+  double inner,
+  double outer,
+  Color color, {
+  double z = 0.30,
+  int segments = 96,
+  double maxDistance = 2600,
+}) {
+  for (var i = 0; i < segments; i++) {
+    final a0 = i * 2 * math.pi / segments;
+    final a1 = (i + 1) * 2 * math.pi / segments;
+    final am = (a0 + a1) * 0.5;
+    final midR = (inner + outer) * 0.5;
+    final mx = kFountainX + math.cos(am) * midR;
+    final my = kFountainY + math.sin(am) * midR;
+    final segLen = 2 * math.pi * outer / segments;
+    if (!_inView(
+      f,
+      mx,
+      my,
+      segLen * 0.65 + (outer - inner) * 0.5,
+      maxDistance: maxDistance,
+    )) {
+      continue;
+    }
+    final x0 = math.cos(a0);
+    final y0 = math.sin(a0);
+    final x1 = math.cos(a1);
+    final y1 = math.sin(a1);
+    _paintGroundPoly(
+      canvas,
+      f,
+      [
+        (kFountainX + x0 * inner, kFountainY + y0 * inner),
+        (kFountainX + x0 * outer, kFountainY + y0 * outer),
+        (kFountainX + x1 * outer, kFountainY + y1 * outer),
+        (kFountainX + x1 * inner, kFountainY + y1 * inner),
+      ],
+      color,
+      z: z,
+    );
+  }
+}
+
+/// Painted ground of the circular ring highway, its sidewalks and the park
+/// footpaths around the centre fountain.
+void _paintTownRingGround(Canvas canvas, _Frame f) {
+  const mown = Color(0x1A5F8A45);
+
+  // Soft mown-grass rings in the central park.
+  for (final r in const [215.0, 330.0]) {
+    _paintRingBand(canvas, f, r - 30, r + 30, mown, z: 0.285);
+  }
+
+  // Park promenades (two paved rings).
+  const pathColor = Color(0xFFDCD2BB);
+  const pathEdge = Color(0xFFB7AA8E);
+  for (final (r, w) in [
+    (kParkWalkInnerRadius, 44.0),
+    (kParkWalkOuterRadius, 48.0),
+  ]) {
+    _paintRingBand(canvas, f, r - w / 2, r + w / 2, pathColor, z: 0.295);
+    _paintRingBand(
+      canvas,
+      f,
+      r - w / 2 - 1.4,
+      r - w / 2 + 1.4,
+      pathEdge,
+      z: 0.296,
+      segments: 80,
+    );
+    _paintRingBand(
+      canvas,
+      f,
+      r + w / 2 - 1.4,
+      r + w / 2 + 1.4,
+      pathEdge,
+      z: 0.296,
+      segments: 80,
+    );
+  }
+
+  // Eight radial paths from the fountain plaza to the inner ring sidewalk.
+  const hw = kParkPathHalfWidth;
+  const r0 = kFountainPlazaRadius + 8.0;
+  const r1 = kParkRadius;
+  for (var i = 0; i < 8; i++) {
+    final a = i * math.pi / 4;
+    final ux = math.cos(a);
+    final uy = math.sin(a);
+    final nx = -uy;
+    final ny = ux;
+    final midR = (r0 + r1) * 0.5;
+    if (!_inView(
+      f,
+      kFountainX + ux * midR,
+      kFountainY + uy * midR,
+      (r1 - r0) * 0.5 + 30,
+      maxDistance: 2600,
+    )) {
+      continue;
+    }
+    _paintGroundPoly(
+      canvas,
+      f,
+      [
+        (kFountainX + ux * r0 + nx * hw, kFountainY + uy * r0 + ny * hw),
+        (kFountainX + ux * r1 + nx * hw, kFountainY + uy * r1 + ny * hw),
+        (kFountainX + ux * r1 - nx * hw, kFountainY + uy * r1 - ny * hw),
+        (kFountainX + ux * r0 - nx * hw, kFountainY + uy * r0 - ny * hw),
+      ],
+      pathColor,
+      z: 0.297,
+    );
+  }
+
+  // Ring sidewalks, one band inside the road and one band outside it.
+  const sidewalk = Color(0xFFC9C4B8);
+  _paintRingBand(canvas, f, kParkRadius, kRingInnerRadius, sidewalk, z: 0.30);
+  _paintRingBand(
+    canvas,
+    f,
+    kRingOuterRadius,
+    kRingOuterSidewalkRadius,
+    sidewalk,
+    z: 0.30,
+  );
+
+  // Ring asphalt.
+  _paintRingBand(
+    canvas,
+    f,
+    kRingInnerRadius,
+    kRingOuterRadius,
+    const Color(0xFF4A4A4A),
+    z: 0.305,
+  );
+
+  // Kerb lines and solid road shoulders.
+  for (final (r, color, w) in [
+    (kParkRadius, const Color(0xFF9C978C), 3.0),
+    (kRingInnerRadius, const Color(0xFFEDEDED), 5.0),
+    (kRingOuterRadius, const Color(0xFFEDEDED), 5.0),
+    (kRingOuterSidewalkRadius, const Color(0xFF9C978C), 3.0),
+  ]) {
+    _paintRingBand(
+      canvas,
+      f,
+      r - w / 2,
+      r + w / 2,
+      color,
+      z: 0.31,
+      segments: 80,
+    );
+  }
+
+  // Dashed centre line between the two ring lanes.
+  const dashCount = 96;
+  const centreR = kRingCenterRadius;
+  for (var i = 0; i < dashCount; i++) {
+    final a0 = i * 2 * math.pi / dashCount;
+    final a1 = (i + 0.55) * 2 * math.pi / dashCount;
+    final am = (a0 + a1) * 0.5;
+    if (!_inView(
+      f,
+      kFountainX + math.cos(am) * centreR,
+      kFountainY + math.sin(am) * centreR,
+      90,
+      maxDistance: 2600,
+    )) {
+      continue;
+    }
+    final x0 = math.cos(a0);
+    final y0 = math.sin(a0);
+    final x1 = math.cos(a1);
+    final y1 = math.sin(a1);
+    _paintGroundPoly(
+      canvas,
+      f,
+      [
+        (kFountainX + x0 * (centreR - 4), kFountainY + y0 * (centreR - 4)),
+        (kFountainX + x0 * (centreR + 4), kFountainY + y0 * (centreR + 4)),
+        (kFountainX + x1 * (centreR + 4), kFountainY + y1 * (centreR + 4)),
+        (kFountainX + x1 * (centreR - 4), kFountainY + y1 * (centreR - 4)),
+      ],
+      const Color(0xFFF2F2F2),
+      z: 0.315,
+    );
+  }
+}
+
+/// Straight roads that join the ring highway to the town grid. They follow
+/// the top-down backdrop: footpaths, asphalt, then dashed centre lines, all
+/// painted after the ring so each road opens the ring's kerb.
+void _paintRingConnectorsGround(Canvas canvas, _Frame f) {
+  void rect(Rect r, Color color, double z) {
+    final half = math.sqrt(r.width * r.width + r.height * r.height) * 0.5 + 20;
+    if (!_inView(f, r.center.dx, r.center.dy, half, maxDistance: 2600)) {
+      return;
+    }
+    _paintGroundPoly(canvas, f, _rectCorners(r), color, z: z);
+  }
+
+  for (final s in buildRingConnectorSidewalks()) {
+    rect(Rect.fromLTWH(s.x, s.y, s.w, s.h), Color(s.color), 0.32);
+  }
+  final roads = buildRingConnectorRoads();
+  for (final r in roads) {
+    rect(r, const Color(0xFF4A4A4A), 0.322);
+  }
+
+  // Dashed centre lines, matching the top-down map.
+  const dash = Color(0xFFF2F2F2);
+  const dashLength = 90.0;
+  const gap = 70.0;
+  for (final r in roads) {
+    if (r.height > r.width) {
+      for (
+        var y = r.top + 40;
+        y + dashLength <= r.bottom;
+        y += dashLength + gap
+      ) {
+        if (centerDistance(r.center.dx, y + dashLength / 2) <
+            kRingOuterSidewalkRadius) {
+          continue;
+        }
+        rect(Rect.fromLTWH(r.center.dx - 4, y, 8, dashLength), dash, 0.325);
+      }
+    } else {
+      for (
+        var x = r.left + 40;
+        x + dashLength <= r.right;
+        x += dashLength + gap
+      ) {
+        if (centerDistance(x + dashLength / 2, r.center.dy) <
+            kRingOuterSidewalkRadius) {
+          continue;
+        }
+        rect(Rect.fromLTWH(x, r.center.dy - 4, dashLength, 8), dash, 0.325);
+      }
     }
   }
 }

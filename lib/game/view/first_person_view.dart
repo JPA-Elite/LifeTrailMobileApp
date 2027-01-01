@@ -11,6 +11,7 @@ import '../player/stick_figure.dart';
 import '../systems/transport_system.dart';
 import '../weather.dart';
 import '../world/entrance_gate.dart';
+import '../world/fountain_plaza.dart';
 import '../world/helper_npc.dart';
 import '../world/interior_data.dart';
 import '../world/interior_theme.dart';
@@ -1359,6 +1360,29 @@ _AssetImage? _assetImage(String path) {
         });
   }
   return null;
+}
+
+/// LIFETRAIL billboard face, baked once from the shared design into a
+/// texture image so the first-person screen maps it in true perspective.
+_AssetImage? _billboardArtImage;
+
+_AssetImage? _billboardArt() {
+  final cached = _billboardArtImage;
+  if (cached != null) return cached;
+  try {
+    final recorder = ui.PictureRecorder();
+    paintLifeTrailBillboard(Canvas(recorder));
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(kBillboardArtWidth, kBillboardArtHeight);
+    picture.dispose();
+    return _billboardArtImage = _AssetImage(
+      image,
+      kBillboardArtWidth.toDouble(),
+      kBillboardArtHeight.toDouble(),
+    );
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Clips a camera-space polygon (with matching image UVs) against the near
@@ -2894,6 +2918,18 @@ void _renderTown(
   }
 
   _paintGroundLayers(canvas, f, _townGround);
+  // New central circular space: park footpaths, ring highway and sides.
+  if (_inView(
+    f,
+    kFountainX,
+    kFountainY,
+    kRingOuterSidewalkRadius + 80,
+    maxDistance: 2600,
+  )) {
+    _paintTownRingGround(canvas, f);
+  }
+  // Roads that join the ring highway to the town grid.
+  _paintRingConnectorsGround(canvas, f);
 
   // Flat painted ground covers for the open-air lots (park, plaza, beach,
   // fishing area, amusement park).
@@ -2914,6 +2950,17 @@ void _renderTown(
     }
   }
 
+  // Landmark centre fountain plaza at the heart of the town.
+  if (_inView(
+    f,
+    kFountainX,
+    kFountainY,
+    kFountainPlazaRadius + 70,
+    maxDistance: 2400,
+  )) {
+    _paintCenterFountainGround(canvas, f);
+  }
+
   // Soft contact/cast shadows sit on the ground beneath every solid thing.
   _paintTownShadows(canvas, f, town);
 
@@ -2931,6 +2978,15 @@ void _renderTown(
     } else {
       _addBuilding(items, f, b);
     }
+  }
+  if (_inView(
+    f,
+    kFountainX,
+    kFountainY,
+    kFountainPlazaRadius + 150,
+    maxDistance: 2400,
+  )) {
+    _addCenterFountain(items, f);
   }
   for (final g in town.gates) {
     _addGate(items, f, g);

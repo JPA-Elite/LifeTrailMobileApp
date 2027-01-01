@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../models/location_dialogue.dart';
@@ -12,11 +13,18 @@ class MiniMapBlock {
   final bool isMarker;
   final String? label;
 
+  /// When set, the block is drawn as a filled circle of this radius around
+  /// [rect]'s centre; with [ringWidth] it becomes a stroked ring instead.
+  final double? circleRadius;
+  final double? ringWidth;
+
   const MiniMapBlock(
     this.rect,
     this.color, {
     this.isMarker = false,
     this.label,
+    this.circleRadius,
+    this.ringWidth,
   });
 
   factory MiniMapBlock.at(double x, double y, double size, Color color) =>
@@ -50,27 +58,75 @@ class MiniMapScene {
 
   /// The town: highways, sidewalks and every building with its doorway.
   factory MiniMapScene.town() {
+    const centre = Offset(kFountainX, kFountainY);
     final blocks = <MiniMapBlock>[
       for (final strip in buildTownRoads())
         MiniMapBlock(
           Rect.fromLTWH(strip.x, strip.y, strip.w, strip.h),
           Color(strip.color),
         ),
-      for (final d in buildTownDecorations())
-        if (d.kind == 'tree')
-          MiniMapBlock(
-            Rect.fromCenter(
-              center: Offset(d.x, d.y - d.size * 0.28),
-              width: d.size * 0.8,
-              height: d.size * 0.8,
+      // New central circular space: park footpaths, ring highway and sides.
+      for (final r in const [kParkWalkInnerRadius, kParkWalkOuterRadius])
+        MiniMapBlock(
+          Rect.fromCircle(center: centre, radius: r),
+          const Color(0xFFDCD2BB),
+          circleRadius: r,
+          ringWidth: 34,
+        ),
+      for (var i = 0; i < 8; i++)
+        MiniMapBlock(
+          Rect.fromCircle(
+            center: Offset(
+              kFountainX +
+                  math.cos(i * math.pi / 4) *
+                      ((kFountainPlazaRadius + kParkRadius) / 2),
+              kFountainY +
+                  math.sin(i * math.pi / 4) *
+                      ((kFountainPlazaRadius + kParkRadius) / 2),
             ),
-            const Color(0xFF3F7D3A),
+            radius: 12,
           ),
+          const Color(0xFFDCD2BB),
+          circleRadius: 12,
+        ),
+      for (final (outer, inner, color) in [
+        (kRingOuterSidewalkRadius, kParkRadius, const Color(0xFFC9C4B8)),
+        (kRingOuterRadius, kRingInnerRadius, const Color(0xFF4A4A4A)),
+      ])
+        MiniMapBlock(
+          Rect.fromCircle(center: centre, radius: (outer + inner) / 2),
+          color,
+          circleRadius: (outer + inner) / 2,
+          ringWidth: outer - inner,
+        ),
+      // Connector roads that join the ring highway to the town grid. Drawn
+      // after the ring so their asphalt opens the ring at each junction.
+      for (final s in buildRingConnectorSidewalks())
+        MiniMapBlock(Rect.fromLTWH(s.x, s.y, s.w, s.h), Color(s.color)),
+      for (final r in buildRingConnectorRoads())
+        MiniMapBlock(r, const Color(0xFF4A4A4A)),
+      // Centre fountain: paved disc with blue water in the middle.
+      MiniMapBlock(
+        Rect.fromCenter(
+          center: centre,
+          width: kFountainPlazaRadius * 1.9,
+          height: kFountainPlazaRadius * 1.9,
+        ),
+        const Color(0xFFE4D8BF),
+      ),
+      MiniMapBlock(
+        Rect.fromCenter(
+          center: centre,
+          width: kFountainBasinRadius * 1.8,
+          height: kFountainBasinRadius * 1.8,
+        ),
+        const Color(0xFF3E97C9),
+      ),
       for (final LocationModel l in buildTownLocations())
         MiniMapBlock(
           Rect.fromLTWH(l.x, l.y, l.w, l.h),
           Color(l.color),
-          label: shortMapLabel(l.name),
+          label: l.name,
         ),
       for (final LocationModel l in buildTownLocations())
         MiniMapBlock.at(l.doorX, l.doorY, 70, const Color(0xFFFFF3D6)),

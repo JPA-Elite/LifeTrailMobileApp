@@ -603,9 +603,10 @@ void main() {
           isFalse,
           reason: '$id door should face the highway below (band 4)',
         );
-        // Door sits below H3 and above H4.
-        expect(b.doorPosition.y, greaterThan(1750));
-        expect(b.doorPosition.y, lessThan(2190));
+        // Door sits below H3 and above H4 (both moved down with the new
+        // central circular space).
+        expect(b.doorPosition.y, greaterThan(kHighwayTops[2] + kHighwayHeight));
+        expect(b.doorPosition.y, lessThan(kHighwayTops[3]));
       }
     });
 
@@ -625,8 +626,8 @@ void main() {
         final door = town.buildings
             .firstWhere((e) => e.location.id == id)
             .doorPosition;
-        expect(door.y, greaterThan(1750));
-        expect(door.y, lessThan(2190));
+        expect(door.y, greaterThan(kHighwayTops[2] + kHighwayHeight));
+        expect(door.y, lessThan(kHighwayTops[3]));
       }
     });
 

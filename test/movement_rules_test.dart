@@ -86,9 +86,10 @@ void main() {
     final points = <int>[];
     final game = await _readyGame(tester, onExertion: points.add);
     final hero = game.player!;
-
+    // The player starts on the west doorstep of Home; walk west, away from
+    // the door, so the walk never triggers automatic entry.
     hero.running = false;
-    hero.moveInput = Vector2(1, 0);
+    hero.moveInput = Vector2(-1, 0);
     // 61 seconds of walking at the clamped 50 ms tick.
     for (var i = 0; i < 1220; i++) {
       game.update(0.05);

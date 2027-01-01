@@ -6,6 +6,7 @@ import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import 'feet_collision.dart';
 import 'entrance_gate.dart';
+import 'fountain_plaza.dart';
 import 'interactable.dart';
 import 'life_world.dart';
 import 'map_data.dart';
@@ -26,6 +27,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
   late final List<EntranceGate> gates;
   late final List<StreetProp> streetProps;
   late final List<TrashBinProp> trashBins;
+
+  /// Landmark fountain with the LIFETRAIL billboard in the new central space.
+  late final CenterFountainProp centerFountain;
   final List<Pedestrian> pedestrians = [];
 
   /// Short per-walker pause before a stand-off retarget is allowed again.
@@ -84,6 +88,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
   void setNight(bool night) {
     if (isNight == night) return;
     isNight = night;
+    centerFountain.night = night;
     for (final walker in pedestrians) {
       walker.setNight(night);
     }
@@ -133,6 +138,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
         .where((d) => d.kind == 'trashbin')
         .map((d) => TrashBinProp(decoration: d))
         .toList();
+    centerFountain = CenterFountainProp();
   }
 
   @override
@@ -188,6 +194,19 @@ class TownWorld extends LifeWorld implements TrafficHost {
         );
       }
     }
+    // Landmark centre fountain: the top-down prop sits under the buildings
+    // and the player, and stacked collision boxes keep feet out of the round
+    // basin while the paved ring, flower beds and benches stay walkable.
+    add(centerFountain);
+    for (final r in centerFountainSolidRects()) {
+      _solids.add(
+        RectangleComponent(
+          position: Vector2(r.left, r.top),
+          size: Vector2(r.width, r.height),
+        ),
+      );
+    }
+
     // Each building has a closed metal-bar entrance gate; the barred leaves
     // are collision when shut, and the short side railings stop anyone from
     // slipping around into the doorway court.
@@ -209,7 +228,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
     // Standalone cash machine in band 4, on the grass between the bank
     // (ends x1240) and the police station (starts x2120).
-    final atm = AtmProp(at: Vector2(1650, 1960));
+    final atm = AtmProp(at: Vector2(1650, 1960 + kCenterSpaceShift));
     _solids.add(atm);
     add(atm);
     _loadAtmSprite(atm);
@@ -661,6 +680,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final left in kVerticalStreetLefts) {
       if (x > left - 2 && x < left + kCrossStreetWidth + 2) return true;
     }
+    if (isOnRingAsphalt(x, y, margin: 2)) return true;
     return false;
   }
 
@@ -974,6 +994,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     VehicleComponent? best;
     var bestAhead = 560.0;
     for (final v in [...vehicles, ...crossVehicles]) {
+      if (v is RingVehicle) continue;
       if (!v.isPassengerVehicle) continue;
       if (v.isRouted ||
           v.transportActive ||
@@ -1887,6 +1908,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final s in signals) {
       add(s);
     }
+    _spawnRingTraffic();
     for (final v in vehicles) {
       add(v);
     }
@@ -1896,6 +1918,74 @@ class TownWorld extends LifeWorld implements TrafficHost {
       ..addAll(_solids)
       ..addAll(vehicles)
       ..addAll(crossVehicles);
+  }
+
+  /// A few vehicles cruising the circular ring highway around the central
+  /// park: three on each lane, spread so they never start piled together.
+  void _spawnRingTraffic() {
+    const specs = [
+      (
+        lane: 0,
+        along: 0.06,
+        kind: VehicleKind.car,
+        color: Color(0xFFCC4125),
+        speed: 168.0,
+        tour: RingTourKind.topRight,
+      ),
+      (
+        lane: 0,
+        along: 0.38,
+        kind: VehicleKind.bus,
+        color: Color(0xFFF5BF18),
+        speed: 132.0,
+        tour: null,
+      ),
+      (
+        lane: 0,
+        along: 0.70,
+        kind: VehicleKind.bicycle,
+        color: Color(0xFFE69138),
+        speed: 96.0,
+        tour: RingTourKind.bottomLeft,
+      ),
+      (
+        lane: 1,
+        along: 0.20,
+        kind: VehicleKind.car,
+        color: Color(0xFF4A86E8),
+        speed: 182.0,
+        tour: RingTourKind.bottomRight,
+      ),
+      (
+        lane: 1,
+        along: 0.52,
+        kind: VehicleKind.van,
+        color: Color(0xFF7FD8C8),
+        speed: 148.0,
+        tour: null,
+      ),
+      (
+        lane: 1,
+        along: 0.83,
+        kind: VehicleKind.car,
+        color: Color(0xFFFFD966),
+        speed: 176.0,
+        tour: null,
+      ),
+    ];
+    for (final spec in specs) {
+      vehicles.add(
+        RingVehicle(
+          host: this,
+          kind: spec.kind,
+          lane: spec.lane,
+          along: kRingCircumference * spec.along,
+          cruiseSpeed: spec.speed,
+          color: spec.color,
+          tour: spec.tour,
+        ),
+      );
+    }
   }
 
   /// Sparse north-south traffic: a car each way on both vertical streets.
@@ -2027,7 +2117,8 @@ class TownBackdrop extends PositionComponent {
       if (!d.solid &&
           d.kind != 'flowers' &&
           !decorationOnRoad(d.y, margin: 24) &&
-          !isOnAnyAsphalt(d.x, d.y))
+          !isOnAnyAsphalt(d.x, d.y) &&
+          !inCentralSpace(d.x, d.y, margin: 30))
         d,
   ];
 
@@ -2148,6 +2239,11 @@ class TownBackdrop extends PositionComponent {
       );
     }
 
+    // New central circular space: park footpaths, ring highway and sidewalks.
+    paintTownRingTop(canvas);
+    // Roads that join the ring highway to the town grid.
+    paintRingConnectorsTop(canvas);
+
     _paintLaneMarkings(canvas);
     _paintGroundDetails(canvas);
     _paintSoftPlanting(canvas);
@@ -2217,6 +2313,7 @@ class TownBackdrop extends PositionComponent {
     }
     if (isOnAnyAsphalt(x, y)) return false;
     if (decorationOnRoad(y, margin: 18)) return false;
+    if (inCentralSpace(x, y, margin: 30)) return false;
     for (final lot in lots) {
       final rect = Rect.fromLTWH(lot.x, lot.y, lot.w, lot.h).inflate(6);
       if (rect.contains(Offset(x, y))) return false;
@@ -2441,6 +2538,7 @@ class TownBackdrop extends PositionComponent {
     for (final d in _planting) {
       if (decorationOnRoad(d.y, margin: 24)) continue;
       if (isOnAnyAsphalt(d.x, d.y)) continue;
+      if (inCentralSpace(d.x, d.y, margin: 30)) continue;
       switch (d.kind) {
         case 'bush':
           canvas.drawCircle(
@@ -2472,6 +2570,39 @@ class TownBackdrop extends PositionComponent {
           break;
       }
     }
+  }
+}
+
+/// Top-down landmark at the middle of town: the circular fountain plaza with
+/// its animated water jets and the LIFETRAIL billboard on a single post. The
+/// first-person view draws the same plaza in 3D.
+class CenterFountainProp extends PositionComponent {
+  CenterFountainProp()
+    : super(
+        position: Vector2(kFountainX, kFountainY),
+        size: Vector2(kFountainPlazaRadius * 2, kFountainPlazaRadius * 2),
+        anchor: Anchor.center,
+        priority: 5,
+      );
+
+  double _time = 0;
+
+  /// True at night: the billboard halo and plaza lamps glow.
+  bool night = false;
+
+  @override
+  void update(double dt) {
+    _time += dt;
+  }
+
+  @override
+  void render(Canvas canvas) {
+    paintCenterFountainTop(
+      canvas,
+      Offset(size.x / 2, size.y / 2),
+      _time,
+      night: night,
+    );
   }
 }
 

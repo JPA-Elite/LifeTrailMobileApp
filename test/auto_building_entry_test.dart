@@ -86,12 +86,12 @@ void main() {
     await _pumpFrames(tester, 70);
     expect(home.entranceGate!.allowsEntry, isTrue);
 
-    // Push the joystick up: toward the home door (top view, north = up).
+    // Push the joystick right (east): toward the home door on its west wall.
     const joystick = Offset(24 + 64.0, 360 - 24 - 64.0);
     final gesture = await tester.startGesture(joystick);
     await tester.pump(const Duration(milliseconds: 16));
     for (var i = 0; i < 8; i++) {
-      await gesture.moveBy(const Offset(0, -8));
+      await gesture.moveBy(const Offset(8, 0));
       await tester.pump(const Duration(milliseconds: 16));
     }
     for (var i = 0; i < 150 && !game.isInsideBuilding; i++) {
@@ -125,7 +125,7 @@ void main() {
     final gesture = await tester.startGesture(joystick);
     await tester.pump(const Duration(milliseconds: 16));
     for (var i = 0; i < 8; i++) {
-      await gesture.moveBy(const Offset(0, -8));
+      await gesture.moveBy(const Offset(8, 0));
       await tester.pump(const Duration(milliseconds: 16));
     }
     await _pumpFrames(tester, 60);
@@ -180,7 +180,7 @@ void main() {
     final gesture = await tester.startGesture(joystick);
     await tester.pump(const Duration(milliseconds: 16));
     for (var i = 0; i < 8; i++) {
-      await gesture.moveBy(const Offset(8, 0));
+      await gesture.moveBy(const Offset(0, -8));
       await tester.pump(const Duration(milliseconds: 16));
     }
     await _pumpFrames(tester, 80);
