@@ -13,6 +13,10 @@ class MiniMapBlock {
   final bool isMarker;
   final String? label;
 
+  /// Shorter name for the small HUD map when [label] would turn into
+  /// initials (for example "Billboard Fountain" -> "Fountain").
+  final String? shortLabel;
+
   /// When set, the block is drawn as a filled circle of this radius around
   /// [rect]'s centre; with [ringWidth] it becomes a stroked ring instead.
   final double? circleRadius;
@@ -23,6 +27,7 @@ class MiniMapBlock {
     this.color, {
     this.isMarker = false,
     this.label,
+    this.shortLabel,
     this.circleRadius,
     this.ringWidth,
   });
@@ -121,6 +126,15 @@ class MiniMapScene {
           height: kFountainBasinRadius * 1.8,
         ),
         const Color(0xFF3E97C9),
+      ),
+      // Tag label for the billboard fountain landmark. The block is clear
+      // (its colour has no alpha) and only carries the name, in a box wide
+      // enough to read on the HUD minimap and the full-screen map.
+      MiniMapBlock(
+        Rect.fromCenter(center: centre, width: 1100, height: 220),
+        const Color(0x00000000),
+        label: kBillboardFountainName,
+        shortLabel: 'Fountain',
       ),
       for (final LocationModel l in buildTownLocations())
         MiniMapBlock(

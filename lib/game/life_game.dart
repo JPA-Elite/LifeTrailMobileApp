@@ -2044,7 +2044,9 @@ class LifeGame extends FlameGame {
     // enter doors, hail vehicles or take crash damage.
     if (_emergencyLocked) {
       if (world is TownWorld) {
-        world.playerPosition = hero.position;
+        // A seated passenger is inside a vehicle, so traffic must not treat
+        // them as a person standing on the road.
+        world.playerPosition = hero.hidden ? null : hero.position;
         world.updateEntranceGates(dt, hero.position);
         // Seated in the emergency ambulance: the hero rides with it, and the
         // map keeps tracking the vehicle all the way to the Hospital stop.
@@ -2082,7 +2084,9 @@ class LifeGame extends FlameGame {
         _hailedVehicle != null &&
         (hero.hidden || _ridePhase == RidePhase.riding)) {
       _updateRideSeated(hero, world, dt);
-      world.playerPosition = hero.position;
+      // A seated passenger is inside a vehicle, so traffic must not treat
+      // them as a person standing on the road.
+      world.playerPosition = hero.hidden ? null : hero.position;
       world.updateEntranceGates(dt, hero.position);
       _updateHailAvailability(hero, world);
       // While seated inside, the vehicle is the player's effective position
@@ -2415,8 +2419,7 @@ class LifeGame extends FlameGame {
       size.width / 2 + (playerPos.x - cam.x) * zoom,
       size.height / 2 + (playerPos.y - cam.y) * zoom,
     );
-    final length = min(size.width, size.height) * 0.72 *
-        (0.9 + 0.1 * amount);
+    final length = min(size.width, size.height) * 0.72 * (0.9 + 0.1 * amount);
     // Beam direction in screen space. yaw 0 = up, +pi/2 = right.
     final beamAngle = facingYaw - pi / 2;
     const halfAngle = 0.52;
@@ -2523,23 +2526,14 @@ class LifeGame extends FlameGame {
       } else {
         // Night darkening layer with the flashlight pool cut out, so the
         // real scene stays bright near the player and dark farther away.
-        final full = Rect.fromLTWH(
-          0,
-          0,
-          nightSize.width,
-          nightSize.height,
-        );
+        final full = Rect.fromLTWH(0, 0, nightSize.width, nightSize.height);
         canvas.saveLayer(full, Paint());
         canvas.drawRect(
           full,
           Paint()..color = dayNightTint.withValues(alpha: nightAlpha),
         );
         if (firstPerson) {
-          _firstPersonView.paintFlashlightCutout(
-            canvas,
-            nightSize,
-            flash,
-          );
+          _firstPersonView.paintFlashlightCutout(canvas, nightSize, flash);
         } else {
           _paintTopViewFlashlightCutout(
             canvas,

@@ -20,6 +20,10 @@ const double kWorldHeight = 3000 + kCenterSpaceShift;
 const double kFountainX = kWorldWidth / 2;
 const double kFountainY = kWorldHeight / 2;
 
+/// Rider destination id and map tag for the billboard fountain landmark.
+const String kBillboardFountainId = 'billboard_fountain';
+const String kBillboardFountainName = 'Billboard Fountain';
+
 /// Radius of the circular paved plaza around the fountain.
 const double kFountainPlazaRadius = 160;
 
@@ -31,6 +35,14 @@ const double kFountainWaterRadius = 96;
 const double kFountainBillboardWidth = 160;
 const double kFountainBillboardBottom = 104;
 const double kFountainBillboardTop = 192;
+
+/// Distance from the town centre to the vehicle stop point on the south park
+/// drive. The vehicle parks there with its nose inside the fountain plaza.
+const double kFountainStopOffset = kFountainBasinRadius + 104;
+
+/// Distance from the town centre to the rider drop-off point inside the
+/// fountain plaza, clear of the basin wall on every side.
+const double kFountainExitOffset = kFountainBasinRadius + 30;
 
 /// True when (x, y) is within [margin] of the fountain plaza paving.
 bool inFountainPlaza(double x, double y, {double margin = 0}) {

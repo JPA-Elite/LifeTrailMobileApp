@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifetrail/game/life_game.dart';
 import 'package:lifetrail/game/systems/transport_system.dart';
 import 'package:lifetrail/game/world/map_data.dart';
+import 'package:lifetrail/game/world/road_route.dart';
 import 'package:lifetrail/game/world/town_world.dart';
 import 'package:lifetrail/game/world/vehicle.dart';
 import 'package:lifetrail/models/location_dialogue.dart';
@@ -405,10 +406,10 @@ void main() {
       town.vehicles.add(bus);
       final offer = town.buildRideOffer(bus)!;
       final locations = buildTownLocations();
-      expect(
-        offer.destinations.map((d) => d.id).toSet(),
-        locations.map((l) => l.id).toSet(),
-      );
+      expect(offer.destinations.map((d) => d.id).toSet(), {
+        ...locations.map((l) => l.id),
+        kBillboardFountainId,
+      });
       final names = <String>{};
       for (final loc in locations) {
         final d = offer.destinations.firstWhere((d) => d.id == loc.id);
@@ -420,6 +421,25 @@ void main() {
         names.add(d.name);
       }
       expect(names.length, locations.length, reason: 'no duplicate labels');
+
+      // The billboard fountain is a real, bookable destination too.
+      final fountain = offer.destinations.firstWhere(
+        (d) => d.id == kBillboardFountainId,
+      );
+      expect(fountain.name, kBillboardFountainName);
+      expect(fountain.reachable, isTrue);
+      expect(fountain.distance, greaterThan(0));
+      expect(fountain.route, isNotNull);
+      // The drop-off is inside the fountain plaza, right beside the basin.
+      expect(
+        fountain.exitPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        inInclusiveRange(kFountainBasinRadius, kFountainPlazaRadius),
+      );
+      // The vehicle stops at the fountain itself, not on a far kerb.
+      expect(
+        fountain.route!.endPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        closeTo(kFountainStopOffset, 0.5),
+      );
 
       // Nearby and far trips use the same distance-based fare rules.
       final nearest = offer.destinations.first;
@@ -494,10 +514,18 @@ void main() {
               r.path.first.distanceTo(r.startLane.pointAt(x)),
               lessThan(0.5),
             );
-            expect(
-              r.path.last.distanceTo(r.endLane.pointAt(r.endAlong)),
-              lessThan(0.5),
-            );
+            if (d.id == kBillboardFountainId) {
+              // The fountain route ends inside the plaza, off the road lanes.
+              expect(
+                r.endPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+                closeTo(kFountainStopOffset, 0.5),
+              );
+            } else {
+              expect(
+                r.path.last.distanceTo(r.endLane.pointAt(r.endAlong)),
+                lessThan(0.5),
+              );
+            }
             for (final p in r.path) {
               expect(p.x, inInclusiveRange(0, kWorldWidth));
               expect(p.y, inInclusiveRange(0, kWorldHeight));
@@ -1845,5 +1873,430 @@ void main() {
       expect(stops, 1);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('ring hailing and fountain rides', () {
+    test('a ring bus can be hailed beside the fountain and rides to it', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      final bus = RingVehicle(
+        host: town,
+        kind: VehicleKind.bus,
+        lane: 0,
+        along: 700,
+        cruiseSpeed: 130,
+        color: Colors.amber,
+      );
+      town.vehicles.add(bus);
+      // Player on the inner ring sidewalk beside the park, near the fountain.
+      final from = Vector2(kFountainX - 150, kFountainY + 340);
+      expect(town.hasHailableVehicle(from), isTrue);
+      expect(town.beginHail(from), same(bus));
+      for (var i = 0; i < 2000 && !bus.transportHolding; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.transportHolding, isTrue);
+      expect(bus.transportActive, isFalse);
+      expect(bus.speed, 0);
+      // It stops on its own ring lane beside the player.
+      final stopPoint = town.vehicleLanePoint(bus, bus.along);
+      expect(bus.position.distanceTo(stopPoint), lessThan(2));
+      expect(
+        centerDistance(bus.position.x, bus.position.y),
+        closeTo(bus.laneRadius, 1),
+      );
+      final kerb = town.boardingPointFor(bus, atAlong: bus.transportStopAt);
+      expect(
+        centerDistance(kerb.x, kerb.y),
+        inInclusiveRange(kParkRadius, kRingInnerRadius),
+      );
+
+      final offer = town.buildRideOffer(bus)!;
+      expect(offer.vehicleName, 'School Bus');
+      expect(offer.pickupName, startsWith('Roadside'));
+      // Every town place is still bookable from the ring.
+      expect(offer.destinations.length, buildTownLocations().length + 1);
+      final fountain = offer.destinations.firstWhere(
+        (d) => d.id == kBillboardFountainId,
+      );
+      expect(fountain.reachable, isTrue);
+      expect(
+        fountain.exitPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        inInclusiveRange(kFountainBasinRadius, kFountainPlazaRadius),
+      );
+      final route = fountain.route!;
+      expect(route.path.first.distanceTo(bus.position), lessThan(0.5));
+      expect(
+        route.endPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        closeTo(kFountainStopOffset, 0.5),
+      );
+      expect(route.endPoint.distanceTo(fountain.exitPoint), lessThan(160));
+      // The fountain is a short ring hop plus the drive in.
+      expect(fountain.distance, lessThan(1200));
+
+      // The ride drives the bus to the fountain inside the plaza.
+      bus.startTransportRoute(route);
+      for (var i = 0; i < 8000 && !bus.transportHolding; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.transportHolding, isTrue);
+      expect(bus.position.distanceTo(route.endPoint), lessThan(2));
+      // Releasing it sends the ring bus back to its ring lane.
+      town.releaseTransportVehicle(bus);
+      expect(bus.isRouted, isTrue);
+      for (var i = 0; i < 8000 && (bus.isRouted || bus.transportHolding); i++) {
+        bus.update(0.05);
+      }
+      expect(bus.isRouted, isFalse);
+      expect(
+        (centerDistance(bus.position.x, bus.position.y) - bus.laneRadius).abs(),
+        lessThan(20),
+      );
+      bus.update(0.2);
+      expect(bus.speed, greaterThan(0));
+    });
+
+    test('a ring van answers a hail from the outer sidewalk', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      final van = RingVehicle(
+        host: town,
+        kind: VehicleKind.van,
+        lane: 1,
+        along: 700,
+        cruiseSpeed: 150,
+        color: const Color(0xFF7FD8C8),
+      );
+      town.vehicles.add(van);
+      // Player on the outer ring sidewalk, ahead of the van.
+      final kerb = ringPointAt(kRingOuterSidewalkRadius - 14, 900);
+      final from = Vector2(kerb.dx, kerb.dy);
+      expect(centerDistance(from.x, from.y), greaterThan(kRingOuterRadius));
+      expect(town.findHailableVehicle(from), same(van));
+      expect(town.beginHail(from), same(van));
+      for (var i = 0; i < 2000 && !van.transportHolding; i++) {
+        van.update(0.05);
+      }
+      expect(van.transportHolding, isTrue);
+      final offer = town.buildRideOffer(van)!;
+      expect(offer.vehicleName, 'Shuttle Van');
+      final fountain = offer.destinations.firstWhere(
+        (d) => d.id == kBillboardFountainId,
+      );
+      expect(
+        fountain.route!.endPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        closeTo(kFountainStopOffset, 0.5),
+      );
+    });
+
+    test('a town bus drives to the fountain stop inside the plaza', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      final bus = _bus(town, x: 1600);
+      town.vehicles.add(bus);
+      final offer = town.buildRideOffer(bus)!;
+      final fountain = offer.destinations.firstWhere(
+        (d) => d.id == kBillboardFountainId,
+      );
+      final route = fountain.route!;
+      expect(route.path.first.distanceTo(bus.position), lessThan(0.5));
+      expect(
+        route.endPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        closeTo(kFountainStopOffset, 0.5),
+      );
+      expect(
+        fountain.exitPoint.distanceTo(Vector2(kFountainX, kFountainY)),
+        inInclusiveRange(kFountainBasinRadius, kFountainPlazaRadius),
+      );
+      // The last stretch drives straight in to the fountain.
+      expect(
+        route
+            .pointAtDistance(route.distance - 1)
+            .distanceTo(fountain.exitPoint),
+        lessThan(170),
+      );
+      bus.startTransportRoute(route);
+      for (var i = 0; i < 20000 && !bus.transportHolding; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.transportHolding, isTrue);
+      expect(bus.position.distanceTo(route.endPoint), lessThan(2));
+      town.releaseTransportVehicle(bus);
+      for (
+        var i = 0;
+        i < 20000 && (bus.isRouted || bus.transportHolding);
+        i++
+      ) {
+        bus.update(0.05);
+      }
+      expect(bus.isRouted, isFalse);
+      expect(kHighwayTops, contains(bus.highwayTop));
+      bus.update(0.2);
+      expect(bus.speed, greaterThan(0));
+    });
+
+    test('ring routes stay inside town and every turn is gradual', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      for (final lane in const [0, 1]) {
+        for (final frac in const [0.0, 0.2, 0.45, 0.7, 0.9]) {
+          final bus = RingVehicle(
+            host: town,
+            kind: lane == 0 ? VehicleKind.bus : VehicleKind.van,
+            lane: lane,
+            along: kRingCircumference * frac,
+            cruiseSpeed: 130,
+            color: Colors.amber,
+          );
+          town.vehicles
+            ..clear()
+            ..add(bus);
+          final offer = town.buildRideOffer(bus)!;
+          for (final d in offer.destinations) {
+            expect(d.reachable, isTrue, reason: '${d.id} lane $lane $frac');
+            final r = d.route!;
+            expect(
+              r.path.first.distanceTo(bus.position),
+              lessThan(0.5),
+              reason: '${d.id} start lane $lane $frac',
+            );
+            for (final p in r.path) {
+              expect(p.x, inInclusiveRange(0, kWorldWidth));
+              expect(p.y, inInclusiveRange(0, kWorldHeight));
+            }
+            final h0 = r.headingAtDistance(0);
+            var prevAngle = atan2(h0.y, h0.x);
+            for (var s = 8.0; s < r.distance; s += 8.0) {
+              final h = r.headingAtDistance(s);
+              final a = atan2(h.y, h.x);
+              var diff = (a - prevAngle).abs() % (2 * pi);
+              if (diff > pi) diff = 2 * pi - diff;
+              expect(
+                diff,
+                lessThan(0.5),
+                reason:
+                    'sharp turn ${diff.toStringAsFixed(2)} '
+                    '${d.id} lane $lane $frac at $s',
+              );
+              prevAngle = a;
+            }
+          }
+        }
+      }
+    });
+
+    test('ring traffic leaves the ring for a town drive and comes back', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      for (final lane in const [0, 1]) {
+        final bus = RingVehicle(
+          host: town,
+          kind: lane == 0 ? VehicleKind.bus : VehicleKind.van,
+          lane: lane,
+          along: 900,
+          cruiseSpeed: 130,
+          color: Colors.amber,
+        );
+        town.vehicles.add(bus);
+        final route = planRingExcursionRoute(
+          ringLane: lane,
+          startAlong: bus.along,
+          roadLane: const RoadLane(false, 2, 1),
+          roadAlong: 2470,
+        );
+        expect(route, isNotNull, reason: 'lane $lane');
+        bus.startResumeRoute(route!);
+        var leftRing = false;
+        for (var i = 0; i < 12000 && bus.isRouted; i++) {
+          bus.update(0.05);
+          if (centerDistance(bus.position.x, bus.position.y) >
+              kRingOuterSidewalkRadius + 120) {
+            leftRing = true;
+          }
+        }
+        expect(leftRing, isTrue, reason: 'lane $lane');
+        expect(bus.isRouted, isFalse, reason: 'lane $lane');
+        expect(
+          (centerDistance(bus.position.x, bus.position.y) - bus.laneRadius)
+              .abs(),
+          lessThan(20),
+          reason: 'lane $lane',
+        );
+        bus.update(0.2);
+        expect(bus.speed, greaterThan(0));
+        town.vehicles.clear();
+      }
+    });
+
+    test(
+      'a fountain ride on the ring can stop early and let the rider out',
+      () {
+        final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+        final bus = RingVehicle(
+          host: town,
+          kind: VehicleKind.bus,
+          lane: 0,
+          along: 700,
+          cruiseSpeed: 130,
+          color: Colors.amber,
+        );
+        town.vehicles.add(bus);
+        final fountain = town
+            .buildRideOffer(bus)!
+            .destinations
+            .firstWhere((d) => d.id == kBillboardFountainId);
+        bus.startTransportRoute(fountain.route!);
+        for (var i = 0; i < 30; i++) {
+          bus.update(0.05);
+        }
+        expect(bus.speed, greaterThan(20));
+        expect(bus.requestRouteStop(), isTrue);
+        for (var i = 0; i < 4000 && !bus.transportHolding; i++) {
+          bus.update(0.05);
+        }
+        expect(bus.transportHolding, isTrue);
+        expect(
+          bus.position.distanceTo(fountain.route!.endPoint),
+          greaterThan(150),
+        );
+        // It stops on its ring lane, not in the park.
+        expect(
+          (centerDistance(bus.position.x, bus.position.y) - bus.laneRadius)
+              .abs(),
+          lessThan(12),
+        );
+        final kerb = town.boardingPointFor(bus);
+        expect(
+          centerDistance(kerb.x, kerb.y),
+          inInclusiveRange(kParkRadius, kRingInnerRadius),
+        );
+        town.releaseTransportVehicle(bus);
+        expect(bus.isRouted, isFalse);
+        bus.update(0.2);
+        expect(bus.speed, greaterThan(0));
+      },
+    );
+
+    test('a town bus stopped on a ring lane drives back to the town roads', () {
+      final town = TownWorld(onNearestChanged: (_) {}, random: Random(5));
+      final bus = _bus(town, x: 1200);
+      town.vehicles.add(bus);
+      final fountain = town
+          .buildRideOffer(bus)!
+          .destinations
+          .firstWhere((d) => d.id == kBillboardFountainId);
+      bus.startTransportRoute(fountain.route!);
+      var guard = 0;
+      while (guard++ < 8000 &&
+          centerDistance(bus.position.x, bus.position.y) >
+              kRingLaneRadii[0] + 8) {
+        bus.update(0.05);
+      }
+      expect(bus.isRouted, isTrue);
+      expect(
+        centerDistance(bus.position.x, bus.position.y),
+        lessThanOrEqualTo(kRingLaneRadii[0] + 8),
+      );
+      expect(bus.requestRouteStop(), isTrue);
+      for (var i = 0; i < 4000 && !bus.transportHolding; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.transportHolding, isTrue);
+      expect(
+        centerDistance(bus.position.x, bus.position.y),
+        inInclusiveRange(kRingInnerRadius, kRingOuterRadius),
+      );
+      // The rider steps off onto the ring sidewalk beside the lane.
+      final kerb = town.boardingPointFor(bus);
+      expect(
+        centerDistance(kerb.x, kerb.y),
+        inInclusiveRange(kParkRadius, kRingInnerRadius),
+      );
+      town.releaseTransportVehicle(bus);
+      expect(bus.isRouted, isTrue);
+      for (var i = 0; i < 12000 && bus.isRouted; i++) {
+        bus.update(0.05);
+      }
+      expect(bus.isRouted, isFalse);
+      expect(kHighwayTops, contains(bus.highwayTop));
+      // It resumes on a straight stretch of road, clear of the connectors.
+      expect(
+        bus.position.distanceTo(
+          Vector2(kFountainX, laneCenterY(bus.highwayTop, bus.dir)),
+        ),
+        greaterThan(300),
+      );
+    });
+
+    testWidgets(
+      'a ring bus hails, rides to the fountain and lets the player out there',
+      (tester) async {
+        tester.view.physicalSize = const Size(800 * 3, 360 * 3);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+
+        var wallet = 500;
+        final messages = <String>[];
+        final game = LifeGame(
+          onNearestChanged: (_) {},
+          onEnterLocation: (_) {},
+          onOpenLocationMenu: (_) {},
+          onLeftLocation: (_) {},
+          onTalkTo: (_) {},
+          onMessage: messages.add,
+          walletBalance: () => wallet,
+          chargeFare: (fare) {
+            if (wallet < fare) return false;
+            wallet -= fare;
+            return true;
+          },
+          random: Random(3),
+        );
+        await tester.pumpWidget(GameWidget(game: game));
+        for (var i = 0; i < 60 && !game.isReady; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(game.isReady, isTrue);
+        final town = game.town!;
+        town.vehicles.clear();
+        town.crossVehicles.clear();
+        final bus = RingVehicle(
+          host: town,
+          kind: VehicleKind.bus,
+          lane: 0,
+          along: 700,
+          cruiseSpeed: 130,
+          color: Colors.amber,
+        );
+        town.vehicles.add(bus);
+        town.add(bus);
+        final hero = game.player!;
+        hero.position = Vector2(kFountainX - 150, kFountainY + 340);
+        hero.previousPosition.setFrom(hero.position);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+
+        game.hailVehicle();
+        for (var i = 0; i < 1500 && game.ridePhase != RidePhase.booking; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(game.ridePhase, RidePhase.booking);
+        final dest = game.rideOffer!.destinations.firstWhere(
+          (d) => d.id == kBillboardFountainId,
+        );
+        expect(game.confirmRide(dest.id).ok, isTrue);
+        var frames = 0;
+        while (game.ridePhase != RidePhase.idle && frames < 4000) {
+          await tester.pump(const Duration(milliseconds: 50));
+          frames++;
+        }
+        expect(game.ridePhase, RidePhase.idle);
+        expect(hero.hidden, isFalse);
+        // The player steps out inside the fountain plaza, beside the basin.
+        expect(
+          centerDistance(hero.position.x, hero.position.y),
+          inInclusiveRange(kFountainBasinRadius, kFountainPlazaRadius),
+        );
+        expect(messages.any((m) => m.contains('arrived')), isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 16));
+      },
+    );
   });
 }

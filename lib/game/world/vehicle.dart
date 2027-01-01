@@ -275,6 +275,13 @@ class VehicleComponent extends PositionComponent {
   double _routeProgress = 0;
   double? _routeStopAt;
 
+  /// How long a routed vehicle has been held up by a vehicle on its path.
+  double _blockedTime = 0;
+
+  /// Short window where a routed vehicle ignores obstacles while it eases
+  /// past a vehicle that keeps it waiting, so a ride never hangs forever.
+  double _obstacleIgnore = 0;
+
   /// Lane the vehicle is on when a booked route ends early; lets the town
   /// return it to normal traffic from the right road.
   RoadLane? earlyStopLane;
@@ -469,6 +476,8 @@ class VehicleComponent extends PositionComponent {
     _routeResume = false;
     _routeProgress = 0;
     _routeStopAt = null;
+    _blockedTime = 0;
+    _obstacleIgnore = 0;
     earlyStopLane = null;
     transportActive = true;
     transportHolding = false;
@@ -488,6 +497,8 @@ class VehicleComponent extends PositionComponent {
     _routeResume = true;
     _routeProgress = 0;
     _routeStopAt = null;
+    _blockedTime = 0;
+    _obstacleIgnore = 0;
     earlyStopLane = null;
     doorRequested = false;
     speed = 0;
@@ -520,6 +531,8 @@ class VehicleComponent extends PositionComponent {
     _routeResume = false;
     _routeProgress = 0;
     _routeStopAt = null;
+    _blockedTime = 0;
+    _obstacleIgnore = 0;
     earlyStopLane = null;
     _clearRouteHeading();
     applyLaneForResume(lane);
@@ -609,6 +622,18 @@ class VehicleComponent extends PositionComponent {
         point.y > kWorldHeight - 100) {
       return false;
     }
+    final radius = centerDistance(point.x, point.y);
+    // A ring lane is a valid place to stop, as long as the vehicle does not
+    // stop in a connector mouth where the ring joins a town road.
+    if (radius > kRingInnerRadius + 20 &&
+        radius < kRingOuterRadius - 20 &&
+        !isOnRingConnector(point.x, point.y, margin: 40)) {
+      return true;
+    }
+    // Never stop inside the central park or on the ring sidewalks.
+    if (radius <= kRingOuterSidewalkRadius + 40) {
+      return false;
+    }
     for (final top in kHighwayTops) {
       if (point.y < top - clearance ||
           point.y > top + kHighwayHeight + clearance) {
@@ -645,8 +670,12 @@ class VehicleComponent extends PositionComponent {
     }
     target = min(target, _turnSpeedFor(route, _routeProgress));
     // Smart driving: follow or stop behind any vehicle on the path ahead so
-    // a passenger ride never drives through traffic.
-    final obstacle = host.routeObstacleAhead(this, route, _routeProgress);
+    // a passenger ride never drives through traffic. A vehicle that stays
+    // blocked for a while stops waiting for the obstacle so no ride can hang.
+    if (_obstacleIgnore > 0) _obstacleIgnore = max(0.0, _obstacleIgnore - dt);
+    final obstacle = _obstacleIgnore > 0
+        ? null
+        : host.routeObstacleAhead(this, route, _routeProgress);
     if (obstacle != null) {
       if (obstacle.gap < 230) {
         target = min(target, obstacle.speed);
@@ -666,6 +695,22 @@ class VehicleComponent extends PositionComponent {
         step = max(0.0, maxStep);
         if (maxStep <= 0) speed = 0;
       }
+    }
+    if (obstacle != null && step <= 0.01) {
+      _blockedTime += dt;
+      if (_blockedTime >= (_routeStopAt != null ? 1.2 : 3.0)) {
+        _blockedTime = 0;
+        if (_routeStopAt != null) {
+          // The passenger asked to stop: step out where the vehicle waits.
+          speed = 0;
+          _finishRoute();
+          return;
+        }
+        // Ease past the obstacle that keeps this vehicle waiting.
+        _obstacleIgnore = 2.5;
+      }
+    } else {
+      _blockedTime = 0;
     }
     if (step <= 0) return;
     final nextProgress = min(limit, _routeProgress + step);
@@ -2154,7 +2199,30 @@ class RingVehicle extends VehicleComponent {
   double get laneRadius => kRingLaneRadii[lane];
 
   /// Along-units travelled per world unit on this lane.
-  double get _alongPerWorld => kRingCenterRadius / laneRadius;
+  double get alongPerWorld => kRingCenterRadius / laneRadius;
+  double get _alongPerWorld => alongPerWorld;
+
+  /// Puts the vehicle back on its ring lane at [along] and clears any
+  /// passenger route or stop, so it cruises the ring again.
+  void resumeOnRing(double along) {
+    transportRoute = null;
+    _routeResume = false;
+    _routeProgress = 0;
+    _routeStopAt = null;
+    _blockedTime = 0;
+    _obstacleIgnore = 0;
+    earlyStopLane = null;
+    _clearRouteHeading();
+    _along = normaliseRingAlong(along);
+    _syncToRing();
+    speed = 0;
+    braking = false;
+  }
+
+  /// A ring vehicle always returns to its own ring lane after a route.
+  @override
+  void resumeOnLane(RoadLane lane) =>
+      resumeOnRing(ringAlongAt(position.x, position.y));
 
   @override
   double get transitPos => _tourPath != null ? _tourDist : _along;
@@ -2304,7 +2372,8 @@ class RingVehicle extends VehicleComponent {
     if (transportHolding) {
       speed = 0;
       braking = true;
-      _syncToRing();
+      // A routed vehicle holding at its stop off the ring keeps its place.
+      if (transportRoute == null) _syncToRing();
       return;
     }
     if (transportRoute != null) {
@@ -2314,6 +2383,20 @@ class RingVehicle extends VehicleComponent {
     final alongPerWorld = _alongPerWorld;
     var target = cruiseSpeed;
     double? capAlong;
+    double? axisCapAlong;
+
+    // Passenger stop ahead on the ring: brake into it and hold there.
+    if (transportActive && transportStopAt != null) {
+      final distAlong = ringForwardDistance(_along, transportStopAt!);
+      final dist = distAlong / alongPerWorld;
+      if (dist <= 2.0) {
+        _arriveAtStop();
+        return;
+      }
+      final approach = sqrt(2 * _brake * 0.72 * dist);
+      target = min(target, max(18.0, min(cruiseSpeed, approach)));
+      axisCapAlong = distAlong;
+    }
 
     // Car following: match the leader's speed, full stop when close.
     final gap = host.gapAhead(this);
@@ -2322,8 +2405,10 @@ class RingVehicle extends VehicleComponent {
       if (gap < 90) target = 0;
     }
 
-    // Player in this lane ahead: halt before reaching them.
-    final hold = _playerAheadOnRing();
+    // Player in this lane ahead: halt before reaching them. A vehicle braking
+    // for its own pickup stop is never held back by the waiting passenger.
+    final pickingUp = transportActive && transportStopAt != null;
+    final hold = pickingUp ? null : _playerAheadOnRing();
     if (hold != null && hold < 300) {
       target = 0;
       capAlong = max(0.0, (hold - 24) * alongPerWorld);
@@ -2340,9 +2425,18 @@ class RingVehicle extends VehicleComponent {
       stepAlong = max(0.0, capAlong);
       if (capAlong <= 0) speed = 0;
     }
+    if (axisCapAlong != null && stepAlong > axisCapAlong) {
+      stepAlong = max(0.0, axisCapAlong);
+      if (axisCapAlong <= 0) speed = 0;
+    }
     _along = normaliseRingAlong(_along + stepAlong);
     rollDistance += stepAlong / alongPerWorld;
     _syncToRing();
+    if (transportActive &&
+        transportStopAt != null &&
+        ringForwardDistance(_along, transportStopAt!) / alongPerWorld <= 2.0) {
+      _arriveAtStop();
+    }
   }
 
   @override

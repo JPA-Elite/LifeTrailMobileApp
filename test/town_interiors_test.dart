@@ -374,6 +374,11 @@ void main() {
           reason: '${l.id} is missing from the town map',
         );
       }
+      // The billboard fountain carries a map tag label with a short form.
+      final tag = scene.blocks.firstWhere(
+        (b) => b.label == kBillboardFountainName,
+      );
+      expect(tag.shortLabel, 'Fountain');
     });
 
     test('each room map matches its interior layout', () {

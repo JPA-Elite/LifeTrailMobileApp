@@ -4488,12 +4488,17 @@ void _paintTownRingGround(Canvas canvas, _Frame f) {
     );
   }
 
-  // Dashed centre line between the two ring lanes.
-  const dashCount = 96;
+  // Dashed centre line between the two ring lanes, with the same dash
+  // length and gap as the town highways.
+  const dashLength = 90.0;
+  const dashGap = 70.0;
   const centreR = kRingCenterRadius;
+  final dashCount = (kRingCircumference / (dashLength + dashGap)).floor();
+  final period = 2 * math.pi / dashCount;
+  final sweep = dashLength / kRingCenterRadius;
   for (var i = 0; i < dashCount; i++) {
-    final a0 = i * 2 * math.pi / dashCount;
-    final a1 = (i + 0.55) * 2 * math.pi / dashCount;
+    final a0 = i * period;
+    final a1 = a0 + sweep;
     final am = (a0 + a1) * 0.5;
     if (!_inView(
       f,

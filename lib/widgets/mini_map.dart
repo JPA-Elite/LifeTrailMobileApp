@@ -216,7 +216,9 @@ class MiniMapPainter extends CustomPainter {
         }
         continue;
       }
-      final text = fullLabels ? label : shortMapLabel(label);
+      final text = fullLabels
+          ? label
+          : shortMapLabel(block.shortLabel ?? label);
       final cap = 8.5 / scale;
       final probe = _labelPainter(text, cap);
       final fit = [

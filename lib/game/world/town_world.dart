@@ -51,6 +51,9 @@ class TownWorld extends LifeWorld implements TrafficHost {
   late final TrafficSystem traffic = TrafficSystem();
   final List<VehicleComponent> vehicles = [];
 
+  /// Wait time before each pure ring vehicle leaves the ring again.
+  final Map<RingVehicle, double> _ringExcursionWait = {};
+
   /// Sparse traffic on the two north-south streets. Kept separate from
   /// [vehicles]: highway following/wrapping logic is horizontal only.
   final List<CrossStreetVehicle> crossVehicles = [];
@@ -413,6 +416,10 @@ class TownWorld extends LifeWorld implements TrafficHost {
   void _updateSimulation(double dt) {
     // Advance the signal cycle; vehicles read phases in their own update.
     traffic.update(dt);
+
+    // Ring traffic now and then leaves the circular highway for a short drive
+    // on the town roads, then comes back to the ring.
+    _updateRingExcursions(dt);
 
     // Enforce bumper separation after every vehicle has moved.
     _separateTraffic();
@@ -959,10 +966,23 @@ class TownWorld extends LifeWorld implements TrafficHost {
 
   /// World point on [v]'s lane at road coordinate [along].
   Vector2 vehicleLanePoint(VehicleComponent v, double along) {
+    if (v is RingVehicle) {
+      final p = ringLanePoint(v.lane, along);
+      return Vector2(p.dx, p.dy);
+    }
     if (v is CrossStreetVehicle) {
       return Vector2(crossLaneCenterX(v.streetLeft, v.dir), along);
     }
     return Vector2(along, laneCenterY(v.highwayTop, v.dir));
+  }
+
+  /// Kerb point on the ring sidewalk beside ring lane [lane] at [along].
+  Vector2 _ringKerbPoint(int lane, double along) {
+    final kerbRadius = lane == 0
+        ? kRingInnerRadius - 14
+        : kRingOuterRadius + 14;
+    final p = ringPointAt(kerbRadius, along);
+    return Vector2(p.dx, p.dy);
   }
 
   /// Kerb-side point next to [v] where the player walks to board or leaves.
@@ -980,6 +1000,24 @@ class TownWorld extends LifeWorld implements TrafficHost {
     final ly = -tx;
     final vertical = ty.abs() > tx.abs();
     final halfWidth = (vertical ? v.size.x : v.size.y) / 2;
+    if (v is RingVehicle) {
+      // At a ring stop the door opens onto the ring sidewalk beside the lane.
+      if (atAlong != null) return _ringKerbPoint(v.lane, atAlong);
+      if (v.transportRoute == null) return _ringKerbPoint(v.lane, v.along);
+    }
+    // Any vehicle that stands on a ring lane opens its door onto the ring
+    // sidewalk beside that lane, not into the other lane.
+    if (atAlong == null) {
+      final radius = centerDistance(v.position.x, v.position.y);
+      if (radius > kRingInnerRadius - 30 && radius < kRingOuterRadius + 30) {
+        final lane =
+            (radius - kRingLaneRadii[0]).abs() <=
+                (radius - kRingLaneRadii[1]).abs()
+            ? 0
+            : 1;
+        return _ringKerbPoint(lane, ringAlongAt(v.position.x, v.position.y));
+      }
+    }
     final base = atAlong == null ? v.position : vehicleLanePoint(v, atAlong);
     return Vector2(
       base.x + lx * (halfWidth + 24),
@@ -994,7 +1032,7 @@ class TownWorld extends LifeWorld implements TrafficHost {
     VehicleComponent? best;
     var bestAhead = 560.0;
     for (final v in [...vehicles, ...crossVehicles]) {
-      if (v is RingVehicle) continue;
+      if (v is RingVehicle && v.onTour) continue;
       if (!v.isPassengerVehicle) continue;
       if (v.isRouted ||
           v.transportActive ||
@@ -1004,7 +1042,11 @@ class TownWorld extends LifeWorld implements TrafficHost {
       }
       double ahead;
       double lateral;
-      if (v is CrossStreetVehicle) {
+      if (v is RingVehicle) {
+        lateral = (centerDistance(from.x, from.y) - v.laneRadius).abs();
+        final playerAlong = ringAlongAt(from.x, from.y);
+        ahead = ringForwardDistance(v.along, playerAlong) / v.alongPerWorld;
+      } else if (v is CrossStreetVehicle) {
         lateral = (from.x - crossLaneCenterX(v.streetLeft, v.dir)).abs();
         ahead = (from.y - v.position.y) * v.dir;
       } else {
@@ -1068,6 +1110,21 @@ class TownWorld extends LifeWorld implements TrafficHost {
   VehicleComponent? beginHail(Vector2 from) {
     final v = findHailableVehicle(from);
     if (v == null) return null;
+    if (v is RingVehicle) {
+      // The ring vehicle stops on its lane beside the player. A stopped
+      // vehicle already at the player's side boards right there.
+      final playerAlong = ringAlongAt(from.x, from.y);
+      final aheadWorld =
+          ringForwardDistance(v.along, playerAlong) / v.alongPerWorld;
+      final alreadyStopped =
+          v.speed <= 2.0 && aheadWorld >= 0 && aheadWorld <= 360;
+      v
+        ..transportStopAt = alreadyStopped ? v.along : playerAlong
+        ..transportActive = !alreadyStopped
+        ..transportHolding = alreadyStopped
+        ..doorRequested = false;
+      return v;
+    }
     final isCross = v is CrossStreetVehicle;
     double stopAlong;
     if (isCross) {
@@ -1125,7 +1182,58 @@ class TownWorld extends LifeWorld implements TrafficHost {
       ..transportHolding = false
       ..doorRequested = false
       ..earlyStopLane = null;
+    final centerRadius = centerDistance(v.position.x, v.position.y);
+    if (v is RingVehicle) {
+      if (centerRadius < kRingInnerRadius) {
+        // Parked at the fountain drive: turn around and drive onto the ring.
+        final back = planRingReturnFromFountain(
+          from: v.position.clone(),
+          ringLane: v.lane,
+        );
+        if (back != null) {
+          v.startResumeRoute(back);
+          return;
+        }
+      } else if (centerRadius > kRingOuterSidewalkRadius + 30) {
+        // Parked on a town road: drive back to the ring through a connector.
+        final fromLane = earlyLane ?? route?.endLane;
+        if (fromLane != null) {
+          final back = planRouteToRing(
+            startLane: fromLane,
+            startAlong: normaliseLaneCoord(
+              fromLane,
+              fromLane.alongOf(v.position),
+            ),
+            ringLane: v.lane,
+          );
+          if (back != null) {
+            v.startResumeRoute(back);
+            return;
+          }
+        }
+      }
+      // Stopped at its own ring stop or already beside the ring.
+      v.resumeOnRing(ringAlongAt(v.position.x, v.position.y));
+      return;
+    }
     if (route == null) return;
+    if (centerRadius < kRingInnerRadius) {
+      // Parked at the fountain drive: turn around and drive back to the grid.
+      final back = _fountainExitRouteFor(v);
+      if (back != null) {
+        v.startResumeRoute(back);
+        return;
+      }
+    }
+    // Stopped early on a ring lane: leave the ring through a connector and
+    // join a town lane this vehicle can cruise normally.
+    if (centerRadius <= kRingOuterRadius + 40) {
+      final back = _ringExitRouteFor(v, v.position);
+      if (back != null) {
+        v.startResumeRoute(back);
+        return;
+      }
+    }
     final endLane = earlyLane ?? route.endLane;
     final compatible = v is CrossStreetVehicle
         ? endLane.vertical
@@ -1146,6 +1254,164 @@ class TownWorld extends LifeWorld implements TrafficHost {
     if (fallback != null) {
       v.resumeOnLane(fallback);
     }
+  }
+
+  /// Route that drives a vehicle parked at the fountain drive back to the
+  /// town roads. Highway vehicles drive straight out onto the south highway;
+  /// street vehicles first reach that highway and then steer to their own
+  /// street. Each route ends well clear of a junction so the vehicle resumes
+  /// normal traffic on a straight stretch of road.
+  VehicleRoute? _fountainExitRouteFor(VehicleComponent v) {
+    final from = v.position.clone();
+    if (v is CrossStreetVehicle) {
+      VehicleRoute? best;
+      final goalAlong = safeCrossStopY(kFountainY + 520);
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        for (final dir in const [1, -1]) {
+          final goal = RoadLane(true, s, dir);
+          final r = planFountainExitRoute(
+            from: from,
+            goalLane: goal,
+            goalAlong: goalAlong,
+          );
+          if (r != null && (best == null || r.distance < best.distance)) {
+            best = r;
+          }
+        }
+      }
+      return best;
+    }
+    return planFountainExitRoute(
+      from: from,
+      goalLane: const RoadLane(false, 2, 1),
+      goalAlong: _clearHighwayGoal(),
+    );
+  }
+
+  /// Straight road spot on highway 2, east of the ring, where a vehicle can
+  /// resume normal driving after it leaves the ring. It is clear of every
+  /// junction box.
+  double _clearHighwayGoal() => safeHighwayStopX(kFountainX + 520);
+
+  /// Route that leads a vehicle stopped on a ring lane back to a town lane
+  /// of its own road class, leaving the ring through a connector.
+  VehicleRoute? _ringExitRouteFor(VehicleComponent v, Vector2 position) {
+    final radius = centerDistance(position.x, position.y);
+    final ringLane =
+        (radius - kRingLaneRadii[0]).abs() <= (radius - kRingLaneRadii[1]).abs()
+        ? 0
+        : 1;
+    final along = ringAlongAt(position.x, position.y);
+    if (v is CrossStreetVehicle) {
+      var best = 0;
+      var bestDist = double.infinity;
+      for (var s = 0; s < kVerticalStreetLefts.length; s++) {
+        final d =
+            (position.x - (kVerticalStreetLefts[s] + kCrossStreetWidth / 2))
+                .abs();
+        if (d < bestDist) {
+          bestDist = d;
+          best = s;
+        }
+      }
+      return planRouteFromRing(
+        ringLane: ringLane,
+        startAlong: along,
+        goalLane: RoadLane(true, best, 1),
+        goalAlong: safeCrossStopY(kFountainY + 520),
+      );
+    }
+    return planRouteFromRing(
+      ringLane: ringLane,
+      startAlong: along,
+      goalLane: const RoadLane(false, 2, 1),
+      goalAlong: _clearHighwayGoal(),
+    );
+  }
+
+  /// Ring traffic leaves the circular highway now and then for a short drive
+  /// on the connected town roads, then comes back to its ring lane. This
+  /// keeps ring traffic looking natural instead of circling forever.
+  void _updateRingExcursions(double dt) {
+    for (final v in vehicles) {
+      if (v is! RingVehicle || v.onTour) continue;
+      final wait = (_ringExcursionWait[v] ?? _ringExcursionDelay(v)) - dt;
+      if (wait > 0) {
+        _ringExcursionWait[v] = wait;
+        continue;
+      }
+      if (v.isRouted ||
+          v.transportHolding ||
+          v.transportActive ||
+          v.transportStopAt != null) {
+        _ringExcursionWait[v] = 1.0;
+        continue;
+      }
+      // Never drive off while a waiting player can still hail this vehicle.
+      final p = playerPosition;
+      if (p != null) {
+        final r = centerDistance(p.x, p.y);
+        if ((r - v.laneRadius).abs() <= 120) {
+          final ahead =
+              ringForwardDistance(v.along, ringAlongAt(p.x, p.y)) /
+              v.alongPerWorld;
+          if (ahead >= 0 && ahead <= 700) {
+            _ringExcursionWait[v] = 2.0;
+            continue;
+          }
+        }
+      }
+      final route = _planRingExcursion(v);
+      if (route == null) {
+        _ringExcursionWait[v] = 2.0;
+        continue;
+      }
+      v.startResumeRoute(route);
+      _ringExcursionWait[v] = v.isPassengerVehicle
+          ? 42.0 + random.nextDouble() * 40.0
+          : 16.0 + random.nextDouble() * 24.0;
+    }
+  }
+
+  /// First wait before a ring vehicle leaves the ring. Passenger vehicles
+  /// wait longer so a ride can still be hailed on the ring most of the time.
+  double _ringExcursionDelay(RingVehicle v) =>
+      (v.isPassengerVehicle ? 28.0 : 8.0) + random.nextDouble() * 20.0;
+
+  /// Route for one ring excursion: a random lane on the town's outer roads
+  /// and a point on it far from the ring, so the vehicle leaves the ring,
+  /// crosses town and comes back through another connector.
+  VehicleRoute? _planRingExcursion(RingVehicle v) {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      final RoadLane lane;
+      double along;
+      if (random.nextBool()) {
+        final h = random.nextInt(kHighwayTops.length);
+        final dir = random.nextBool() ? 1 : -1;
+        lane = RoadLane(false, h, dir);
+        along = safeHighwayStopX(
+          600.0 + random.nextDouble() * (kWorldWidth - 1200.0),
+        );
+      } else {
+        final s = random.nextInt(kVerticalStreetLefts.length);
+        final dir = random.nextBool() ? 1 : -1;
+        lane = RoadLane(true, s, dir);
+        along = safeCrossStopY(
+          700.0 + random.nextDouble() * (kWorldHeight - 1400.0),
+        );
+      }
+      final route = planRingExcursionRoute(
+        ringLane: v.lane,
+        startAlong: v.along,
+        roadLane: lane,
+        roadAlong: along,
+      );
+      // Keep an excursion a short outing, not a second lap of the whole town.
+      if (route != null && route.distance > 600 && route.distance < 2800) {
+        return route;
+      }
+    }
+    return null;
   }
 
   VehicleRoute? _returnRouteFor(
@@ -1452,14 +1718,42 @@ class TownWorld extends LifeWorld implements TrafficHost {
     return out;
   }
 
+  /// Best route and stop for one ride destination, or null when no stop can
+  /// be reached from the pickup point. [plan] builds the route to one stop.
+  RideDestination? _planRideTo({
+    required List<_RoadStop> stops,
+    required String id,
+    required String name,
+    required VehicleRoute? Function(_RoadStop stop) plan,
+  }) {
+    RideDestination? best;
+    for (final stop in stops) {
+      final r = plan(stop);
+      if (r == null || r.distance <= 0.01) continue;
+      final distance = r.distance;
+      if (best == null || distance < best.distance) {
+        best = RideDestination(
+          id: id,
+          name: name,
+          stopAlong: stop.stopCoordinate,
+          exitPoint: stop.exitPoint,
+          distance: distance,
+          route: r,
+        );
+      }
+    }
+    return best;
+  }
+
   /// Builds every destination in the town that can be reached from [v]'s
   /// pickup stop through the road network. Each place gets the shortest
   /// valid route, its distance, exit point and fare inputs. Places with no
   /// road access are still listed as unavailable so none are silently lost.
   RideOffer? buildRideOffer(VehicleComponent v) {
-    final isCross = v is CrossStreetVehicle;
-    final RoadLane startLane;
-    if (isCross) {
+    final RoadLane? startLane;
+    if (v is RingVehicle) {
+      startLane = null;
+    } else if (v is CrossStreetVehicle) {
       final idx = kVerticalStreetLefts.indexOf(v.streetLeft);
       if (idx < 0) return null;
       startLane = RoadLane(true, idx, v.dir);
@@ -1470,36 +1764,34 @@ class TownWorld extends LifeWorld implements TrafficHost {
     }
     // While the vehicle is still rolling to the kerb, the pickup is already
     // the planned stop, so the sheet names the right spot from first frame.
-    final pickupAlong = normaliseLaneCoord(
-      startLane,
-      v.transportStopAt ?? v.transitPos,
-    );
+    final pickupAlong = v is RingVehicle
+        ? normaliseRingAlong(v.transportStopAt ?? v.along)
+        : normaliseLaneCoord(startLane!, v.transportStopAt ?? v.transitPos);
     final pickup = vehicleLanePoint(v, pickupAlong);
     final dests = <RideDestination>[];
     for (final b in buildings) {
       final loc = b.location;
-      final stops = _roadStopsFor(loc);
-      RideDestination? best;
-      for (final stop in stops) {
-        final r = planRoadRoute(
-          startLane: startLane,
-          startAlong: pickupAlong,
-          goalLane: stop.lane,
-          goalAlong: stop.stopCoordinate,
-        );
-        if (r == null || r.distance <= 0.01) continue;
-        final distance = r.distance;
-        if (best == null || distance < best.distance) {
-          best = RideDestination(
-            id: loc.id,
-            name: loc.name,
-            stopAlong: stop.stopCoordinate,
-            exitPoint: stop.exitPoint,
-            distance: distance,
-            route: r,
+      final best = _planRideTo(
+        stops: _roadStopsFor(loc),
+        id: loc.id,
+        name: loc.name,
+        plan: (stop) {
+          if (v is RingVehicle) {
+            return planRouteFromRing(
+              ringLane: v.lane,
+              startAlong: pickupAlong,
+              goalLane: stop.lane,
+              goalAlong: stop.stopCoordinate,
+            );
+          }
+          return planRoadRoute(
+            startLane: startLane!,
+            startAlong: pickupAlong,
+            goalLane: stop.lane,
+            goalAlong: stop.stopCoordinate,
           );
-        }
-      }
+        },
+      );
       if (best != null) {
         dests.add(best);
       } else {
@@ -1519,6 +1811,28 @@ class TownWorld extends LifeWorld implements TrafficHost {
           ),
         );
       }
+    }
+    // The billboard fountain in the middle of the ring highway is a ride
+    // destination for every passenger vehicle. The vehicle drives to the
+    // fountain and stops inside the plaza, so the rider steps out beside the
+    // basin.
+    final fountain = v is RingVehicle
+        ? planFountainRouteFromRing(ringLane: v.lane, startAlong: pickupAlong)
+        : planFountainRouteFromGrid(
+            startLane: startLane!,
+            startAlong: pickupAlong,
+          );
+    if (fountain != null) {
+      dests.add(
+        RideDestination(
+          id: kBillboardFountainId,
+          name: kBillboardFountainName,
+          stopAlong: 0,
+          exitPoint: fountain.exitPoint,
+          distance: fountain.route.distance,
+          route: fountain.route,
+        ),
+      );
     }
     if (dests.isEmpty) return null;
     dests.sort((a, b) {

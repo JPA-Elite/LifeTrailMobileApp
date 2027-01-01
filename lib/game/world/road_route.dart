@@ -856,3 +856,620 @@ double normaliseLaneCoord(RoadLane lane, double along) {
   final m = along % len;
   return m < 0 ? m + len : m;
 }
+
+// --- Ring connector routes --------------------------------------------------
+
+/// One of the four link roads that join the ring highway to the town grid.
+enum RingLink { north, south, east, west }
+
+/// Half the distance between the two lanes of a ring connector road.
+const double _linkLaneOffset = kRingConnectorHalfWidth / 2;
+
+double _chordFor(double radius, double offset) =>
+    sqrt(max(0.0, radius * radius - offset * offset));
+
+/// True when the connector lane on [link] runs north-south.
+bool _linkIsVertical(RingLink link) =>
+    link == RingLink.north || link == RingLink.south;
+
+/// World x of the lane centre of a north-south connector road.
+double _linkLaneX(RingLink link, {required bool outbound}) {
+  final east = (link == RingLink.north) == outbound;
+  return kFountainX + (east ? _linkLaneOffset : -_linkLaneOffset);
+}
+
+/// World y of the lane centre of an east-west connector road.
+double _linkLaneY(RingLink link, {required bool outbound}) {
+  if (link == RingLink.west) {
+    return kRingWestLinkY + (outbound ? -_linkLaneOffset : _linkLaneOffset);
+  }
+  return kFountainY + (outbound ? _linkLaneOffset : -_linkLaneOffset);
+}
+
+/// World point where a connector lane meets ring lane [ringLane].
+Vector2 _ringLinkMouth(RingLink link, int ringLane, {required bool outbound}) {
+  final r = kRingLaneRadii[ringLane];
+  switch (link) {
+    case RingLink.north:
+      return Vector2(
+        _linkLaneX(link, outbound: outbound),
+        kFountainY - _chordFor(r, _linkLaneOffset),
+      );
+    case RingLink.south:
+      return Vector2(
+        _linkLaneX(link, outbound: outbound),
+        kFountainY + _chordFor(r, _linkLaneOffset),
+      );
+    case RingLink.east:
+      return Vector2(
+        kFountainX + _chordFor(r, _linkLaneOffset),
+        _linkLaneY(link, outbound: outbound),
+      );
+    case RingLink.west:
+      final y = _linkLaneY(link, outbound: outbound);
+      return Vector2(kFountainX - _chordFor(r, y - kFountainY), y);
+  }
+}
+
+Vector2 _ringPoint(double radius, double along) {
+  final p = ringPointAt(radius, along);
+  return Vector2(p.dx, p.dy);
+}
+
+/// One grid lane a connector road joins, with the lane coordinate there.
+class _LinkGridLane {
+  final RoadLane lane;
+  final double along;
+
+  const _LinkGridLane(this.lane, this.along);
+
+  Vector2 get point => lane.pointAt(along);
+}
+
+/// The two grid lanes a connector road joins at its town end.
+List<_LinkGridLane> _linkGridLanes(RingLink link, {required bool outbound}) {
+  if (_linkIsVertical(link)) {
+    final h = link == RingLink.north ? 1 : 2;
+    final x = _linkLaneX(link, outbound: outbound);
+    return [
+      _LinkGridLane(RoadLane(false, h, 1), x),
+      _LinkGridLane(RoadLane(false, h, -1), x),
+    ];
+  }
+  final s = link == RingLink.east ? 1 : 0;
+  final y = _linkLaneY(link, outbound: outbound);
+  return [
+    _LinkGridLane(RoadLane(true, s, -1), y),
+    _LinkGridLane(RoadLane(true, s, 1), y),
+  ];
+}
+
+/// Sampled points of the clockwise ring arc on [ringLane] from [fromAlong]
+/// to [toAlong]. Both are along-ring coordinates in centre-radius units.
+List<Vector2> _ringArcPoints(int ringLane, double fromAlong, double toAlong) {
+  final r = kRingLaneRadii[ringLane];
+  final a0 = ringAngleForAlong(fromAlong);
+  final a1 = ringAngleForAlong(toAlong);
+  var span = (a1 - a0) % (2 * pi);
+  if (span < 0) span += 2 * pi;
+  final worldLen = span * r;
+  final steps = max(1, (worldLen / 8.0).ceil());
+  return [
+    for (var i = 0; i <= steps; i++)
+      Vector2(
+        kFountainX + cos(a0 + span * i / steps) * r,
+        kFountainY + sin(a0 + span * i / steps) * r,
+      ),
+  ];
+}
+
+double _polylineLength(List<Vector2> pts) {
+  var total = 0.0;
+  for (var i = 1; i < pts.length; i++) {
+    total += pts[i].distanceTo(pts[i - 1]);
+  }
+  return total;
+}
+
+/// Point at arc distance [d] from the start of polyline [pts].
+Vector2 _polylinePointAt(List<Vector2> pts, double d) {
+  if (pts.isEmpty) return Vector2.zero();
+  if (d <= 0) return pts.first.clone();
+  var rem = d;
+  for (var i = 1; i < pts.length; i++) {
+    final seg = pts[i].distanceTo(pts[i - 1]);
+    if (seg >= rem && seg > 1e-9) {
+      final t = rem / seg;
+      return Vector2(
+        pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t,
+        pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t,
+      );
+    }
+    rem -= seg;
+  }
+  return pts.last.clone();
+}
+
+/// First [d] units of polyline [pts], ending at the exact point at [d].
+List<Vector2> _polylinePrefix(List<Vector2> pts, double d) {
+  final out = <Vector2>[];
+  if (pts.isEmpty) return out;
+  out.add(pts.first.clone());
+  var total = 0.0;
+  for (var i = 1; i < pts.length; i++) {
+    final seg = pts[i].distanceTo(pts[i - 1]);
+    if (total + seg >= d) {
+      if (d > total) out.add(_polylinePointAt(pts, d));
+      return out;
+    }
+    total += seg;
+    out.add(pts[i].clone());
+  }
+  return out;
+}
+
+/// Rest of polyline [pts] from arc distance [d] to its end.
+List<Vector2> _polylineSuffix(List<Vector2> pts, double d) {
+  if (pts.isEmpty) return <Vector2>[];
+  final total = _polylineLength(pts);
+  if (d >= total) return <Vector2>[pts.last.clone()];
+  final out = <Vector2>[_polylinePointAt(pts, d)];
+  var walked = 0.0;
+  for (var i = 1; i < pts.length; i++) {
+    final seg = pts[i].distanceTo(pts[i - 1]);
+    if (walked + seg > d + 1e-6) out.add(pts[i].clone());
+    walked += seg;
+  }
+  return out;
+}
+
+/// Joins route [pieces] into one smooth path. Each piece is a dense polyline
+/// and consecutive pieces share their end point. Corners where two pieces
+/// meet are rounded with a quadratic curve of up to [radius] units, so a turn
+/// from the ring onto a connector or a road reads like a real junction turn.
+List<Vector2> joinRoutePieces(
+  List<List<Vector2>> pieces, {
+  double radius = 54,
+}) {
+  final out = <Vector2>[];
+  void add(Vector2 p) {
+    if (out.isEmpty || out.last.distanceTo(p) > 1e-4) {
+      out.add(Vector2(p.x, p.y));
+    }
+  }
+
+  for (final piece in pieces) {
+    if (piece.length < 2) continue;
+    final len = _polylineLength(piece);
+    if (len < 1e-3) continue;
+    if (out.isEmpty) {
+      for (final p in piece) {
+        add(p);
+      }
+      continue;
+    }
+    final corner = out.last.clone();
+    final prevLen = _polylineLength(out);
+    final r = min(radius, min(prevLen, len) * 0.75);
+    if (r <= 1.0) {
+      for (final p in piece) {
+        add(p);
+      }
+      continue;
+    }
+    final a = _polylinePointAt(out, prevLen - r);
+    final b = _polylinePointAt(piece, r);
+    final trimmedPrev = _polylinePrefix(out, prevLen - r);
+    final trimmedNext = _polylineSuffix(piece, r);
+    out
+      ..clear()
+      ..addAll(trimmedPrev);
+    add(a);
+    _appendQuadratic(out, a, corner, b);
+    for (final p in trimmedNext) {
+      add(p);
+    }
+  }
+  return out;
+}
+
+void _appendCubic(
+  List<Vector2> out,
+  Vector2 p0,
+  Vector2 c1,
+  Vector2 c2,
+  Vector2 p3,
+) {
+  final approx = p0.distanceTo(c1) + c1.distanceTo(c2) + c2.distanceTo(p3);
+  final steps = max(6, (approx / 8.0).ceil());
+  for (var i = 1; i <= steps; i++) {
+    final t = i / steps;
+    final u = 1 - t;
+    final p = Vector2(
+      u * u * u * p0.x +
+          3 * u * u * t * c1.x +
+          3 * u * t * t * c2.x +
+          t * t * t * p3.x,
+      u * u * u * p0.y +
+          3 * u * u * t * c1.y +
+          3 * u * t * t * c2.y +
+          t * t * t * p3.y,
+    );
+    if (out.isEmpty || out.last.distanceTo(p) > 1e-4) out.add(p);
+  }
+}
+
+/// One cardinal park drive into the fountain plaza. Vehicles leave the ring
+/// at the drive that gives the shortest route and park with the nose inside
+/// the plaza.
+class _FountainAccess {
+  /// Along-ring coordinate of the drive on the ring centre line.
+  final double along;
+
+  /// Unit direction from the town centre out to the ring.
+  final Vector2 dir;
+
+  const _FountainAccess({required this.along, required this.dir});
+
+  /// World point where the vehicle stops on this drive.
+  Vector2 get stop => Vector2(
+    kFountainX + dir.x * kFountainStopOffset,
+    kFountainY + dir.y * kFountainStopOffset,
+  );
+
+  /// World point inside the plaza where the rider steps out.
+  Vector2 get exit => Vector2(
+    kFountainX + dir.x * kFountainExitOffset,
+    kFountainY + dir.y * kFountainExitOffset,
+  );
+}
+
+final List<_FountainAccess> _fountainAccesses = [
+  for (final a in const [0.0, pi / 2, pi, -pi / 2])
+    _FountainAccess(along: ringAlongForAngle(a), dir: Vector2(cos(a), sin(a))),
+];
+
+/// Shortest ring arc to a park drive, so a turn into or out of the drive
+/// always has room to round off like a real junction turn.
+const double _minFountainArc = 150.0;
+
+/// Best goal of the four park drives for ring lane [ringLane] from
+/// [startAlong], measured as the clockwise arc plus the inward drive.
+({List<Vector2> arc, _FountainAccess access, double total}) _bestAccessFromRing(
+  int ringLane,
+  double startAlong,
+) {
+  final r = kRingLaneRadii[ringLane];
+  var best = (
+    arc: <Vector2>[],
+    access: _fountainAccesses.first,
+    total: double.infinity,
+  );
+  for (final access in _fountainAccesses) {
+    final arcWorld =
+        ringForwardDistance(startAlong, access.along) * r / kRingCenterRadius;
+    if (arcWorld < _minFountainArc) continue;
+    final ringPoint = _ringPoint(r, access.along);
+    final total = arcWorld + ringPoint.distanceTo(access.stop);
+    if (total >= best.total) continue;
+    best = (
+      arc: _ringArcPoints(ringLane, startAlong, access.along),
+      access: access,
+      total: total,
+    );
+  }
+  return best;
+}
+
+/// Best route for a passenger vehicle cruising ring lane [ringLane] at
+/// [startAlong] to reach [goalLane] at [goalAlong]. The vehicle leaves the
+/// ring through the connector that gives the shortest total drive.
+VehicleRoute? planRouteFromRing({
+  required int ringLane,
+  required double startAlong,
+  required RoadLane goalLane,
+  required double goalAlong,
+}) {
+  final r = kRingLaneRadii[ringLane];
+  final start = normaliseRingAlong(startAlong);
+  VehicleRoute? best;
+  var bestDistance = double.infinity;
+  for (final link in RingLink.values) {
+    final mouth = _ringLinkMouth(link, ringLane, outbound: true);
+    final mouthAlong = ringAlongAt(mouth.x, mouth.y);
+    final arcWorld =
+        ringForwardDistance(start, mouthAlong) * r / kRingCenterRadius;
+    final arc = _ringArcPoints(ringLane, start, mouthAlong);
+    for (final opt in _linkGridLanes(link, outbound: true)) {
+      final grid = planRoadRoute(
+        startLane: opt.lane,
+        startAlong: opt.along,
+        goalLane: goalLane,
+        goalAlong: goalAlong,
+      );
+      if (grid == null || grid.distance <= 0.01) continue;
+      final total = arcWorld + mouth.distanceTo(opt.point) + grid.distance;
+      if (total >= bestDistance) continue;
+      final path = joinRoutePieces([
+        arc,
+        [mouth.clone(), opt.point.clone()],
+        grid.path,
+      ]);
+      if (path.length < 2) continue;
+      final route = VehicleRoute(
+        legs: const [],
+        startLane: opt.lane,
+        endLane: goalLane,
+        endAlong: goalAlong,
+        path: path,
+      );
+      if (route.distance <= 0.01) continue;
+      best = route;
+      bestDistance = total;
+    }
+  }
+  return best;
+}
+
+/// Best route from ring lane [ringLane] at [startAlong] to the fountain:
+/// drive clockwise to the nearest park drive and stop inside the plaza. Also
+/// returns the plaza point where the rider steps out.
+({VehicleRoute route, Vector2 exitPoint})? planFountainRouteFromRing({
+  required int ringLane,
+  required double startAlong,
+}) {
+  final r = kRingLaneRadii[ringLane];
+  final start = normaliseRingAlong(startAlong);
+  final picked = _bestAccessFromRing(ringLane, start);
+  final access = picked.access;
+  final ringPoint = _ringPoint(r, access.along);
+  final stop = access.stop;
+  final path = joinRoutePieces([
+    picked.arc,
+    [ringPoint, stop],
+  ]);
+  if (path.length < 2) return null;
+  final route = VehicleRoute(
+    legs: const [],
+    startLane: const RoadLane(false, 2, 1),
+    endLane: const RoadLane(false, 2, 1),
+    endAlong: kFountainX,
+    path: path,
+  );
+  if (route.distance <= 0.01) return null;
+  return (route: route, exitPoint: access.exit);
+}
+
+/// Best route from a town road lane to the fountain. The vehicle joins the
+/// ring by the shortest connector, drives clockwise to the nearest park drive
+/// and stops inside the fountain plaza. Also returns the rider exit point.
+({VehicleRoute route, Vector2 exitPoint})? planFountainRouteFromGrid({
+  required RoadLane startLane,
+  required double startAlong,
+}) {
+  const ringLane = 0;
+  final r = kRingLaneRadii[ringLane];
+  ({VehicleRoute route, Vector2 exitPoint})? best;
+  var bestDistance = double.infinity;
+  for (final link in RingLink.values) {
+    final mouth = _ringLinkMouth(link, ringLane, outbound: false);
+    final mouthAlong = ringAlongAt(mouth.x, mouth.y);
+    final picked = _bestAccessFromRing(ringLane, mouthAlong);
+    final access = picked.access;
+    final ringPoint = _ringPoint(r, access.along);
+    final stop = access.stop;
+    for (final opt in _linkGridLanes(link, outbound: false)) {
+      final grid = planRoadRoute(
+        startLane: startLane,
+        startAlong: startAlong,
+        goalLane: opt.lane,
+        goalAlong: opt.along,
+      );
+      if (grid == null || grid.distance <= 0.01) continue;
+      final total = grid.distance + opt.point.distanceTo(mouth) + picked.total;
+      if (total >= bestDistance) continue;
+      final path = joinRoutePieces([
+        grid.path,
+        [opt.point.clone(), mouth.clone()],
+        picked.arc,
+        [ringPoint, stop],
+      ]);
+      if (path.length < 2) continue;
+      final route = VehicleRoute(
+        legs: const [],
+        startLane: startLane,
+        endLane: const RoadLane(false, 2, 1),
+        endAlong: kFountainX,
+        path: path,
+      );
+      if (route.distance <= 0.01) continue;
+      best = (route: route, exitPoint: access.exit);
+      bestDistance = total;
+    }
+  }
+  return best;
+}
+
+/// Route from a town road lane back onto ring lane [ringLane] through the
+/// connector that gives the shortest drive.
+VehicleRoute? planRouteToRing({
+  required RoadLane startLane,
+  required double startAlong,
+  required int ringLane,
+}) {
+  VehicleRoute? best;
+  var bestDistance = double.infinity;
+  for (final link in RingLink.values) {
+    final mouth = _ringLinkMouth(link, ringLane, outbound: true);
+    for (final opt in _linkGridLanes(link, outbound: true)) {
+      final grid = planRoadRoute(
+        startLane: startLane,
+        startAlong: startAlong,
+        goalLane: opt.lane,
+        goalAlong: opt.along,
+      );
+      if (grid == null || grid.distance <= 0.01) continue;
+      final total = grid.distance + opt.point.distanceTo(mouth);
+      if (total >= bestDistance) continue;
+      final path = joinRoutePieces([
+        grid.path,
+        [opt.point.clone(), mouth.clone()],
+      ]);
+      if (path.length < 2) continue;
+      final route = VehicleRoute(
+        legs: const [],
+        startLane: startLane,
+        endLane: opt.lane,
+        endAlong: opt.along,
+        path: path,
+      );
+      if (route.distance <= 0.01) continue;
+      best = route;
+      bestDistance = total;
+    }
+  }
+  return best;
+}
+
+/// Path that turns a vehicle parked at the fountain stop around beside the
+/// plaza and drives it back out to ring lane [ringLane]. [accessAlong] is
+/// the along-ring coordinate of the park drive the vehicle stops on.
+List<Vector2> _fountainTurnOut(Vector2 from, int ringLane, double accessAlong) {
+  final dx = from.x - kFountainX;
+  final dy = from.y - kFountainY;
+  final len = sqrt(dx * dx + dy * dy);
+  final ux = len < 1e-3 ? 0.0 : dx / len;
+  final uy = len < 1e-3 ? 1.0 : dy / len;
+  // Side vector so the loop swings sideways, never into the basin.
+  final sx = uy;
+  final sy = -ux;
+  final out = <Vector2>[Vector2(from.x, from.y)];
+  _appendCubic(
+    out,
+    Vector2(from.x, from.y),
+    Vector2(from.x - ux * 10 + sx * 125, from.y - uy * 10 + sy * 125),
+    Vector2(from.x - ux * 30 + sx * 20, from.y - uy * 30 + sy * 20),
+    Vector2(from.x + ux * 30, from.y + uy * 30),
+  );
+  out.add(_ringPoint(kRingLaneRadii[ringLane], accessAlong));
+  return out;
+}
+
+/// Route that takes a vehicle off ring lane [ringLane] at [startAlong] for a
+/// short drive on the town's outer roads and brings it back to the ring.
+/// The vehicle leaves through a connector, drives along [roadLane] to
+/// [roadAlong], then returns to its ring lane through another connector.
+VehicleRoute? planRingExcursionRoute({
+  required int ringLane,
+  required double startAlong,
+  required RoadLane roadLane,
+  required double roadAlong,
+}) {
+  final out = planRouteFromRing(
+    ringLane: ringLane,
+    startAlong: startAlong,
+    goalLane: roadLane,
+    goalAlong: roadAlong,
+  );
+  if (out == null) return null;
+  final back = planRouteToRing(
+    startLane: roadLane,
+    startAlong: roadAlong,
+    ringLane: ringLane,
+  );
+  if (back == null) return null;
+  final path = joinRoutePieces([out.path, back.path]);
+  if (path.length < 2) return null;
+  final route = VehicleRoute(
+    legs: const [],
+    startLane: roadLane,
+    endLane: const RoadLane(false, 2, 1),
+    endAlong: roadAlong,
+    path: path,
+  );
+  return route.distance <= 0.01 ? null : route;
+}
+
+/// Route that frees a vehicle parked at the fountain drive and returns it to
+/// normal traffic at [goalLane] / [goalAlong]. The vehicle turns around,
+/// drives back onto the ring, then leaves by the connector that gives the
+/// shortest route to the goal lane.
+VehicleRoute? planFountainExitRoute({
+  required Vector2 from,
+  required RoadLane goalLane,
+  required double goalAlong,
+}) {
+  const ringLane = 0;
+  final r = kRingLaneRadii[ringLane];
+  final accessAlong = ringAlongAt(from.x, from.y);
+  final turn = _fountainTurnOut(from, ringLane, accessAlong);
+  VehicleRoute? best;
+  var bestDistance = double.infinity;
+  for (final link in RingLink.values) {
+    final mouth = _ringLinkMouth(link, ringLane, outbound: true);
+    final mouthAlong = ringAlongAt(mouth.x, mouth.y);
+    final arcWorld =
+        ringForwardDistance(accessAlong, mouthAlong) * r / kRingCenterRadius;
+    if (arcWorld < _minFountainArc) continue;
+    final arc = _ringArcPoints(ringLane, accessAlong, mouthAlong);
+    for (final opt in _linkGridLanes(link, outbound: true)) {
+      // A street goal is joined from the town road the connector meets: the
+      // highway lane's own y, or a short drive along a street lane.
+      final gridGoalAlong = goalLane.vertical
+          ? (opt.lane.vertical
+                ? normaliseLaneCoord(goalLane, opt.along + opt.lane.dir * 300)
+                : goalAlong)
+          : goalAlong;
+      final grid = planRoadRoute(
+        startLane: opt.lane,
+        startAlong: opt.along,
+        goalLane: goalLane,
+        goalAlong: gridGoalAlong,
+      );
+      if (grid == null || grid.distance <= 0.01) continue;
+      final total = arcWorld + mouth.distanceTo(opt.point) + grid.distance;
+      if (total >= bestDistance) continue;
+      final path = joinRoutePieces([
+        turn,
+        arc,
+        [mouth.clone(), opt.point.clone()],
+        grid.path,
+      ]);
+      if (path.length < 2) continue;
+      final route = VehicleRoute(
+        legs: const [],
+        startLane: opt.lane,
+        endLane: goalLane,
+        endAlong: gridGoalAlong,
+        path: path,
+      );
+      if (route.distance <= 0.01) continue;
+      best = route;
+      bestDistance = total;
+    }
+  }
+  return best;
+}
+
+/// Route that drives a vehicle parked at the fountain drive back onto ring
+/// lane [ringLane]. The vehicle turns around, drives out to the ring and
+/// merges clockwise onto its ring lane.
+VehicleRoute? planRingReturnFromFountain({
+  required Vector2 from,
+  required int ringLane,
+}) {
+  final accessAlong = ringAlongAt(from.x, from.y);
+  final turn = _fountainTurnOut(from, ringLane, accessAlong);
+  final arcEnd = accessAlong + 0.45 * kRingCenterRadius;
+  final arc = _ringArcPoints(ringLane, accessAlong, arcEnd);
+  final path = joinRoutePieces([turn, arc]);
+  if (path.length < 2) return null;
+  final route = VehicleRoute(
+    legs: const [],
+    startLane: const RoadLane(false, 2, 1),
+    endLane: const RoadLane(false, 2, 1),
+    endAlong: kFountainX,
+    path: path,
+  );
+  return route.distance <= 0.01 ? null : route;
+}

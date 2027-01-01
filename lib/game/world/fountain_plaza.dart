@@ -883,18 +883,21 @@ void paintTownRingTop(Canvas canvas) {
         ..color = color,
     );
   }
-  // Dashed centre line between the two lanes.
+  // Dashed centre line between the two ring lanes. Each dash has the same
+  // length and gap as the town highways, so the ring reads as one of them.
   final dashPaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 8
-    ..strokeCap = StrokeCap.round
+    ..strokeCap = StrokeCap.butt
     ..color = const Color(0xFFF2F2F2);
-  const dashCount = 96;
-  const dashSweep = 0.050;
+  const dashLength = 90.0;
+  const dashGap = 70.0;
+  final dashCount = (kRingCircumference / (dashLength + dashGap)).floor();
+  final period = 2 * math.pi / dashCount;
+  final dashSweep = dashLength / kRingCenterRadius;
   final dashRect = Rect.fromCircle(center: c, radius: kRingCenterRadius);
   for (var i = 0; i < dashCount; i++) {
-    final a = i * 2 * math.pi / dashCount;
-    canvas.drawArc(dashRect, a, dashSweep, false, dashPaint);
+    canvas.drawArc(dashRect, i * period, dashSweep, false, dashPaint);
   }
 }
 
