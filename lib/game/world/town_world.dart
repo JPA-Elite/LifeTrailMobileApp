@@ -177,6 +177,16 @@ class TownWorld extends LifeWorld implements TrafficHost {
     for (final b in buildings) {
       _solids.add(b);
       add(b);
+      // Lots whose visible shape needs more than one box (for example the
+      // amusement park's slanted sides) add invisible boxes for the rest.
+      for (final r in b.extraSolidRects) {
+        _solids.add(
+          RectangleComponent(
+            position: Vector2(r.left, r.top),
+            size: Vector2(r.width, r.height),
+          ),
+        );
+      }
     }
     // Each building has a closed metal-bar entrance gate; the barred leaves
     // are collision when shut, and the short side railings stop anyone from
@@ -2876,6 +2886,59 @@ class BuildingBlock extends RectangleComponent {
   void setSprite(Sprite sprite, {Color labelColor = Colors.black87}) {
     _lotSprite = sprite;
     _spriteLabelColor = labelColor;
+  }
+
+  /// Visible part of each lot art in local coordinates. Transparent
+  /// margins and clipped corners in the art are open ground, not walls,
+  /// so collision follows the building picture instead of the whole lot
+  /// rect. Lots not listed here fill their whole rect.
+  static const Map<String, List<Rect>> _lotSolidRects = {
+    'repair': [Rect.fromLTWH(0, 25.7, 440, 227.7)],
+    'bookstore': [Rect.fromLTWH(79.1, 0, 281.2, 280)],
+    'supermarket': [Rect.fromLTWH(0, 1.1, 560, 276.7)],
+    'pizzahut': [Rect.fromLTWH(0, 23.8, 480, 231.5)],
+    'hospital': [Rect.fromLTWH(23.0, 0, 393.2, 280)],
+    'restaurant': [Rect.fromLTWH(11.4, 0, 417.2, 260)],
+    'laundry': [Rect.fromLTWH(2.5, 0, 435.0, 280)],
+    'school': [Rect.fromLTWH(0, 8.5, 440, 263.0)],
+    'church': [Rect.fromLTWH(73.7, 0, 232.6, 260)],
+    'home': [Rect.fromLTWH(32.3, 0, 375.4, 280)],
+    'plaza': [Rect.fromLTWH(0, 0, 460, 323.1)],
+    'workplace': [Rect.fromLTWH(44.0, 0, 512.0, 335)],
+    'bank': [Rect.fromLTWH(10.3, 0, 439.4, 270)],
+    'police': [Rect.fromLTWH(71.6, 0, 316.2, 270)],
+    'computer': [Rect.fromLTWH(23.6, 0, 392.8, 300)],
+    'hotel': [Rect.fromLTWH(0, 3.3, 550.9, 284.9)],
+    // The park picture is clipped to a trapezoid; these slices follow its
+    // slanted sides so the open corners beside it stay walkable.
+    'amusement': [
+      Rect.fromLTWH(32.5, 0, 495.6, 37.5),
+      Rect.fromLTWH(27.6, 37.5, 505.1, 37.5),
+      Rect.fromLTWH(22.7, 75.0, 514.7, 37.5),
+      Rect.fromLTWH(17.8, 112.5, 524.2, 37.5),
+      Rect.fromLTWH(13.0, 150.0, 533.8, 37.5),
+      Rect.fromLTWH(8.1, 187.5, 543.3, 37.5),
+      Rect.fromLTWH(3.2, 225.0, 552.9, 37.5),
+      Rect.fromLTWH(0, 262.5, 560, 37.5),
+    ],
+  };
+
+  List<Rect> get _localSolidRects =>
+      _lotSolidRects[location.id] ?? [Rect.fromLTWH(0, 0, size.x, size.y)];
+
+  @override
+  Rect toRect() {
+    final local = _localSolidRects.first;
+    return local.shift(Offset(position.x, position.y));
+  }
+
+  /// Extra collision boxes for lots whose visible shape needs more than
+  /// one rectangle. Absolute world coordinates.
+  List<Rect> get extraSolidRects {
+    final rects = _localSolidRects;
+    if (rects.length <= 1) return const [];
+    final origin = Offset(position.x, position.y);
+    return [for (final r in rects.skip(1)) r.shift(origin)];
   }
 
   /// Doorway on the wall facing the street, so the player can see where to
