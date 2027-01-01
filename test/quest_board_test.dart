@@ -25,7 +25,12 @@ QuestTemplate _tpl(
   title: 'Title $id',
   description: 'Description $id',
   objectives: [
-    QuestTemplateObjective(id: 'o1', event: event, text: 'Do the step', count: count),
+    QuestTemplateObjective(
+      id: 'o1',
+      event: event,
+      text: 'Do the step',
+      count: count,
+    ),
   ],
   money: money,
   requiresCompleted: requires,
@@ -51,44 +56,109 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('building quest JSON', () {
-    test('every building has 1000 unique quests with real activities', () async {
-      await QuestBoardService().loadAll();
-      final service = QuestBoardService();
-      expect(service.byBuilding.length, QuestBoardService.buildingIds.length);
+    test(
+      'every building has 1000 unique quests with real activities',
+      () async {
+        await QuestBoardService().loadAll();
+        final service = QuestBoardService();
+        expect(service.byBuilding.length, QuestBoardService.buildingIds.length);
 
-      final knownActivityEvents = <String>{
-        for (final id in Activities.configs.keys) 'activity.$id',
-        'activity.telescope',
-        'activity.wardrobe',
-        'activity.eat_cooked',
-        'activity.quiz',
-        'activity.sleep',
-      };
-      const aliasActions = {
-        'daily',
-        'event',
-        'job',
-        'chalk',
-        'challenge',
-        'club',
-        'any',
-      };
+        final knownActivityEvents = <String>{
+          for (final id in Activities.configs.keys) 'activity.$id',
+          'activity.telescope',
+          'activity.wardrobe',
+          'activity.eat_cooked',
+          'activity.quiz',
+          'activity.sleep',
+        };
+        const aliasActions = {
+          'daily',
+          'event',
+          'job',
+          'chalk',
+          'challenge',
+          'club',
+          'any',
+        };
 
-      var total = 0;
-      for (final id in QuestBoardService.buildingIds) {
-        final quests = service.byBuilding[id]!;
-        expect(quests.length, QuestBoardService.questsPerBuilding, reason: id);
-        total += quests.length;
-        final ids = quests.map((q) => q.id).toSet();
-        expect(ids.length, quests.length, reason: '$id has duplicate ids');
+        var total = 0;
+        for (final id in QuestBoardService.buildingIds) {
+          final quests = service.byBuilding[id]!;
+          expect(
+            quests.length,
+            QuestBoardService.questsPerBuilding,
+            reason: id,
+          );
+          total += quests.length;
+          final ids = quests.map((q) => q.id).toSet();
+          expect(ids.length, quests.length, reason: '$id has duplicate ids');
 
-        final tiers = quests.map((q) => q.tier).toSet();
-        expect(tiers, {'easy', 'medium', 'hard'}, reason: id);
+          final tiers = quests.map((q) => q.tier).toSet();
+          expect(tiers, {'easy', 'medium', 'hard'}, reason: id);
 
-        for (final q in quests) {
+          for (final q in quests) {
+            expect(q.title.trim(), isNotEmpty, reason: q.id);
+            expect(q.objectives, isNotEmpty, reason: q.id);
+            // Easy pays least, hard pays most.
+            if (q.tier == 'easy') {
+              expect(q.money, lessThanOrEqualTo(60), reason: q.id);
+              expect(q.requiresCompleted, 0, reason: q.id);
+            } else if (q.tier == 'medium') {
+              expect(q.money, greaterThanOrEqualTo(70), reason: q.id);
+              expect(q.money, lessThanOrEqualTo(200), reason: q.id);
+            } else {
+              expect(q.money, greaterThanOrEqualTo(200), reason: q.id);
+              expect(q.requiresCompleted, 2, reason: q.id);
+            }
+
+            for (final o in q.objectives) {
+              final e = o.event;
+              expect(e, isNotEmpty, reason: q.id);
+              if (e.startsWith('activity.')) {
+                expect(knownActivityEvents, contains(e), reason: q.id);
+                continue;
+              }
+              expect(e.startsWith('venue.$id.'), isTrue, reason: '${q.id} $e');
+              final action = e.substring('venue.$id.'.length);
+              if (aliasActions.contains(action)) continue;
+              final venue = VenueCatalog.forId(id);
+              final actionIds = venue == null
+                  ? const <String>[]
+                  : venue.actions.map((a) => a.id).toSet();
+              expect(actionIds, contains(action), reason: '${q.id} $e');
+            }
+          }
+        }
+        expect(QuestBoardService.buildingIds.length, 21);
+        expect(total, 21 * 1000);
+      },
+    );
+
+    test(
+      'ride mission pool has 1000 unique friendly bus and van quests',
+      () async {
+        await QuestBoardService().loadAll();
+        final service = QuestBoardService();
+        final rides = service.rideQuests;
+        expect(rides.length, QuestBoardService.rideQuestsPerPool);
+        expect(rides.length, 1000);
+        expect(rides.map((q) => q.id).toSet().length, rides.length);
+        expect(rides.map((q) => q.title).toSet().length, rides.length);
+        expect(rides.map((q) => q.tier).toSet(), {'easy', 'medium', 'hard'});
+
+        const rideEvents = {
+          'ride.finish',
+          'ride.bus',
+          'ride.van',
+          'ride.hail',
+          'ride.stop_early',
+          'ride.fountain',
+        };
+        for (final q in rides) {
+          expect(q.buildingId, QuestBoardService.ridePoolId, reason: q.id);
           expect(q.title.trim(), isNotEmpty, reason: q.id);
+          expect(q.description, contains('ride mission'), reason: q.id);
           expect(q.objectives, isNotEmpty, reason: q.id);
-          // Easy pays least, hard pays most.
           if (q.tier == 'easy') {
             expect(q.money, lessThanOrEqualTo(60), reason: q.id);
             expect(q.requiresCompleted, 0, reason: q.id);
@@ -99,28 +169,24 @@ void main() {
             expect(q.money, greaterThanOrEqualTo(200), reason: q.id);
             expect(q.requiresCompleted, 2, reason: q.id);
           }
-
           for (final o in q.objectives) {
-            final e = o.event;
-            expect(e, isNotEmpty, reason: q.id);
-            if (e.startsWith('activity.')) {
-              expect(knownActivityEvents, contains(e), reason: q.id);
-              continue;
-            }
-            expect(e.startsWith('venue.$id.'), isTrue, reason: '${q.id} $e');
-            final action = e.substring('venue.$id.'.length);
-            if (aliasActions.contains(action)) continue;
-            final venue = VenueCatalog.forId(id);
-            final actionIds = venue == null
-                ? const <String>[]
-                : venue.actions.map((a) => a.id).toSet();
-            expect(actionIds, contains(action), reason: '${q.id} $e');
+            expect(rideEvents, contains(o.event), reason: '${q.id} ${o.event}');
+            expect(o.text.trim(), isNotEmpty, reason: q.id);
           }
+          expect(service.byId[q.id], same(q), reason: q.id);
         }
-      }
-      expect(QuestBoardService.buildingIds.length, 21);
-      expect(total, 21 * 1000);
-    });
+
+        // A fresh day with the real pools has one ready-to-start ride mission.
+        final gs = _freshState();
+        gs.ensureDailyQuests(random: Random(1));
+        expect(gs.quests.length, 5);
+        final rideBoard = gs.quests.values
+            .where((q) => q.buildingId == QuestBoardService.ridePoolId)
+            .toList();
+        expect(rideBoard.length, 1);
+        expect(rideBoard.single.status, QuestStatus.available);
+      },
+    );
   });
 
   group('daily quest board', () {
@@ -214,8 +280,14 @@ void main() {
       });
       final gs = _freshState();
       // Put the two easy quests active and the hard quest locked.
-      final easy1 = _tpl('e1', money: 20).toQuestModel(status: QuestStatus.active);
-      final easy2 = _tpl('e2', money: 20).toQuestModel(status: QuestStatus.active);
+      final easy1 = _tpl(
+        'e1',
+        money: 20,
+      ).toQuestModel(status: QuestStatus.active);
+      final easy2 = _tpl(
+        'e2',
+        money: 20,
+      ).toQuestModel(status: QuestStatus.active);
       final hard = _tpl(
         'h1',
         tier: 'hard',
@@ -259,6 +331,107 @@ void main() {
       expect(second.ok, isTrue);
       expect(gs.quests['school_0']!.status, QuestStatus.completed);
       expect(gs.player.money, startMoney + 45);
+    });
+
+    test('a random unique ride mission joins the board each day', () {
+      QuestTemplate rideTpl(
+        String id,
+        String tier,
+        int money, {
+        int requires = 0,
+      }) => QuestTemplate(
+        id: id,
+        buildingId: QuestBoardService.ridePoolId,
+        tier: tier,
+        title: 'Ride $id',
+        description: 'Ride mission $id',
+        objectives: const [
+          QuestTemplateObjective(
+            id: 'o1',
+            event: 'ride.finish',
+            text: 'Take a bus or van ride',
+          ),
+        ],
+        money: money,
+        requiresCompleted: requires,
+      );
+      QuestBoardService().setPoolForTesting(
+        {
+          'school': [
+            for (var i = 0; i < 30; i++) ...[
+              _tpl('e_$i', tier: 'easy', money: 30),
+              _tpl('m_$i', tier: 'medium', money: 100),
+              _tpl('h_$i', tier: 'hard', money: 300, requires: 2),
+            ],
+          ],
+        },
+        ridePool: [
+          for (var i = 0; i < 10; i++) ...[
+            rideTpl('transport_e_$i', 'easy', 30),
+            rideTpl('transport_m_$i', 'medium', 100),
+            rideTpl('transport_h_$i', 'hard', 300, requires: 2),
+          ],
+        ],
+      );
+      final gs = _freshState();
+      gs.ensureDailyQuests(random: Random(7));
+      expect(gs.quests.length, 5);
+      final board = gs.quests.values.toList();
+      final rides = board
+          .where((q) => q.buildingId == QuestBoardService.ridePoolId)
+          .toList();
+      expect(rides.length, 1);
+      // Day 1: the ride mission is never the locked hard one.
+      expect(rides.single.status, QuestStatus.available);
+      expect(rides.single.tier, isNot('hard'));
+      // The board still keeps its 2 easy, 2 medium and 1 hard mix.
+      final byTier = <String, int>{};
+      for (final q in board) {
+        byTier[q.tier!] = (byTier[q.tier!] ?? 0) + 1;
+      }
+      expect(byTier, {'easy': 2, 'medium': 2, 'hard': 1});
+
+      // Next morning adds a new ride mission, never the same one again.
+      final firstRideId = rides.single.id;
+      gs.sleep();
+      expect(gs.quests.length, 10);
+      final nextRides = gs.quests.values
+          .where(
+            (q) =>
+                q.buildingId == QuestBoardService.ridePoolId &&
+                q.id != firstRideId,
+          )
+          .toList();
+      expect(nextRides.length, 1);
+      expect(gs.quests[firstRideId]!.status, QuestStatus.available);
+    });
+
+    test('a finished paid ride completes a ride mission and pays', () {
+      final ride = QuestTemplate(
+        id: 'transport_0001',
+        buildingId: QuestBoardService.ridePoolId,
+        tier: 'easy',
+        title: 'Quick: Bus or Van Ride',
+        description: 'Easy ride mission. Pays ₱35.',
+        objectives: const [
+          QuestTemplateObjective(
+            id: 'o1',
+            event: 'ride.finish',
+            text: 'Take a bus or van ride',
+          ),
+        ],
+        money: 35,
+      );
+      QuestBoardService().setPoolForTesting({}, ridePool: [ride]);
+      final gs = _freshState();
+      gs.flags['quest_board_day'] = 1;
+      gs.quests['transport_0001'] = ride.toQuestModel(
+        status: QuestStatus.active,
+      );
+      final startMoney = gs.player.money;
+      gs.recordEvent('ride.finish');
+      expect(gs.quests['transport_0001']!.status, QuestStatus.completed);
+      expect(gs.player.money, startMoney + 35);
     });
 
     test('home activities move home quests forward', () {

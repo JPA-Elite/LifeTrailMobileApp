@@ -73,6 +73,11 @@ class LifeGame extends FlameGame {
   /// in-game STOP control can appear, update, and hide.
   final void Function()? onRideStateChanged;
 
+  /// Reports a real ride action for the Mission Log, e.g. `ride.hail`,
+  /// `ride.finish`, `ride.stop_early`, `ride.bus`, `ride.van` or
+  /// `ride.fountain`. Wired to `GameState.recordEvent` in GameScreen.
+  final void Function(String eventKey)? onRideEvent;
+
   /// Reports energy points earned by movement: one point per
   /// [walkSecondsPerEnergy] seconds walking or [runSecondsPerEnergy] seconds
   /// running. Wired to GameState in GameScreen.
@@ -676,6 +681,7 @@ class LifeGame extends FlameGame {
     this.onHailAvailable,
     this.onRideOfferClosed,
     this.onRideStateChanged,
+    this.onRideEvent,
     Random? random,
     WeatherSystem? weather,
     this.canEnterLocation,
@@ -1358,6 +1364,7 @@ class LifeGame extends FlameGame {
     _hailGestureTimer = 0.7;
     // The door opens as soon as the vehicle is standing at the kerb stop.
     v.doorRequested = true;
+    onRideEvent?.call('ride.hail');
     onMessage('${passengerVehicleName(v.kind)} is stopping for you.');
     return true;
   }
@@ -1680,6 +1687,22 @@ class LifeGame extends FlameGame {
   /// vehicle return to its normal route.
   void _finishExit(PlayerComponent hero, TownWorld town) {
     final v = _hailedVehicle;
+    final dest = _rideDestination;
+    // A paid ride that just ended counts as a real ride for the Mission Log.
+    // The emergency hospital ride is not a paid ride and does not count.
+    if (!_emergencyLocked && v != null && dest != null) {
+      onRideEvent?.call('ride.finish');
+      if (_stopRequested) {
+        onRideEvent?.call('ride.stop_early');
+      } else if (dest.id == kBillboardFountainId) {
+        onRideEvent?.call('ride.fountain');
+      }
+      if (passengerCabinIsBus(v.kind)) {
+        onRideEvent?.call('ride.bus');
+      } else if (v.kind == VehicleKind.van) {
+        onRideEvent?.call('ride.van');
+      }
+    }
     if (v != null) town.releaseTransportVehicle(v);
     _resetRide();
     hero.hidden = false;

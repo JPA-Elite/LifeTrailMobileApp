@@ -87,8 +87,8 @@ class GameState extends ChangeNotifier {
   /// day. Finished quests stay in the Completed tab and are never offered
   /// again; unfinished quests stay on the board until they are completed.
   void ensureDailyQuests({Random? random}) {
-    final pool = QuestBoardService().byBuilding;
-    if (pool.isEmpty) return;
+    final service = QuestBoardService();
+    if (service.byBuilding.isEmpty && service.rideQuests.isEmpty) return;
     final day = time.day;
     if ((flags['quest_board_day'] ?? 0) == day) return;
     flags['quest_board_day'] = day;
@@ -107,15 +107,21 @@ class GameState extends ChangeNotifier {
   ];
 
   void _generateDailyQuests(Random random) {
-    final pool = QuestBoardService().byBuilding;
+    final service = QuestBoardService();
+    final pool = service.byBuilding;
     final buildings = QuestBoardService.buildingIds
         .where((id) => (pool[id]?.isNotEmpty ?? false))
         .toList();
-    if (buildings.isEmpty) return;
+    final ridePool = [
+      for (final t in service.rideQuests)
+        if (!quests.containsKey(t.id)) t,
+    ];
+    if (buildings.isEmpty && ridePool.isEmpty) return;
     final picked = <QuestModel>[];
     final usedNow = <String>{};
 
-    QuestTemplate? pick(String? tier) {
+    QuestTemplate? pickBuilding(String? tier) {
+      if (buildings.isEmpty) return null;
       for (var attempt = 0; attempt < 120; attempt++) {
         final building = buildings[random.nextInt(buildings.length)];
         final list = pool[building]!;
@@ -129,10 +135,40 @@ class GameState extends ChangeNotifier {
       return null;
     }
 
-    for (final tier in dailyTierSlots) {
+    // Ride missions are picked from their own pool. A template that was
+    // already offered on any day is never picked again, so every ride
+    // mission on the board is a new one.
+    QuestTemplate? pickRide(String? tier) {
+      final options = [
+        for (final t in ridePool)
+          if ((tier == null || t.tier == tier) && !usedNow.contains(t.id)) t,
+      ];
+      if (options.isEmpty) return null;
+      return options[random.nextInt(options.length)];
+    }
+
+    // One random ride mission fills a slot each morning. Before two quests
+    // are done the ride mission avoids the locked hard slot, so a new player
+    // can always start it right away.
+    final rideSlots = <int>[];
+    for (var i = 0; i < dailyTierSlots.length; i++) {
+      final tier = dailyTierSlots[i];
+      if (tier == 'hard' && completedQuestCount < hardQuestRequiresCompleted) {
+        continue;
+      }
+      if (pickRide(tier) != null) rideSlots.add(i);
+    }
+    final rideSlot = rideSlots.isEmpty
+        ? -1
+        : rideSlots[random.nextInt(rideSlots.length)];
+
+    for (var i = 0; i < dailyTierSlots.length; i++) {
       if (picked.length >= dailyQuestCount) break;
-      // Fall back to any tier when a small pool has no quest of that tier.
-      final template = pick(tier) ?? pick(null);
+      final tier = dailyTierSlots[i];
+      QuestTemplate? template = i == rideSlot ? pickRide(tier) : null;
+      // Building missions fill the other slots. Fall back to any tier when a
+      // small pool has no quest of that tier.
+      template ??= pickBuilding(tier) ?? pickBuilding(null);
       if (template == null) break;
       usedNow.add(template.id);
       final locked =
@@ -365,9 +401,7 @@ class GameState extends ChangeNotifier {
       // "Weekend Reset" closes its second objective once the player is
       // genuinely happy again (80+).
       final hike = quests['weekend_hike'];
-      if (hike != null &&
-          hike.status == QuestStatus.active &&
-          next >= 80) {
+      if (hike != null && hike.status == QuestStatus.active && next >= 80) {
         completeObjective('weekend_hike', 'unwind');
       }
       _checkQuestUnlocks();
@@ -824,10 +858,7 @@ class GameState extends ChangeNotifier {
     flags['allowance_day'] = time.day;
     addMoney(allowanceAmount);
     advanceMinutes(5);
-    return const MoneyResult(
-      true,
-      'Allowance collected: +₱$allowanceAmount.',
-    );
+    return const MoneyResult(true, 'Allowance collected: +₱$allowanceAmount.');
   }
 
   String get bankPesoBalance => '₱$bankBalance';

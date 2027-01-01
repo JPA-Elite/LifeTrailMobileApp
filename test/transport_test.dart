@@ -688,6 +688,7 @@ void main() {
       var charged = 0;
       var offers = 0;
       final messages = <String>[];
+      final rideEvents = <String>[];
       final game = LifeGame(
         onNearestChanged: (_) {},
         onEnterLocation: (_) {},
@@ -703,6 +704,7 @@ void main() {
           return true;
         },
         onRideOffer: () => offers++,
+        onRideEvent: rideEvents.add,
         random: Random(3),
       );
       await tester.pumpWidget(GameWidget(game: game));
@@ -738,6 +740,7 @@ void main() {
       expect(bus.transportStopAt, isNotNull);
       expect(hero.hail, greaterThanOrEqualTo(0));
       expect(charged, 0);
+      expect(rideEvents, ['ride.hail']);
 
       // Paying before climbing in is rejected and never charges the wallet.
       final badEarly = game.confirmRide('anywhere');
@@ -856,6 +859,13 @@ void main() {
       expect(bus.doorRequested, isFalse);
       expect(messages.any((m) => m.contains('arrived')), isTrue);
       expect(hero.position.distanceTo(dest.exitPoint), lessThan(80));
+      // The ride moved the Mission Log ride events: a finished bus ride.
+      expect(rideEvents, containsAll(['ride.hail', 'ride.finish', 'ride.bus']));
+      expect(rideEvents, isNot(contains('ride.stop_early')));
+      expect(
+        rideEvents.contains('ride.fountain'),
+        dest.id == kBillboardFountainId,
+      );
 
       // Switching views keeps the ride state intact.
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1759,6 +1769,7 @@ void main() {
       var wallet = 500;
       var stateUpdates = 0;
       final messages = <String>[];
+      final rideEvents = <String>[];
       final game = LifeGame(
         onNearestChanged: (_) {},
         onEnterLocation: (_) {},
@@ -1773,6 +1784,7 @@ void main() {
           return true;
         },
         onRideStateChanged: () => stateUpdates++,
+        onRideEvent: rideEvents.add,
         random: Random(3),
       );
       await tester.pumpWidget(GameWidget(game: game));
@@ -1834,6 +1846,18 @@ void main() {
       // The ride ended near where STOP was pressed, not at the far beach.
       expect(hero.position.distanceTo(dest.exitPoint), greaterThan(200));
       expect(hero.position.distanceTo(stoppedFrom), lessThan(500));
+      // An early stop counts as a ride and as an early stop for the Mission
+      // Log, but it is not a fountain arrival.
+      expect(
+        rideEvents,
+        containsAll([
+          'ride.hail',
+          'ride.finish',
+          'ride.stop_early',
+          'ride.bus',
+        ]),
+      );
+      expect(rideEvents, isNot(contains('ride.fountain')));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 16));
@@ -2232,6 +2256,7 @@ void main() {
 
         var wallet = 500;
         final messages = <String>[];
+        final rideEvents = <String>[];
         final game = LifeGame(
           onNearestChanged: (_) {},
           onEnterLocation: (_) {},
@@ -2245,6 +2270,7 @@ void main() {
             wallet -= fare;
             return true;
           },
+          onRideEvent: rideEvents.add,
           random: Random(3),
         );
         await tester.pumpWidget(GameWidget(game: game));
@@ -2293,10 +2319,94 @@ void main() {
           inInclusiveRange(kFountainBasinRadius, kFountainPlazaRadius),
         );
         expect(messages.any((m) => m.contains('arrived')), isTrue);
+        // Reaching the fountain counts as a fountain ride and a bus ride.
+        expect(
+          rideEvents,
+          containsAll([
+            'ride.hail',
+            'ride.finish',
+            'ride.fountain',
+            'ride.bus',
+          ]),
+        );
+        expect(rideEvents, isNot(contains('ride.stop_early')));
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 16));
       },
     );
+
+    testWidgets('a finished shuttle van ride records the van mission event', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800 * 3, 360 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      var wallet = 500;
+      final messages = <String>[];
+      final rideEvents = <String>[];
+      final game = LifeGame(
+        onNearestChanged: (_) {},
+        onEnterLocation: (_) {},
+        onOpenLocationMenu: (_) {},
+        onLeftLocation: (_) {},
+        onTalkTo: (_) {},
+        onMessage: messages.add,
+        walletBalance: () => wallet,
+        chargeFare: (fare) {
+          if (wallet < fare) return false;
+          wallet -= fare;
+          return true;
+        },
+        onRideEvent: rideEvents.add,
+        random: Random(3),
+      );
+      await tester.pumpWidget(GameWidget(game: game));
+      for (var i = 0; i < 60 && !game.isReady; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.isReady, isTrue);
+      final town = game.town!;
+      town.vehicles.clear();
+      town.crossVehicles.clear();
+      final van = RingVehicle(
+        host: town,
+        kind: VehicleKind.van,
+        lane: 1,
+        along: 700,
+        cruiseSpeed: 150,
+        color: const Color(0xFF7FD8C8),
+      );
+      town.vehicles.add(van);
+      town.add(van);
+      final hero = game.player!;
+      final kerb = ringPointAt(kRingOuterSidewalkRadius - 14, 900);
+      hero.position = Vector2(kerb.dx, kerb.dy);
+      hero.previousPosition.setFrom(hero.position);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+
+      game.hailVehicle();
+      for (var i = 0; i < 1500 && game.ridePhase != RidePhase.booking; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(game.ridePhase, RidePhase.booking);
+      expect(game.rideOffer!.vehicleName, 'Shuttle Van');
+      final dest = game.rideOffer!.destinations.firstWhere((d) => d.reachable);
+      expect(game.confirmRide(dest.id).ok, isTrue);
+      var frames = 0;
+      while (game.ridePhase != RidePhase.idle && frames < 6000) {
+        await tester.pump(const Duration(milliseconds: 50));
+        frames++;
+      }
+      expect(game.ridePhase, RidePhase.idle);
+      expect(hero.hidden, isFalse);
+      expect(rideEvents, containsAll(['ride.hail', 'ride.finish', 'ride.van']));
+      expect(rideEvents, isNot(contains('ride.bus')));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 16));
+    });
   });
 }

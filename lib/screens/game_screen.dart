@@ -368,10 +368,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   );
 
   bool _canShowFlashlightToggle(LifeGame? game) =>
-      game != null &&
-      game.isReady &&
-      game.canUseFlashlight &&
-      !game.isRiding;
+      game != null && game.isReady && game.canUseFlashlight && !game.isRiding;
 
   /// Small icon-only flashlight switch shown only at night. It replaces the
   /// old bottom text prompt so the view keeps more free space.
@@ -380,7 +377,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
     return Semantics(
       button: true,
       toggled: on,
-      label: on ? 'Flashlight on. Tap to switch it off.' : 'Flashlight off. Tap to switch it on.',
+      label: on
+          ? 'Flashlight on. Tap to switch it off.'
+          : 'Flashlight off. Tap to switch it on.',
       child: Tooltip(
         message: on ? 'Turn flashlight off' : 'Turn flashlight on',
         child: Material(
@@ -621,6 +620,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
         onRideOffer: _handleRideOffer,
         onRideOfferClosed: _handleRideOfferClosed,
         onRideStateChanged: () => _syncState(() {}),
+        // Ride actions (hail, ride, early stop, bus/van, fountain trip) move
+        // the Mission Log's ride quests forward.
+        onRideEvent: (event) => ref.read(gameStateProvider).recordEvent(event),
         onHailAvailable: (available) =>
             _syncState(() => _hailReady = available),
         // Walking burns 1 energy per minute, running 1 per 30 seconds.
@@ -1364,9 +1366,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (dispatched) {
       // Wait for the real in-world ambulance to reach the roadside stop.
       var waited = 0;
-      while (mounted &&
-          !game.isEmergencyAmbulanceArrived &&
-          waited < 30000) {
+      while (mounted && !game.isEmergencyAmbulanceArrived && waited < 30000) {
         await Future.delayed(const Duration(milliseconds: 100));
         waited += 100;
       }

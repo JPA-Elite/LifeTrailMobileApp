@@ -43,7 +43,19 @@ class QuestBoardService {
   /// Quests per building. Kept at 1000 for every building.
   static const int questsPerBuilding = 1000;
 
+  /// Pool id for the ride missions (assets/data/quests/rides.json). These
+  /// quests are about hailing and riding the town's buses and vans, so they
+  /// are not tied to one building.
+  static const String ridePoolId = 'transport';
+
+  /// Ride missions in the pool. Kept at 1000 so each daily ride mission is
+  /// a new one.
+  static const int rideQuestsPerPool = 1000;
+
   final Map<String, List<QuestTemplate>> byBuilding = {};
+
+  /// Unique bus and van ride missions for the daily board.
+  final List<QuestTemplate> rideQuests = [];
   final Map<String, QuestTemplate> byId = {};
   bool _ready = false;
   bool get isReady => _ready;
@@ -59,13 +71,19 @@ class QuestBoardService {
         }
       }),
     );
+    final rides = await _loadRides();
     byBuilding.clear();
     byId.clear();
+    rideQuests.clear();
     for (final (id, quests) in results) {
       byBuilding[id] = quests;
       for (final q in quests) {
         byId[q.id] = q;
       }
+    }
+    rideQuests.addAll(rides);
+    for (final q in rideQuests) {
+      byId[q.id] = q;
     }
     _ready = true;
   }
@@ -91,16 +109,45 @@ class QuestBoardService {
     ];
   }
 
+  Future<List<QuestTemplate>> _loadRides() async {
+    try {
+      final data = await rootBundle.load('assets/data/quests/rides.json');
+      final text = utf8.decode(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      final raw = Map<String, dynamic>.from(json.decode(text) as Map);
+      final list = (raw['quests'] as List?) ?? [];
+      return [
+        for (final e in list)
+          QuestTemplate.fromJson(
+            Map<String, dynamic>.from(e as Map),
+            buildingId: ridePoolId,
+          ),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
   /// Replaces the pool without reading assets. Used by tests.
-  void setPoolForTesting(Map<String, List<QuestTemplate>> pool) {
+  void setPoolForTesting(
+    Map<String, List<QuestTemplate>> pool, {
+    List<QuestTemplate>? ridePool,
+  }) {
     byBuilding
       ..clear()
       ..addAll(pool);
+    rideQuests
+      ..clear()
+      ..addAll(ridePool ?? const []);
     byId.clear();
     for (final quests in pool.values) {
       for (final q in quests) {
         byId[q.id] = q;
       }
+    }
+    for (final q in rideQuests) {
+      byId[q.id] = q;
     }
     _ready = true;
   }
